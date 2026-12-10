@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import type { ReactNode, ButtonHTMLAttributes, InputHTMLAttributes } from 'react'
 
 type Variant = 'primary' | 'default' | 'ghost' | 'danger'
@@ -54,7 +55,7 @@ export function Card({
 
 export function Label({ children }: { children: ReactNode }) {
   return (
-    <span className="mb-1.5 block text-xs font-semibold tracking-wide text-slate-400 uppercase">
+    <span className="mb-1.5 block text-xs font-semibold tracking-wide text-slate-300 uppercase">
       {children}
     </span>
   )
@@ -69,12 +70,48 @@ export function Input({
       {...props}
       className={
         'min-h-11 w-full rounded-xl border border-white/10 bg-navy-950/60 px-3 ' +
-        'text-slate-100 placeholder:text-slate-500 ' +
+        'text-slate-100 placeholder:text-slate-400 ' +
         'focus:border-sky-400/60 focus:ring-2 focus:ring-sky-400/20 focus:outline-none ' +
         'disabled:opacity-60 read-only:text-slate-300 ' +
         className
       }
     />
+  )
+}
+
+/**
+ * A labelled input.
+ *
+ * A placeholder is not a label: it disappears the moment a value is typed, so
+ * a filled-in form of numbers becomes a grid of numbers with nothing saying
+ * which is the draft and which the stand-off. That is a nuisance in most apps
+ * and a hazard in this one — the boat's numbers are what the plotter refuses
+ * to put it aground with, and they are typed once a season and read back
+ * months later.
+ *
+ * The placeholder stays for the suggested default, which is only useful while
+ * the box is empty anyway.
+ */
+export function Field({
+  label,
+  hint,
+  id,
+  className = '',
+  ...props
+}: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string }) {
+  const auto = useId()
+  const inputId = id ?? auto
+  return (
+    <div className={'space-y-1 ' + className}>
+      <label
+        htmlFor={inputId}
+        className="block text-xs font-semibold text-slate-300"
+      >
+        {label}
+      </label>
+      <Input id={inputId} {...props} />
+      {hint ? <p className="text-[11px] text-slate-400">{hint}</p> : null}
+    </div>
   )
 }
 
@@ -89,13 +126,13 @@ export function Stat({
 }) {
   return (
     <div className="rounded-xl border border-white/10 bg-navy-900/60 px-3 py-2.5">
-      <div className="text-[11px] font-semibold tracking-wide text-slate-400 uppercase">
+      <div className="text-[11px] font-semibold tracking-wide text-slate-300 uppercase">
         {label}
       </div>
       <div className="tnum mt-0.5 text-lg font-semibold text-slate-50">
         {value}
       </div>
-      {hint ? <div className="text-[11px] text-slate-500">{hint}</div> : null}
+      {hint ? <div className="text-[11px] text-slate-400">{hint}</div> : null}
     </div>
   )
 }
@@ -116,8 +153,61 @@ export function Spinner({ className = '' }: { className?: string }) {
 
 export function EmptyState({ children }: { children: ReactNode }) {
   return (
-    <p className="rounded-xl border border-dashed border-white/10 px-4 py-8 text-center text-sm text-slate-400">
+    <p className="rounded-xl border border-dashed border-white/10 px-4 py-8 text-center text-sm text-slate-300">
       {children}
     </p>
+  )
+}
+
+/**
+ * A row of mutually exclusive choices.
+ *
+ * This pattern was hand-copied a dozen times across the tabs before it was a
+ * component, and every copy carried the same accessibility gap: the selected
+ * option was styled but never announced, so a screen reader heard a row of
+ * ordinary buttons with no indication which one was in force. It is a radio
+ * group, so it is built as one.
+ */
+export function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  label,
+  className = '',
+}: {
+  value: T
+  options: { id: T; label: string; hint?: string }[]
+  onChange: (id: T) => void
+  /** The group's accessible name — what the choice is about. */
+  label: string
+  className?: string
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className={'flex gap-1 ' + className}
+    >
+      {options.map((o) => (
+        <button
+          key={o.id}
+          type="button"
+          role="radio"
+          aria-checked={value === o.id}
+          title={o.hint}
+          onClick={() => onChange(o.id)}
+          className={
+            'min-h-9 flex-1 rounded-lg border px-2 py-1.5 text-xs font-semibold ' +
+            'transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 ' +
+            'focus-visible:outline-sky-400 ' +
+            (value === o.id
+              ? 'border-sky-400/60 bg-sky-500/15 text-sky-300'
+              : 'border-white/10 text-slate-300 hover:bg-white/5')
+          }
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
   )
 }

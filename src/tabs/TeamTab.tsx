@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { useTeams } from '@/store/useTeams'
 import { useAuth } from '@/store/useAuth'
 import { toast } from '@/store/useToast'
+import { TeamInvite } from '@/components/TeamInvite'
+import { NearbyTeams } from '@/components/NearbyTeams'
 import { Button, Card, EmptyState, Input, Label } from '@/components/ui'
 import type { TeamRole } from '@/lib/types'
 
@@ -17,6 +19,7 @@ export function TeamTab() {
     members,
     activeTeamId,
     activeTeam,
+    error,
     load,
     createTeam,
     joinTeam,
@@ -25,21 +28,14 @@ export function TeamTab() {
     setRole,
     removeMember,
   } = useTeams()
-  const { user, profile, updateProfile } = useAuth()
+  const { user } = useAuth()
 
   const [newName, setNewName] = useState('')
   const [code, setCode] = useState('')
-  const [fullName, setFullName] = useState('')
-  const [callsign, setCallsign] = useState('')
 
   useEffect(() => {
     void load()
   }, [load])
-
-  useEffect(() => {
-    setFullName(profile?.full_name ?? '')
-    setCallsign(profile?.callsign ?? '')
-  }, [profile?.full_name, profile?.callsign])
 
   const team = activeTeam()
   const myRole = members.find((m) => m.user_id === user?.id)?.role ?? null
@@ -49,43 +45,22 @@ export function TeamTab() {
     <div className="space-y-3">
       <div>
         <h2 className="text-lg font-semibold text-slate-50">Team</h2>
-        <p className="text-sm text-slate-400">
+        <p className="text-sm text-slate-300">
           Share waypoints with the people working the same incident.
         </p>
       </div>
 
-      <Card>
-        <Label>Your profile</Label>
-        <div className="grid grid-cols-2 gap-2">
-          <Input
-            value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
-            placeholder="Name"
-            aria-label="Your name"
-          />
-          <Input
-            value={callsign}
-            onChange={(e) => setCallsign(e.target.value)}
-            placeholder="Callsign"
-            aria-label="Your callsign"
-          />
+      {error && (
+        <div className="rounded-xl bg-amber-500/10 px-3 py-2.5 text-sm text-amber-300">
+          <p>{error}</p>
+          <button
+            onClick={() => void load()}
+            className="mt-1.5 min-h-9 rounded-lg border border-amber-400/30 px-2.5 text-xs hover:bg-amber-500/10"
+          >
+            Try again
+          </button>
         </div>
-        <Button
-          className="mt-2"
-          onClick={async () => {
-            const { error } = await updateProfile({
-              full_name: fullName.trim(),
-              callsign: callsign.trim(),
-            })
-            toast(error ?? 'Profile saved', error ? 'error' : 'success')
-          }}
-        >
-          Save profile
-        </Button>
-        <p className="mt-1.5 text-xs text-slate-500">
-          Teammates see this next to waypoints you share.
-        </p>
-      </Card>
+      )}
 
       {team ? (
         <Card>
@@ -121,10 +96,13 @@ export function TeamTab() {
                 Copy
               </Button>
             </div>
-            <p className="mt-1.5 text-xs text-slate-500">
+            <p className="mt-1.5 text-xs text-slate-400">
               Anyone with this code can join and see the team's waypoints.
               {isAdmin && ' Rotate it if it gets out.'}
             </p>
+            {/* Every way a crew actually passes a code on, rather than only
+                the one that needs somebody to read out six characters. */}
+            <TeamInvite teamName={team.name} joinCode={team.join_code} />
             {isAdmin && (
               <Button
                 variant="ghost"
@@ -146,7 +124,7 @@ export function TeamTab() {
             <ul className="space-y-1.5">
               {members.map((m) => {
                 const label =
-                  m.profile?.callsign ||
+                  m.profile?.call_sign ||
                   m.profile?.full_name ||
                   m.profile?.email ||
                   'Member'
@@ -160,13 +138,13 @@ export function TeamTab() {
                       <div className="truncate text-sm text-slate-100">
                         {label}
                         {isMe && (
-                          <span className="ml-1.5 text-xs text-slate-500">
+                          <span className="ml-1.5 text-xs text-slate-400">
                             (you)
                           </span>
                         )}
                       </div>
-                      {m.profile?.full_name && m.profile.callsign && (
-                        <div className="truncate text-xs text-slate-500">
+                      {m.profile?.full_name && m.profile.call_sign && (
+                        <div className="truncate text-xs text-slate-400">
                           {m.profile.full_name}
                         </div>
                       )}
@@ -183,14 +161,14 @@ export function TeamTab() {
                           )
                           if (error) toast(error, 'error')
                         }}
-                        className="rounded-lg border border-white/10 bg-navy-900 px-1.5 py-1 text-xs text-slate-200"
+                        className="min-h-9 rounded-lg border border-white/10 bg-navy-900 px-2 text-xs text-slate-200"
                       >
                         <option value="member">Member</option>
                         <option value="admin">Admin</option>
                         <option value="owner">Owner</option>
                       </select>
                     ) : (
-                      <span className="text-xs text-slate-400">
+                      <span className="text-xs text-slate-300">
                         {ROLE_LABEL[m.role]}
                       </span>
                     )}
@@ -228,9 +206,11 @@ export function TeamTab() {
         </Card>
       ) : (
         <EmptyState>
-          {teams.length === 0
-            ? 'You are not on a team yet. Create one or join with a code.'
-            : 'Pick a team in the bar above to manage it.'}
+          {error
+            ? 'Could not load your teams, so this list may be incomplete.'
+            : teams.length === 0
+              ? 'You are not on a team yet. Create one or join with a code.'
+              : 'Pick a team in the bar above to manage it.'}
         </EmptyState>
       )}
 
@@ -281,10 +261,11 @@ export function TeamTab() {
             Join
           </Button>
         </div>
+        <NearbyTeams />
       </Card>
 
       {activeTeamId === null && teams.length > 0 && (
-        <p className="text-center text-xs text-slate-500">
+        <p className="text-center text-xs text-slate-400">
           You are in “Private” scope — new waypoints stay on your account only.
         </p>
       )}

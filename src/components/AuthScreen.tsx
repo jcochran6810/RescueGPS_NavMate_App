@@ -53,13 +53,20 @@ export function AuthScreen() {
     <div className="flex min-h-full items-center justify-center px-4 py-10">
       <div className="w-full max-w-sm">
         <div className="mb-6 text-center">
-          <div className="text-3xl" aria-hidden="true">
-            ◈
-          </div>
-          <h1 className="mt-2 text-xl font-semibold text-slate-50">
-            RescueGPS NavMate
-          </h1>
-          <p className="mt-1 text-sm text-slate-400">
+          {/* The emblem rather than the full logo: that artwork has
+              `RESCUE GPS` baked into the raster, and putting a wordmark above
+              an <h1> reading NavMate would show two product names on one
+              screen. A mark carries the family without arguing with the name.
+              Decorative — the heading below does the naming. */}
+          <img
+            src="/emblem-192.png"
+            alt=""
+            width={192}
+            height={192}
+            className="mx-auto w-24 max-w-full"
+          />
+          <h1 className="mt-3 text-xl font-semibold text-slate-50">NavMate</h1>
+          <p className="mt-1 text-sm text-slate-300">
             Coordinates, tracking and shared waypoints for SAR teams.
           </p>
         </div>
@@ -162,7 +169,7 @@ export function AuthScreen() {
               <button
                 type="button"
                 onClick={() => { setMode('reset'); setError(''); setNotice('') }}
-                className="text-slate-400 hover:underline"
+                className="text-slate-300 hover:underline"
               >
                 Forgot password
               </button>
@@ -170,7 +177,7 @@ export function AuthScreen() {
           </div>
         </Card>
 
-        <p className="mt-4 text-center text-xs text-slate-500">
+        <p className="mt-4 text-center text-xs text-slate-400">
           Location access requires HTTPS. Your waypoints are private to your
           account unless you share them with a team.
         </p>

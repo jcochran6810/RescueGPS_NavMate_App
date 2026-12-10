@@ -74,36 +74,102 @@ export function toDD(dd: number, digits = 6): string {
 }
 
 /**
+ * The pieces of a coordinate, for a form that gives each its own box.
+ *
+ * These exist so a split-field editor and the printed string cannot disagree.
+ * The rounding carry is the reason: rounding has to happen once, on the total
+ * in the smallest unit, or a position lands on the impossible `59' 60.0"`.
+ * That rule used to live inside each formatter; now it lives here and the
+ * formatters are built on top, so there is one implementation of it.
+ *
+ * `min` and `sec` are unsigned and the sign is carried by `hemi`, which is how
+ * a chart prints them and how a crew reads them aloud.
+ */
+export interface DdmParts {
+  deg: number
+  min: number
+  hemi: string
+}
+
+export interface DmsParts {
+  deg: number
+  min: number
+  sec: number
+  hemi: string
+}
+
+/** Degrees and decimal minutes, split. Null when there is no coordinate. */
+export function ddmParts(
+  dd: number,
+  axis: Axis,
+  minuteDigits = 3,
+): DdmParts | null {
+  if (!Number.isFinite(dd)) return null
+  const factor = 10 ** minuteDigits
+  const remaining = Math.round(Math.abs(dd) * 60 * factor) / factor
+  const deg = Math.floor(remaining / 60)
+  return { deg, min: remaining - deg * 60, hemi: hemisphereFor(dd, axis) }
+}
+
+/** Degrees, minutes and decimal seconds, split. Null when there is none. */
+export function dmsParts(
+  dd: number,
+  axis: Axis,
+  secondDigits = 1,
+): DmsParts | null {
+  if (!Number.isFinite(dd)) return null
+  const factor = 10 ** secondDigits
+  let remaining = Math.round(Math.abs(dd) * 3600 * factor) / factor
+  const deg = Math.floor(remaining / 3600)
+  remaining -= deg * 3600
+  const min = Math.floor(remaining / 60)
+  return { deg, min, sec: remaining - min * 60, hemi: hemisphereFor(dd, axis) }
+}
+
+/**
  * Degrees / minutes / seconds, e.g. `27° 59' 16.3" N`.
  *
  * Rounds once on total seconds so a value like 59'59.98" carries into the next
  * minute instead of rendering the impossible `59' 60.0"`.
  */
 export function toDMS(dd: number, axis: Axis, secondDigits = 1): string {
-  if (!Number.isFinite(dd)) return ''
-  const hemi = hemisphereFor(dd, axis)
-  const factor = 10 ** secondDigits
-
-  let remaining = Math.round(Math.abs(dd) * 3600 * factor) / factor
-  const deg = Math.floor(remaining / 3600)
-  remaining -= deg * 3600
-  const min = Math.floor(remaining / 60)
-  const sec = remaining - min * 60
-
-  return `${deg}° ${min}' ${sec.toFixed(secondDigits)}" ${hemi}`
+  const p = dmsParts(dd, axis, secondDigits)
+  if (!p) return ''
+  return `${p.deg}° ${p.min}' ${p.sec.toFixed(secondDigits)}" ${p.hemi}`
 }
 
 /** Degrees / decimal minutes, e.g. `27° 59.272' N`. */
 export function toDDM(dd: number, axis: Axis, minuteDigits = 3): string {
-  if (!Number.isFinite(dd)) return ''
-  const hemi = hemisphereFor(dd, axis)
-  const factor = 10 ** minuteDigits
+  const p = ddmParts(dd, axis, minuteDigits)
+  if (!p) return ''
+  return `${p.deg}° ${p.min.toFixed(minuteDigits)}' ${p.hemi}`
+}
 
-  const remaining = Math.round(Math.abs(dd) * 60 * factor) / factor
-  const deg = Math.floor(remaining / 60)
-  const min = remaining - deg * 60
+/**
+ * Which of the three ways a position can be written. Structurally the same as
+ * `CoordFormat` in `useCoordFormat`, declared here so the maths does not have
+ * to import a store to print a number.
+ */
+export type CoordStyle = 'dd' | 'ddm' | 'dms'
 
-  return `${deg}° ${min.toFixed(minuteDigits)}' ${hemi}`
+/**
+ * A whole position, written the way this crew reads positions.
+ *
+ * One function rather than a pair of calls at each site, because a position is
+ * read as one thing — and because the two halves were being formatted
+ * independently in four places, which is how a latitude ends up in DDM beside
+ * a longitude in DD. Empty string for a position that is not one, so a caller
+ * with nothing to show gets nothing rather than "NaN° NaN".
+ */
+export function formatPosition(
+  lat: number,
+  lon: number,
+  style: CoordStyle = 'ddm',
+): string {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return ''
+  if (style === 'dd') return `${toDD(lat)}, ${toDD(lon)}`
+  if (style === 'dms') return `${toDMS(lat, 'lat')}  ${toDMS(lon, 'lon')}`
+  return `${toDDM(lat, 'lat')}  ${toDDM(lon, 'lon')}`
 }
 
 /** Normalise longitude into [-180, 180). */
@@ -147,9 +213,19 @@ export function utmZone(lat: number, lon: number): number {
  * Returns '' outside the UTM domain (below 80°S or above 84°N).
  */
 export function toUTM(lat: number, lon: number): string {
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return ''
+  const u = utmParts(lat, lon)
+  if (!u) return ''
+  return `${u.zone}${u.band} ${Math.round(u.easting)} ${Math.round(u.northing)}`
+}
+
+/** The UTM projection unrounded, or null outside the UTM domain. */
+export function utmParts(
+  lat: number,
+  lon: number,
+): { zone: number; band: string; easting: number; northing: number } | null {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null
   const band = latBand(lat)
-  if (band === '') return ''
+  if (band === '') return null
 
   const l = wrapLon(lon)
   const a = 6378137.0
@@ -198,5 +274,33 @@ export function toUTM(lat: number, lon: number): string {
 
   if (lat < 0) northing += 10000000
 
-  return `${zone}${band} ${Math.round(easting)} ${Math.round(northing)}`
+  return { zone, band, easting, northing }
+}
+
+// 100 km square letters, AA scheme (WGS-84). I and O are never used.
+const USNG_COLS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
+const USNG_ROWS = 'ABCDEFGHJKLMNPQRSTUV'
+
+/**
+ * US National Grid (same grid as MGRS), e.g. `17R LL 56421 96502`.
+ * Digits are **truncated**, not rounded, as the grid standard requires: a
+ * reference names the square the point is in, and rounding can name the next
+ * square over. `digits` per axis: 5 = 1 m, 4 = 10 m, 3 = 100 m.
+ * Returns '' outside the UTM domain (the polar UPS areas are not covered).
+ */
+export function toUSNG(lat: number, lon: number, digits = 5): string {
+  const u = utmParts(lat, lon)
+  if (!u) return ''
+  const set = ((u.zone - 1) % 3) // column letters repeat every 3 zones
+  const colIdx = Math.floor(u.easting / 100000) - 1 // 1..8 → 0..7
+  if (colIdx < 0 || colIdx > 7) return ''
+  const col = USNG_COLS.charAt(set * 8 + colIdx)
+  const rowOffset = u.zone % 2 === 0 ? 5 : 0 // even zones start at F
+  const row = USNG_ROWS.charAt(
+    (Math.floor(u.northing / 100000) + rowOffset) % 20,
+  )
+  const scale = 10 ** (5 - digits)
+  const pad = (v: number) =>
+    String(Math.floor((v % 100000) / scale)).padStart(digits, '0')
+  return `${u.zone}${u.band} ${col}${row} ${pad(u.easting)} ${pad(u.northing)}`
 }

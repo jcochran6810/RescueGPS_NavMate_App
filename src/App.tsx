@@ -1,43 +1,182 @@
-import { useEffect, useState } from 'react'
+import { startSyncLoop } from '@/lib/syncAll'
+import { useCallback, useEffect } from 'react'
 import { useAuth } from '@/store/useAuth'
 import { useTeams } from '@/store/useTeams'
+import { toast } from '@/store/useToast'
+import { useTides } from '@/store/useTides'
+import { useSarRecords } from '@/store/useSarRecords'
+import { useIncidents } from '@/store/useIncidents'
+import { useVessels } from '@/store/useVessels'
 import { useWaypoints } from '@/store/useWaypoints'
+import { useAdmin } from '@/store/useAdmin'
+import { useSupport } from '@/store/useSupport'
+import { installErrorReporting } from '@/lib/errlog'
 import { AuthScreen } from '@/components/AuthScreen'
+import { RecoverPassword } from '@/components/RecoverPassword'
 import { Header } from '@/components/Header'
-import { TabBar, type TabId } from '@/components/TabBar'
+import { UpdateBanner } from '@/components/UpdateBanner'
+import { MapActionHost } from '@/components/MapActionHost'
+import { NavBanner } from '@/components/NavBanner'
+import { WaypointSheet } from '@/components/WaypointSheet'
+import { useIncidentTelemetry } from '@/hooks/useIncidentUnits'
+import { useIncidentFeeds } from '@/hooks/useIncidentFeeds'
+import { useNavigationEngine } from '@/hooks/useNavigationEngine'
+import { useNavigation } from '@/store/useNavigation'
+import { useNavUi } from '@/store/useNavUi'
+import { initialTab, showNavBanner } from '@/lib/navView'
+import { EmergencyAlert } from '@/components/MessagesCard'
+import { BottomBar } from '@/components/BottomBar'
+import { goTo, startSections, useSection } from '@/store/useSection'
+import { SurvivalBanner } from '@/components/SurvivalBanner'
 import { Toast } from '@/components/Toast'
 import { Spinner } from '@/components/ui'
+import { HomeTab } from '@/tabs/HomeTab'
+import { DatumTab } from '@/tabs/DatumTab'
+import { SearchTab } from '@/tabs/SearchTab'
+import { AdminTab } from '@/tabs/AdminTab'
+import { ChartTab } from '@/tabs/ChartTab'
 import { ConvertTab } from '@/tabs/ConvertTab'
 import { TrackTab } from '@/tabs/TrackTab'
+import { EtaTab } from '@/tabs/EtaTab'
+import { TidesTab } from '@/tabs/TidesTab'
+import { CompassTab } from '@/tabs/CompassTab'
 import { WaypointsTab } from '@/tabs/WaypointsTab'
 import { TeamTab } from '@/tabs/TeamTab'
 import { DataTab } from '@/tabs/DataTab'
+import { HelpTab } from '@/tabs/HelpTab'
+import { SettingsTab } from '@/tabs/SettingsTab'
+import { useRouteLink } from '@/hooks/useRouteLink'
+import { useSavedRoutes } from '@/store/useSavedRoutes'
 
 export default function App() {
-  const { session, ready, init } = useAuth()
-  const [tab, setTab] = useState<TabId>('convert')
+  const { session, ready, recovering, init } = useAuth()
+  // The section on screen, kept in step with the browser's history so the
+  // phone's back button goes to the previous screen (store/useSection). A
+  // reload keeps its section; a reload mid-passage opens on the steering card
+  // instead — the navigation store is rehydrated before this first render.
+  const tab = useSection((s) => s.tab)
+  useEffect(() => {
+    const status = useNavigation.getState().status
+    return startSections(initialTab(status) === 'chart' ? 'chart' : null)
+  }, [])
+
+  // A new section starts at its top, not wherever the last one was scrolled to.
+  useEffect(() => {
+    window.scrollTo({ top: 0 })
+  }, [tab])
 
   useEffect(() => init(), [init])
 
-  // Retry queued writes as soon as the network comes back.
+  // A shared route link (`/?route=…`), opened once signed in, on the chart.
+  const openChart = useCallback(() => goTo('chart'), [])
+  useRouteLink(ready && !!session, openChart)
+
+  // Steering runs whichever tab is open — see hooks/useNavigationEngine.ts
+  // (mounted as <NavigationEngine/> inside the signed-in tree below: it keeps
+  // the GPS on and re-plans, neither of which belongs on the sign-in screen).
+  // It is shown whichever tab is open: the Chart tab has the full card, every
+  // other tab — and the Chart tab while its card is scrolled out of view — a
+  // one-line banner above the stamp button. Steering paused for the crew to
+  // review a changed route keeps the banner up too, as an alert.
+  const navStatus = useNavigation((s) => s.status)
+  const navReconfirm = useNavigation((s) => s.reconfirm)
+  const cardInView = useNavUi((s) => s.cardInView)
+  const showBanner = showNavBanner({
+    onChartTab: tab === 'chart',
+    status: navStatus,
+    reconfirm: navReconfirm,
+    cardInView,
+  })
+
+  // Runtime errors feed the admin dashboard's health numbers.
+  useEffect(() => installErrorReporting(), [])
+
+  // Everything held on this phone — queued writes, photos taken out of
+  // signal, the shared track — goes in one ordered pass (lib/syncAll): every
+  // 20 s, when the signal returns and when the app comes back to the front.
   useEffect(() => {
-    const onOnline = () => void useWaypoints.getState().flush()
-    window.addEventListener('online', onOnline)
-    return () => window.removeEventListener('online', onOnline)
-  }, [])
+    if (!ready || !session) return
+    return startSyncLoop()
+  }, [ready, session])
 
   useEffect(() => {
+    /*
+     * Wait for auth to have an answer before acting on the lack of a session.
+     *
+     * On the first render `session` is null because it has not been restored
+     * yet, not because anyone signed out — and treating that as a sign-out
+     * ran `useTeams.reset()`, which cleared the selected team. The load that
+     * followed then found `activeTeamId` already null, decided the stored
+     * selection was stale and **deleted it from localStorage**, so every
+     * refresh dropped the crew back to "Private — only me" for good.
+     */
+    if (!ready) return
     if (!session) {
+      // The passage — destination, route, the names of another crew's
+      // waypoints — goes with the account. First, so the team reset below
+      // does not look like a boat change to a route still being steered.
+      useNavigation.getState().reset()
       useTeams.getState().reset()
+      // The waypoint cache is deliberately NOT cleared here — it may hold an
+      // unsynced queue, and its ownerId guard stops another account from
+      // inheriting it. The tide station pin carries no such protection.
+      useTides.getState().reset()
+      useAdmin.getState().reset()
+      useSupport.getState().reset()
       return
     }
+    // A passage left on this phone by another account is not this crew's.
+    useNavigation.getState().bindOwner(session.user.id)
+    useSavedRoutes.getState().bindOwner(session.user.id)
     void useTeams.getState().load()
     void useWaypoints.getState().load()
-  }, [session])
+    void useSarRecords.getState().load()
+    void useIncidents.getState().load()
+    void useVessels.getState().load()
+    void useAdmin.getState().check()
+  }, [session, ready])
+
+  /*
+   * An invite link: `?join=ABC123`.
+   *
+   * The code is the credential, so following the link is the whole consent —
+   * asking again would be asking somebody to confirm the thing they just
+   * tapped. The parameter is removed as soon as it has been used, so a
+   * refresh does not replay it and the code does not sit in the address bar
+   * of a phone that gets passed round a boat.
+   *
+   * It runs only once there is a session, which is what lets the link survive
+   * the sign-in screen for somebody installing NavMate because of it.
+   */
+  useEffect(() => {
+    if (!ready || !session) return
+    const params = new URLSearchParams(window.location.search)
+    const code = params.get('join')
+    if (!code) return
+    params.delete('join')
+    const rest = params.toString()
+    // Keeps the history entry's state: it is what the back button reads.
+    window.history.replaceState(
+      window.history.state,
+      '',
+      window.location.pathname + (rest ? `?${rest}` : '') + window.location.hash,
+    )
+    void (async () => {
+      const { team, error } = await useTeams.getState().joinTeam(code.trim())
+      if (error) {
+        toast(error, 'error')
+        return
+      }
+      if (team) {
+        useTeams.getState().setActiveTeam(team.id)
+        toast(`Joined ${team.name}`, 'success')
+      }
+    })()
+  }, [session, ready])
 
   if (!ready) {
     return (
-      <div className="grid min-h-full place-items-center text-slate-400">
+      <div className="grid min-h-full place-items-center text-slate-300">
         <Spinner />
       </div>
     )
@@ -52,18 +191,103 @@ export default function App() {
     )
   }
 
+  if (recovering) {
+    return (
+      <>
+        <RecoverPassword />
+        <Toast />
+      </>
+    )
+  }
+
   return (
     <div className="min-h-full">
+      {/* This boat's fixes go to the search, and the other units come back —
+          from here rather than from a map, because a crew reading the datum
+          worksheet is still a unit on the search. */}
+      <IncidentTelemetry />
+      <NavigationEngine />
       <Header />
-      <main className="mx-auto max-w-3xl px-3 pt-3 pb-24">
-        {tab === 'convert' && <ConvertTab />}
+      <UpdateBanner />
+      {/* Clears the bottom bar (and the steering banner above it). */}
+      <main
+        className={
+          'mx-auto max-w-3xl px-3 pt-3 ' + (showBanner ? 'pb-44' : 'pb-28')
+        }
+      >
+        {tab === 'home' && <HomeTab onNavigate={goTo} />}
+        {tab === 'incident' && <DatumTab section="incident" onNavigate={goTo} />}
+        {tab === 'datum' && <DatumTab section="datum" onNavigate={goTo} />}
+        {tab === 'clues' && <DatumTab section="clues" onNavigate={goTo} />}
+        {tab === 'search' && <SearchTab />}
         {tab === 'track' && <TrackTab />}
+        {tab === 'eta' && <EtaTab />}
+        {tab === 'tides' && <TidesTab />}
+        {tab === 'compass' && <CompassTab />}
+        {tab === 'chart' && <ChartTab />}
+        {tab === 'convert' && <ConvertTab />}
         {tab === 'waypoints' && <WaypointsTab />}
         {tab === 'team' && <TeamTab />}
         {tab === 'data' && <DataTab />}
+        {tab === 'settings' && <SettingsTab />}
+        {tab === 'help' && <HelpTab />}
+        {tab === 'admin' && <AdminTab />}
       </main>
-      <TabBar active={tab} onChange={setTab} />
+
+      {/* What a long press on any map in the app asked for — the sheet it
+          opens, or the handover to the chart plotter. Here because both need
+          something no map can reach: the tab, and a sheet that contains a map. */}
+      <MapActionHost onNavigate={goTo} />
+      {/* One waypoint sheet for the whole app, opened by tapping a waypoint
+          in any list or on any map. */}
+      <WaypointSheet />
+
+      {/* The bottom bar: the main sections either side of the stamp button.
+          Stamping is the one action that can be urgent, so it sits on every
+          screen, in the same place, however far the page has scrolled. */}
+      <div className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-navy-950/95 backdrop-blur">
+        {/* Above the bottom bar, so the clock is read on the way to the one
+            control that is on every screen. It renders nothing at all unless
+            the search already knows the water temperature and when the person
+            went in. */}
+        <SurvivalBanner />
+        {showBanner && (
+          <div className="pt-1.5">
+            <NavBanner
+              onOpen={() => {
+                // On the Chart tab the card is only scrolled away: bring it back.
+                if (tab === 'chart') window.scrollTo({ top: 0, behavior: 'smooth' })
+                else goTo('chart')
+              }}
+            />
+          </div>
+        )}
+        <div className="pt-1">
+          <BottomBar />
+        </div>
+      </div>
+
+      {/* An emergency message from command covers whatever screen is open
+          until it is acknowledged. */}
+      <EmergencyAlert />
+
       <Toast />
     </div>
   )
+}
+
+/**
+ * Nothing to draw — it exists so the telemetry and the command feeds run
+ * wherever the crew is.
+ */
+function IncidentTelemetry() {
+  useIncidentTelemetry()
+  useIncidentFeeds()
+  return null
+}
+
+/** The navigation engine, for the signed-in crew only. */
+function NavigationEngine() {
+  useNavigationEngine()
+  return null
 }

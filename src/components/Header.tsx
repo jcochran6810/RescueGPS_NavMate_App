@@ -1,29 +1,65 @@
-import { useAuth } from '@/store/useAuth'
 import { useTeams } from '@/store/useTeams'
 import { useTracker } from '@/store/useTracker'
 import { useWaypoints } from '@/store/useWaypoints'
 import { useOnline } from '@/hooks/useOnline'
+import { useClock } from '@/hooks/useNow'
+import { gpsChip, type GpsChip as GpsChipState } from '@/lib/navView'
+import { AccountButton } from '@/components/AccountButton'
+import { ArrowLeft } from 'lucide-react'
+import { goBack, goTo, useSection } from '@/store/useSection'
 
+/**
+ * The bar across the top: ← back, the NavMate mark (which is the way home),
+ * the status badges and the account circle. The sections themselves are in
+ * the bottom bar, under the thumb, not in a menu up here.
+ */
 export function Header() {
-  const { profile, user, signOut } = useAuth()
   const { teams, activeTeamId, setActiveTeam } = useTeams()
-  const watching = useTracker((s) => s.watching)
+  const tab = useSection((s) => s.tab)
+  const canGoBack = useSection((s) => s.canGoBack)
   const pending = useWaypoints((s) => s.pending.length)
   const online = useOnline()
-
-  const who = profile?.callsign || profile?.full_name || user?.email || ''
 
   return (
     <header className="safe-top sticky top-0 z-30 border-b border-white/10 bg-navy-950/85 backdrop-blur">
       <div className="mx-auto flex max-w-3xl items-center gap-2 px-3 pb-2">
-        <span className="text-lg text-sky-400" aria-hidden="true">
-          ◈
-        </span>
-        <span className="font-semibold tracking-tight text-slate-50">
-          NavMate
-        </span>
+        {/* The previous screen — exactly what the phone's back button does,
+            for the phones (and the installed iPhone app) that have none. */}
+        {canGoBack && (
+          <button
+            onClick={goBack}
+            aria-label="Back"
+            title="Back to the previous screen"
+            className="-ml-1 grid size-9 shrink-0 place-items-center rounded-lg text-slate-200 hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+          >
+            <ArrowLeft className="size-5" aria-hidden />
+          </button>
+        )}
 
-        <div className="ml-auto flex items-center gap-2">
+        {/* The mark and the name are the Home button, as a logo is anywhere
+            else. NavMate is the field app and stands on its own name;
+            RescueGPS is the command system it reports into. `min-w-0` lets
+            the name give way to the badges on a narrow phone rather than
+            pushing the corner buttons off it. */}
+        <button
+          onClick={() => goTo('home')}
+          aria-label="NavMate — go to Home"
+          aria-current={tab === 'home' ? 'page' : undefined}
+          className="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg pr-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+        >
+          <img
+            src="/emblem-192.png"
+            alt=""
+            width={192}
+            height={192}
+            className="size-7 shrink-0"
+          />
+          <span className="min-w-0 truncate text-sm font-semibold tracking-tight text-slate-50 sm:text-base">
+            NavMate
+          </span>
+        </button>
+
+        <div className="flex shrink-0 items-center gap-1.5">
           {!online && (
             <span className="rounded-full bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-amber-300">
               Offline
@@ -37,47 +73,70 @@ export function Header() {
               {pending} queued
             </span>
           )}
-          <span
-            className={
-              'rounded-full px-2 py-1 text-[11px] font-semibold ' +
-              (watching
-                ? 'bg-emerald-500/15 text-emerald-300'
-                : 'bg-white/5 text-slate-400')
-            }
-          >
-            GPS {watching ? 'live' : 'off'}
-          </span>
+          <GpsChip />
+
+          <AccountButton />
         </div>
       </div>
 
-      <div className="mx-auto flex max-w-3xl items-center gap-2 px-3 pb-2">
-        <label className="sr-only" htmlFor="team-switcher">
-          Active team
-        </label>
-        <select
-          id="team-switcher"
-          value={activeTeamId ?? ''}
-          onChange={(e) => setActiveTeam(e.target.value || null)}
-          className="min-h-9 flex-1 rounded-lg border border-white/10 bg-navy-900 px-2 text-sm text-slate-200 focus:border-sky-400/60 focus:outline-none"
-        >
-          <option value="">Private — only me</option>
-          {teams.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
-        </select>
-
-        <span className="max-w-[9rem] truncate text-xs text-slate-400">
-          {who}
-        </span>
-        <button
-          onClick={() => void signOut()}
-          className="rounded-lg border border-white/10 px-2 py-1.5 text-xs text-slate-300 hover:bg-white/5"
-        >
-          Sign out
-        </button>
-      </div>
+      {/* The scope switcher only appears once there is something to switch
+          between. On a solo account it was a full-width control with exactly
+          one option, costing a row of the header on every screen to say
+          nothing — and vertical space on a phone held one-handed in the field
+          is the scarcest thing this layout has. */}
+      {teams.length > 0 && (
+        <div className="mx-auto flex max-w-3xl items-center gap-2 px-3 pb-2">
+          <label className="sr-only" htmlFor="team-switcher">
+            Active team
+          </label>
+          <select
+            id="team-switcher"
+            value={activeTeamId ?? ''}
+            onChange={(e) => setActiveTeam(e.target.value || null)}
+            className="min-h-9 flex-1 rounded-lg border border-white/10 bg-navy-900 px-2 text-sm text-slate-200 focus:border-sky-400/60 focus:outline-none"
+          >
+            <option value="">Private — only me</option>
+            {teams.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
     </header>
+  )
+}
+
+const CHIP_TONE: Record<GpsChipState['kind'], string> = {
+  live: 'bg-emerald-500/15 text-emerald-300',
+  lost: 'bg-red-500/15 text-red-300',
+  fix: 'bg-sky-500/15 text-sky-300',
+  off: 'bg-white/5 text-slate-300',
+}
+
+/**
+ * The GPS badge. Four states, not two: a running watch that has had no fix
+ * for 15 s is "GPS lost" — the same test the steering card greys itself on —
+ * where it used to stay green "GPS live" beside a card saying the signal was
+ * gone. And the badge no longer reads "GPS off" above a fix taken by hand on
+ * the Home screen: a fix in hand with no watch running is "GPS fix".
+ *
+ * Its own component, ticking once a second, so a fix that STOPS arriving is
+ * shown without re-rendering the whole header.
+ */
+function GpsChip() {
+  const watching = useTracker((s) => s.watching)
+  const fix = useTracker((s) => s.fix)
+  // The same clock the steering card reads, so the two never disagree.
+  const now = useClock()
+  const chip = gpsChip(watching, fix, now)
+  return (
+    <span
+      title={chip.title}
+      className={'rounded-full px-2 py-1 text-[11px] font-semibold ' + CHIP_TONE[chip.kind]}
+    >
+      {chip.label}
+    </span>
   )
 }

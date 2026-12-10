@@ -1,15 +1,35 @@
-# Deploying RescueGPS NavMate
+# Deploying NavMate
 
-Target: **https://rescuegps.stationinsight.com**
+Target: **https://navmate.stationinsight.com**
+
+`rescuegps.stationinsight.com` is **not** this app — it belongs to the RescueGPS
+command system (`rescuegps-navigator-pro`). NavMate served that address until
+September 2026; see "Moving between the two" below if you are looking at an
+older deployment.
 
 ## What is already done
 
-- Code is on GitHub: `jcochran6810/RescueGPS_NavMate_App`, branch
-  `claude/rescuegps-subdomain-setup-gchtnn`.
-- Supabase project `puzwcsrtqtbutypzozvu` has the full schema, RLS policies and
+- Code is on GitHub: `jcochran6810/RescueGPS_NavMate_App`, release branch
+  `main`.
+- The Vercel project **exists**: `rescuegps-navmate`, imported from the repo,
+  production branch set to `main`. Pushes to `main` deploy automatically.
+- Supabase project `ekhvfypxuxskjglwwoqh` ("RescueGPS", shared with the command
+  system) has the full schema, RLS policies and
   the `waypoint-photos` storage bucket applied. The database is empty and ready.
 - `vercel.json` pins the framework, build command, output directory, SPA
   rewrite and security headers, so Vercel needs no build configuration.
+  **It is schema-validated by the deployment and rejects any property it does
+  not know — including a `"//"` key used as a comment.** A rejected file fails
+  the deploy outright rather than falling back, so the live site silently stays
+  on the last good commit while `main` moves on; that happened once and cost two
+  sessions' work its release. Put explanation in this file, never in that one.
+  `src/lib/vercel-config.test.ts` now fails the test run instead of the deploy.
+
+  The one thing in there worth explaining: the SPA rewrite is
+  `/((?!api/).*)`, and the `api/` exclusion is what keeps the catch-all from
+  swallowing the ENC relay (`api/enc.js`). Vercel checks the filesystem before
+  rewrites, so it is belt and braces — but braces that fail silently, and the
+  test asserts the behaviour rather than describing it.
 - The Supabase URL and publishable key are compiled into the bundle
   (`src/lib/supabase.ts`), so **no environment variables are required**.
 
@@ -18,7 +38,13 @@ Target: **https://rescuegps.stationinsight.com**
 These four steps need a logged-in Vercel/Supabase session, so they can't be
 automated from here.
 
-### 1. Create the Vercel project
+### 1. Create the Vercel project — DONE
+
+Kept for reference, and because the repo's GitHub **default branch** is still
+`claude/rescuegps-subdomain-setup-gchtnn`. A fresh import would inherit that as
+the production branch again, which is exactly what happened the first time.
+Point the default branch at `main` (GitHub → Settings → Branches) to stop that
+recurring.
 
 1. <https://vercel.com/new> → **Import Git Repository**
 2. Pick `jcochran6810/RescueGPS_NavMate_App`
@@ -26,12 +52,20 @@ automated from here.
 4. Leave every build setting alone — `vercel.json` supplies them
 5. **Deploy**
 
-Importing from Git (rather than uploading files) means every push to the branch
-redeploys automatically.
+Importing from Git (rather than uploading files) means every push to the
+production branch redeploys automatically.
 
-> Merge `claude/rescuegps-subdomain-setup-gchtnn` into `main` first if you want
-> production deploys to track `main`. Otherwise set the Production Branch to
-> `claude/rescuegps-subdomain-setup-gchtnn` under **Settings → Git**.
+> **Production branch lives under Settings → Environments → Production**, not
+> Settings → Git. Vercel moved it. The Git page now only holds the repo
+> connection, commit comments, LFS and deploy hooks.
+>
+> The project's `…-git-<branch>-…` alias domain belongs to the *deployment* it
+> was created for, not to the branch setting, so it is not a way to check which
+> branch production tracks. Read the Environments page instead.
+
+Project creation cannot be automated from a Claude Code session: the connected
+Vercel token can read projects but not create them (`403 "You don't have
+permission to create a project."`).
 
 ### 2. Attach the subdomain
 
@@ -42,8 +76,9 @@ A subdomain can live on a different project than the apex domain, which is
 exactly what you want here: NavMate gets its own project, its own build and its
 own database, and only shares the parent domain name.
 
-1. Open the new **rescuegps-navmate** project → **Settings → Domains**
-2. Add `rescuegps.stationinsight.com`
+1. Open the **rescuegps-navmate** project (`prj_QkHXnAngwdCSZwz1S0qAVeDNPvJT`)
+   → **Settings → Domains**
+2. Add `navmate.stationinsight.com`
 3. Because the domain is already in this team, Vercel configures DNS itself and
    issues the certificate — usually under a minute, no records to copy.
 
@@ -53,7 +88,30 @@ what keeps the two apps isolated.
 If Vercel does show a DNS record to add instead (which happens when the domain
 uses external nameservers rather than Vercel's), add exactly the record it
 displays at whatever manages `stationinsight.com`'s DNS — typically
-`CNAME rescuegps → cname.vercel-dns.com`.
+`CNAME navmate → cname.vercel-dns.com`.
+
+### Moving between the two — DONE
+
+NavMate served `rescuegps.stationinsight.com` until September 2026, when that
+address was handed to the command system. Both moves are complete, verified
+through the Vercel API: `navmate.stationinsight.com` is on
+**rescuegps-navmate** (`prj_QkHXnAngwdCSZwz1S0qAVeDNPvJT`) and
+`rescuegps.stationinsight.com` is on **rescuegps-navigator-pro**
+(`prj_KEOHsBii7KDFIGEYjBMrF0ACWmpu`). There is no Vercel MCP tool for project
+domains — it was the dashboard.
+
+**The part that bit, and the lesson if this is ever done again.** An installed
+PWA is bound to the origin it came from. Every icon installed from the old
+address now opens the command system, silently, with no way back — and the
+cached waypoints, queued writes and saved chart tiles stay behind on that
+origin, unreachable, because NavMate is no longer served there to read them.
+
+There *was* a banner for this, shown only on the old address so it would
+retire itself. It never reached anyone, and could not have: the moment the
+domain moved, the app stopped being served from the one place the banner could
+appear. It has since been deleted as dead code. **A notice inside the app is
+the wrong instrument for an origin move.** Anyone still on an old install has
+to be told out of band, before the domain is pulled, not after.
 
 ### 3. Point Supabase Auth at the subdomain
 
@@ -62,12 +120,36 @@ configured here, so this must be set or those links will land on the wrong host.
 
 **Supabase → Authentication → URL Configuration**
 
+This project's Auth settings are shared with the RescueGPS command system, and
+**Site URL is a single value** for both apps. It goes to the command system:
+
 | Setting | Value |
 |---|---|
 | Site URL | `https://rescuegps.stationinsight.com` |
-| Redirect URLs | `https://rescuegps.stationinsight.com/**` |
+| Redirect URLs | `https://navmate.stationinsight.com`, `https://navmate.stationinsight.com/**`, `https://rescuegps.stationinsight.com`, `https://rescuegps.stationinsight.com/**`, `https://rescuegps-navmate.vercel.app/**` |
 
-Add your Vercel preview URL to Redirect URLs too if you want to test there.
+Why the command system gets Site URL rather than NavMate: NavMate always passes
+`window.location.origin` explicitly on both signup confirmation and password
+reset (`src/store/useAuth.ts:79`, `:112`), so it lands back on whichever address
+it was being used from regardless of this setting. The command system's
+`auth.signUp` (`frontend/src/services/supabase.js`) passes no redirect at all
+and has no password-reset path, so Site URL is its only fallback. Giving it to
+the app that cannot state its own is the robust way round.
+
+List the **bare origin as well as** the `/**` glob for each host. The redirect
+NavMate sends has no trailing slash, so a `/**` pattern alone may not match it.
+Supabase implicitly allows the Site URL, which is exactly the trap: leave
+`navmate.stationinsight.com` off this list and an un-allow-listed redirect is
+**silently replaced** by the Site URL — so a crew member resetting a password
+in NavMate lands in the command dashboard. The email sends fine; only the click
+goes wrong.
+
+The `vercel.app` entry lets you test signup before DNS is attached; remove it
+once the subdomain is live if you would rather not leave that host working.
+
+There is no MCP tool for any of this — it is the dashboard, or
+`PATCH /v1/projects/{ref}/config/auth` on the Management API with a personal
+access token.
 
 Also decide, under **Authentication → Sign In / Providers → Email**, whether
 **Confirm email** stays on:
@@ -90,7 +172,7 @@ project, so: **Supabase → Project Settings → General → Project name** →
 
 Once the domain resolves, on a phone:
 
-1. Open `https://rescuegps.stationinsight.com` — the sign-in screen should load.
+1. Open `https://navmate.stationinsight.com` — the sign-in screen should load.
 2. Create an account.
 3. **Track → Start tracking** — the browser must prompt for location. That
    prompt appearing confirms HTTPS and geolocation are both working. (No prompt
@@ -105,13 +187,17 @@ Once the domain resolves, on a phone:
 | | Station Insight | NavMate |
 |---|---|---|
 | Vercel project | `bunker-gear` | `rescuegps-navmate` |
-| Domain | `stationinsight.com`, `www.` | `rescuegps.stationinsight.com` |
+| Domain | `stationinsight.com`, `www.` | `navmate.stationinsight.com` |
 | Repo | separate | `RescueGPS_NavMate_App` |
-| Database | separate | Supabase `puzwcsrtqtbutypzozvu` |
+| Database | shared with the command system | Supabase `ekhvfypxuxskjglwwoqh` |
 
 Nothing is shared except the registered domain name. Deploys, builds, env vars,
 auth users and data are all independent. The `rescuegps-production` Supabase
 project (`ekhvfypxuxskjglwwoqh`, the full SAR platform) was not touched.
+
+**Superseded as of 2026-09-13.** NavMate's original project was repurposed into
+an unrelated app; NavMate now lives on `ekhvfypxuxskjglwwoqh` alongside the
+command system. See `supabase/migrations/README.md`.
 
 ## Security verification
 
