@@ -342,6 +342,11 @@ scripts/          make-icons.mjs — regenerates the icons from the masters
 
 ## Session log
 
+### 2026-12-10 — claude/trusting-fermat-652vz1 (Vercel Web Analytics)
+- Added `@vercel/analytics` (npm 11; lockfile adds only that package) and `<Analytics />` in `src/main.tsx`. Script and page-view data go through the site's own address (`/_vercel/insights`), no cookies. The owner switched Web Analytics on for the Vercel project `rescuegps-navmate`.
+- The branch started 170 commits behind `main`; `main` was merged in, the package files taken from `main` and the package added again on top.
+- Not checked: page views arriving in the Vercel dashboard (after the production deploy). The Android app (Capacitor) has no `/_vercel` route, so it counts nothing; only the website does.
+
 ### 2026-11-26 (later) — ccr-3d0ad5f5-mre6c6 (steady GPS height)
 
 "After installing the new version it is showing my elevation to be anywhere
