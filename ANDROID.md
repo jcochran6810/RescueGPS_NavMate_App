@@ -11,12 +11,15 @@ It is installed straight from an APK file. Google Play is not involved.
 
 ## Getting the APK
 
-GitHub builds it on every push (`.github/workflows/android.yml`):
+GitHub builds it (`.github/workflows/android.yml`):
 
 - **Push to `main`** → a new **Release** named "NavMate for Android 1.0.N" with
   `NavMate-1.0.N.apk` attached (repo → Releases → Latest).
-- **Any session branch** → the APK is attached to the workflow run under
-  **Artifacts** (repo → Actions → Android APK → the run), for testing.
+- **Any session branch, on request** → repo → Actions → CI and Android APK →
+  Run workflow → pick the branch (the end-session gate does the same). The APK
+  is attached to the run under **Artifacts** for 7 days, for testing.
+
+N is that workflow file's run number and must only go up: never rename the file.
 
 ## Installing on a phone
 

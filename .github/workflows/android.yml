@@ -1,53 +1,94 @@
-# Builds the NavMate Android app (APK) on GitHub's machines.
+# The one release gate for NavMate, and the Android app (APK) build.
 #
-# Every push builds it and attaches the APK to the run ("Artifacts").
-# A push to main also publishes it as a GitHub Release, which is where a crew
-# phone downloads it from — no Google Play involved. See ANDROID.md.
-name: Android APK
+# "End session" dispatches this workflow on the session branch
+# (development-standards v1.0.3). scripts/ci/verify-gate.sh allows landing only
+# when both jobs succeeded on that exact commit. On main it runs again and
+# publishes the APK as a GitHub Release, which is where a crew phone downloads
+# it from (no Google Play involved, see ANDROID.md). Session-branch pushes start
+# nothing. For a test APK, dispatch it: it is attached to the run ("Artifacts").
+#
+# KEEP THIS FILE NAME. The Android version code is this workflow file's run
+# number. A renamed file starts again at 1, and phones refuse to install a lower
+# version over the one they have.
+name: CI and Android APK
+
+run-name: "${{ github.event_name == 'workflow_dispatch' && 'gate' || github.event_name }} · ${{ github.head_ref || github.ref_name }}"
 
 on:
+  workflow_dispatch: {}
   push:
-    branches: [main, 'ccr-*', 'claude/**']
-  workflow_dispatch:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
-  contents: write
+  contents: read
 
+# The newest commit wins, on main too: an older run that finished last would
+# mark an older APK as the "latest" release, which is what phones are sent to.
 concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  web:
+    name: Web (typecheck + lint + tests + build)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24 # what the Vercel project builds with
+          cache: npm
+
+      - run: npm ci
+
+      - name: Known vulnerabilities in what ships
+        run: npm audit --omit=dev --audit-level=high
+
+      - run: npm run typecheck
+
+      - run: npm run lint
+
+      - run: npm test
+
+      - run: npm run build
+
   apk:
+    name: Android APK
+    needs: web
+    # Not on pull requests: this job holds the signing key and a write token.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write # publishes the release on main
     env:
       NAVMATE_VERSION_CODE: ${{ github.run_number }}
       # The signing key, stored as repository secrets (ANDROID.md). Without
       # them the APK is signed with a throwaway key and cannot update an
-      # earlier install.
-      NAVMATE_KEYSTORE_PASSWORD: ${{ secrets.NAVMATE_KEYSTORE_PASSWORD }}
-      NAVMATE_KEY_ALIAS: ${{ secrets.NAVMATE_KEY_ALIAS }}
-      NAVMATE_KEY_PASSWORD: ${{ secrets.NAVMATE_KEY_PASSWORD }}
-      NAVMATE_KEYSTORE_B64: ${{ secrets.NAVMATE_KEYSTORE_BASE64 }}
+      # earlier install. The values are given only to the steps that need them.
+      HAS_SIGNING_KEY: ${{ secrets.NAVMATE_KEYSTORE_BASE64 != '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: 21
-
-      - name: Use the secret signing key, if one is set
-        if: env.NAVMATE_KEYSTORE_B64 != ''
-        run: |
-          echo "$NAVMATE_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/navmate.jks"
-          echo "NAVMATE_KEYSTORE=$RUNNER_TEMP/navmate.jks" >> "$GITHUB_ENV"
 
       - name: Build the web app
         run: |
@@ -57,12 +98,24 @@ jobs:
       - name: Copy it into the Android project
         run: npx cap sync android
 
+      - name: Use the secret signing key, if one is set
+        if: env.HAS_SIGNING_KEY == 'true'
+        env:
+          NAVMATE_KEYSTORE_B64: ${{ secrets.NAVMATE_KEYSTORE_BASE64 }}
+        run: |
+          echo "$NAVMATE_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/navmate.jks"
+          echo "NAVMATE_KEYSTORE=$RUNNER_TEMP/navmate.jks" >> "$GITHUB_ENV"
+
       - name: Warn when there is no signing key
-        if: env.NAVMATE_KEYSTORE_B64 == ''
+        if: env.HAS_SIGNING_KEY != 'true'
         run: echo "::warning::No NAVMATE_KEYSTORE_BASE64 secret - this APK is signed with a throwaway key and will not install over an earlier one."
 
       - name: Build the APK
         working-directory: android
+        env:
+          NAVMATE_KEYSTORE_PASSWORD: ${{ secrets.NAVMATE_KEYSTORE_PASSWORD }}
+          NAVMATE_KEY_ALIAS: ${{ secrets.NAVMATE_KEY_ALIAS }}
+          NAVMATE_KEY_PASSWORD: ${{ secrets.NAVMATE_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon --stacktrace
@@ -73,14 +126,15 @@ jobs:
           cp android/app/build/outputs/apk/release/app-release.apk "out/NavMate-1.0.${{ github.run_number }}.apk"
           ls -l out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: NavMate-android-1.0.${{ github.run_number }}
           path: out/*.apk
+          retention-days: 7 # main's APK is kept by its release
 
       - name: Publish as a release (main only)
         if: github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: android-v1.0.${{ github.run_number }}
           # Tag the commit this APK was built from. Without it a new tag lands

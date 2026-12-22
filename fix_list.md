@@ -363,7 +363,7 @@ Still open from the audit:
       while one person administers both; if that stops being true, they need an
       "is a NavMate user" predicate (a row in `team_members`, probably).
 - [ ] 2026-09-13 — The NavMate accounts on the new project
-      (`cochranlawncare@gmail.com`, `jason.cochran@universalhazard.com`) are
+      (`<owner account>`, `<admin account>`) are
       the command system's existing logins — they already existed there, so
       nothing was created and **their passwords were not touched**. If the
       NavMate passwords from the old project were different, they are gone with

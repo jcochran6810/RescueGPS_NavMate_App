@@ -30,6 +30,9 @@ older deployment.
   swallowing the ENC relay (`api/enc.js`). Vercel checks the filesystem before
   rewrites, so it is belt and braces — but braces that fail silently, and the
   test asserts the behaviour rather than describing it.
+- `ignoreCommand` in `vercel.json` (`scripts/vercel-ignore-build.sh`) decides
+  which pushes build: `main` always; a session branch only when the commit
+  subject ends with `[preview]` or it has an open pull request.
 - The Supabase URL and publishable key are compiled into the bundle
   (`src/lib/supabase.ts`), so **no environment variables are required**.
 

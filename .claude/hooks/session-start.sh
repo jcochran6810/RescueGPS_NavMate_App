@@ -2,17 +2,18 @@
 # SessionStart hook — unified.
 #
 # Always (every environment):
-#   - Injects the "read CLAUDE.md / README.md / fix_list.md first" policy
-#     into additionalContext.
+#   - Injects the "read CLAUDE.md first" policy into additionalContext.
 #   - Auto-creates a stub fix_list.md if it's missing (never overwrites).
 #
 # Web/remote only ($CLAUDE_CODE_REMOTE == "true"):
-#   - Resets the working branch to origin/main (safety rails: only on
-#     source=startup, never on main itself, never with a dirty tree).
-#   - Runs npm install, npm run typecheck, npm run lint, npm test for a
-#     known-good baseline.
-#   - Extracts the most recent ## Session log entry from CLAUDE.md so the
-#     assistant sees what the previous session shipped.
+#   - Syncs the working branch with origin/main: fast-forwards a branch that is
+#     only behind, keeps a branch that is only ahead (commits are never
+#     discarded), BLOCKER on a diverged branch, main itself or a dirty tree.
+#   - Runs npm ci, npm run typecheck, npm run lint, npm test for a known-good
+#     baseline.
+#   - Extracts the most recent ## Session log entry from
+#     docs/claude/SESSION_LOG.md (falling back to CLAUDE.md) so the assistant
+#     sees what the previous session shipped.
 #
 # Output: a single JSON `hookSpecificOutput` blob with all of the above as
 # `additionalContext`.
@@ -64,22 +65,19 @@ fi
 POLICY_BLOCK="SESSION STARTUP — REQUIRED FIRST STEP
 
 Before taking any action, doing any work, or answering any question in this
-session, read the following three files in this order:
-
-  1. CLAUDE.md     — project instructions, start/end-session protocols, session log
-  2. README.md     — product overview, features, architecture, env vars
-  3. fix_list.md   — outstanding fixes / TODOs / known issues
+session, read CLAUDE.md completely (rules, start/end-session protocols) and the
+latest session-log entry below. CLAUDE.md lists the other files (engineering
+notes, fix_list.md, README.md, ...): open one when the task needs it.
 
 This is mandatory project policy. Do this BEFORE any other tool calls,
-investigation, or response. If any of these files is missing, note it and
-continue."
+investigation, or response."
 
 # === Local (non-remote): emit just the policy and exit ===
 if [ "${CLAUDE_CODE_REMOTE:-}" != "true" ]; then
   emit_context "$POLICY_BLOCK
 
-(Local environment — automatic git sync + npm install/typecheck/lint/test are
-skipped. Run them manually per CLAUDE.md's start-session protocol.)"
+(Local environment — automatic git sync + npm ci/typecheck/lint/test are skipped.
+Run them manually per docs/claude/START_SESSION_LOCAL.md.)"
   exit 0
 fi
 
@@ -87,15 +85,12 @@ fi
 SOURCE="$(read_source)"
 CURRENT_BRANCH="$(git branch --show-current 2>/dev/null || echo '')"
 
-# Sync policy (per CLAUDE.md): every new session MUST start at origin/main HEAD.
+# Sync policy (per CLAUDE.md): every session works on top of origin/main HEAD.
 #
-#   - source=startup  → always reset to origin/main (clean tree required;
-#     ahead commits are discarded — fresh sessions never inherit forked state).
-#   - source=resume/compact/clear → only sync if it's a pure fast-forward
-#     (no commits ahead). If the branch is ahead of origin/main, this is
-#     in-progress session work; emit a BLOCKER and let the assistant
-#     surface the drift to the user.
-#   - Dirty tree → never auto-reset; emit a BLOCKER.
+#   - only behind        → fast-forward (nothing can be lost).
+#   - only ahead         → earlier work on this branch: keep it, tell the user.
+#   - ahead AND behind   → BLOCKER. The hook never discards commits.
+#   - Dirty tree         → never touched; BLOCKER at startup or when behind.
 #   - On `main` directly → BLOCKER (main is the release branch).
 SYNC_STATUS=""
 DRIFT_BLOCKER=""
@@ -143,41 +138,37 @@ else
       SYNC_STATUS="‼️ git reset --hard origin/main failed."
       DRIFT_BLOCKER="yes"
     fi
-  elif [ "$SOURCE" = "startup" ]; then
-    # Fresh session on a stale/forked branch — protocol mandates: start from main.
-    OLD_SHA="$(git rev-parse --short HEAD)"
-    if git reset --hard origin/main >&2 2>&1; then
-      SYNC_STATUS="⚠️  \`$CURRENT_BRANCH\` reset to origin/main ($(git rev-parse --short HEAD); discarded $AHEAD commit(s) ahead, was at $OLD_SHA). CLAUDE.md mandates every new session starts from origin/main HEAD; the discarded commits remain in the reflog (\`git reflog $CURRENT_BRANCH\`) if needed."
-    else
-      SYNC_STATUS="‼️ git reset --hard origin/main failed."
-      DRIFT_BLOCKER="yes"
-    fi
+  elif [ "$BEHIND" = "0" ]; then
+    # Built on the current origin/main with commits of its own: keep them.
+    SYNC_STATUS="✅ \`$CURRENT_BRANCH\` contains origin/main HEAD and is $AHEAD commit(s) ahead — earlier session work on this branch, kept (source=$SOURCE). Tell the user, then continue."
   else
-    SYNC_STATUS="⛔ \`$CURRENT_BRANCH\` has drifted from origin/main (ahead=$AHEAD, behind=$BEHIND) on source=$SOURCE. Resume/compact/clear does NOT auto-reset (could destroy in-progress session work). STOP and surface to the user: (a) merge origin/main in to keep session work: \`git merge origin/main\`; (b) reset to origin/main and discard session work: \`git reset --hard origin/main\`; (c) end the session via the end-session protocol so the work merges to main."
+    SYNC_STATUS="⛔ \`$CURRENT_BRANCH\` has drifted from origin/main (ahead=$AHEAD, behind=$BEHIND) on source=$SOURCE. The hook never auto-resets a branch with commits of its own (it could destroy session work). STOP and surface to the user: (a) merge origin/main in to keep session work: \`git merge origin/main\`; (b) reset to origin/main and discard session work: \`git reset --hard origin/main\`; (c) end the session via the end-session protocol so the work merges to main."
     DRIFT_BLOCKER="yes"
   fi
 fi
 log "$SYNC_STATUS"
 
-# Extract the most recent ## Session log entry from CLAUDE.md
+# Most recent ## Session log entry (docs/claude/SESSION_LOG.md since 2026-12-22)
+LOG_FILE="docs/claude/SESSION_LOG.md"
+[ -f "$LOG_FILE" ] || LOG_FILE="CLAUDE.md"
 LAST_SESSION_LOG=""
-if [ -f CLAUDE.md ]; then
+if [ -f "$LOG_FILE" ]; then
   LAST_SESSION_LOG="$(awk '
     /^## Session log/ { in_log=1; next }
     in_log && /^### / && !started { started=1; print; next }
     started && /^### / { exit }
-    started && /^## / && !/^### / { exit }
+    started && /^## / { exit }
     started { print }
-  ' CLAUDE.md)"
+  ' "$LOG_FILE" | head -60)"
 fi
-[ -z "$LAST_SESSION_LOG" ] && LAST_SESSION_LOG="(no previous session-log entry found in CLAUDE.md)"
+[ -z "$LAST_SESSION_LOG" ] && LAST_SESSION_LOG="(no session-log entry found in $LOG_FILE)"
 
 # Baseline checks
-log "npm install..."
-if npm install --no-audit --no-fund --loglevel=error >&2; then
-  INSTALL_STATUS="✅ npm install"
+log "npm ci..."
+if npm ci --no-audit --no-fund --loglevel=error >&2; then
+  INSTALL_STATUS="✅ npm ci"
 else
-  INSTALL_STATUS="‼️ npm install FAILED"
+  INSTALL_STATUS="‼️ npm ci FAILED"
 fi
 
 log "npm run typecheck..."
@@ -204,7 +195,7 @@ fi
 # Emit unified context
 BLOCKER_HEADER=""
 if [ "$DRIFT_BLOCKER" = "yes" ]; then
-  BLOCKER_HEADER="⛔ SESSION-START BLOCKER — the working branch is NOT at origin/main HEAD and the hook could not auto-correct it. Per CLAUDE.md, no new session may begin from anywhere other than the most recent origin/main. Before doing ANY other work, surface the sync status below to the user and resolve it (commit/stash, merge origin/main in, or reset). Do not start the user's task until the branch is at origin/main HEAD.
+  BLOCKER_HEADER="⛔ SESSION-START BLOCKER — the working branch does NOT contain origin/main HEAD (or is dirty or on main) and the hook could not auto-correct it. Per CLAUDE.md, every session works on top of the most recent origin/main. Before doing ANY other work, surface the sync status below to the user and resolve it (commit/stash, merge origin/main in, or reset). Do not start the user's task until the branch contains origin/main HEAD.
 
 "
 fi
@@ -222,9 +213,9 @@ Baseline checks (already executed by SessionStart hook — no need to rerun):
 - $LINT_STATUS
 - $TEST_STATUS
 
-Reminder: \`main\` is the release branch — once the Vercel project is connected to this repo it auto-deploys on push to main. All work happens on \`$CURRENT_BRANCH\` and only lands when the user types \"end session\" and CLAUDE.md's end-session protocol merges this branch into main.
+Reminder: \`main\` is the release branch: a push to it deploys the live site and publishes an Android release. All work happens on \`$CURRENT_BRANCH\` and only lands when the user types \"end session\" and CLAUDE.md's end-session protocol lands this branch after a green gate. Pushing this branch starts no CI and no Vercel build.
 
-## Previous session (most recent entry in CLAUDE.md \`## Session log\`)
+## Previous session (most recent entry in \`$LOG_FILE\`)
 
 $LAST_SESSION_LOG"
 
