@@ -8,6 +8,11 @@ Add new items at the top. Use the format:
 
 ## Open
 
+- [ ] 2026-12-22 — Browser drives (`scripts/drive-*.mjs`): let the test server
+      answer 404 for `/_vercel/*`. Since Web Analytics was added it serves the
+      HTML page there and "no page errors" fails (checked on
+      `drive-navigation.mjs`: 41/42, and 42/42 with that change).
+
 ### 2026-11-23 — Android app (sideloaded APK)
 
 - [ ] **Add the signing-key secrets** (`ANDROID.md` → The signing key). Until

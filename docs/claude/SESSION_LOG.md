@@ -8,7 +8,8 @@ This repository is public: never write passwords, keys, email addresses or names
 ### 2026-12-22 (later) — claude/callsign-fix (the stranded November fix)
 - `52da2ac` (2026-11-27, `ccr-3d0ad5f5-mre6c6`) cherry-picked onto `main` unchanged; the owner asked for it. Saving a name or callsign failed for everyone: the save was an upsert, and Postgres checks `profiles.email` (NOT NULL, no default) on the row it would insert before it sees that the row exists. `updateProfile` now updates the row, and inserts (with the email) only when there is none. The column rule and the "Users can update own profile" policy were read from the live database again before landing.
 - Altitude hidden on Home and Tracking for now (still computed); speed labelled SOG.
-- 1550 tests, type check, lint, build, navigation drive in Chromium. Not checked: saving a callsign on a phone with a real account.
+- 1550 tests, type check, lint, build. Navigation drive in Chromium: 41/42. The one failure ("no page errors") is in the drive, not the app: its test server answers `/_vercel/insights/script.js` with the HTML page. `main` fails it the same way since Web Analytics was added (2026-12-10), and it is 42/42 when that server answers 404 there (fix_list).
+- Not checked: saving a callsign on a phone with a real account.
 
 ### 2026-12-22 — claude/standard-v1 (development-standards v1.0.3)
 - **One gate per release.** `.github/workflows/android.yml` now runs type check, lint, all tests, the site build, a known-vulnerability check and the APK build, on `workflow_dispatch` (end session), on non-draft PRs (web checks only) and on `main`, which publishes the release. Session-branch pushes start nothing. `scripts/ci/verify-gate.sh` allows landing only when both jobs passed on that exact commit. Until now nothing ran the tests on GitHub.
