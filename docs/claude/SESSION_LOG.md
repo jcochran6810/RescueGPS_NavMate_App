@@ -5,6 +5,11 @@ This repository is public: never write passwords, keys, email addresses or names
 
 ## Session log
 
+### 2026-12-22 (later) — claude/callsign-fix (the stranded November fix)
+- `52da2ac` (2026-11-27, `ccr-3d0ad5f5-mre6c6`) cherry-picked onto `main` unchanged; the owner asked for it. Saving a name or callsign failed for everyone: the save was an upsert, and Postgres checks `profiles.email` (NOT NULL, no default) on the row it would insert before it sees that the row exists. `updateProfile` now updates the row, and inserts (with the email) only when there is none. The column rule and the "Users can update own profile" policy were read from the live database again before landing.
+- Altitude hidden on Home and Tracking for now (still computed); speed labelled SOG.
+- 1550 tests, type check, lint, build, navigation drive in Chromium. Not checked: saving a callsign on a phone with a real account.
+
 ### 2026-12-22 — claude/standard-v1 (development-standards v1.0.3)
 - **One gate per release.** `.github/workflows/android.yml` now runs type check, lint, all tests, the site build, a known-vulnerability check and the APK build, on `workflow_dispatch` (end session), on non-draft PRs (web checks only) and on `main`, which publishes the release. Session-branch pushes start nothing. `scripts/ci/verify-gate.sh` allows landing only when both jobs passed on that exact commit. Until now nothing ran the tests on GitHub.
 - **Signing key**: given only to the steps that use it, after `npm ci`; the checkout no longer leaves a write token on disk; actions pinned to the versions the 1.0.20 build used. APK artifacts kept 7 days.
@@ -12,7 +17,7 @@ This repository is public: never write passwords, keys, email addresses or names
 - **CLAUDE.md** 192 KB → under 12 KB: this log, `ENGINEERING_NOTES.md` and `START_SESSION_LOCAL.md` hold the rest word for word (account details masked).
 - **SessionStart hook** never discards commits; it reads this log.
 - No app, database or security-rule change.
-- **Carry-over:** `ccr-3d0ad5f5-mre6c6` holds one finished fix that never reached `main` (`52da2ac`, 2026-11-27: saving a name or callsign fails on the live app; also hides altitude and labels speed SOG). Land it in the next session. GitHub's default branch is still `claude/rescuegps-subdomain-setup-gchtnn`; the owner can switch it to `main`.
+- **Carry-over:** `ccr-3d0ad5f5-mre6c6` holds one finished fix that never reached `main` (`52da2ac`, 2026-11-27: saving a name or callsign fails on the live app; also hides altitude and labels speed SOG). Landed the same day, see the entry above. GitHub's default branch is still `claude/rescuegps-subdomain-setup-gchtnn`; the owner can switch it to `main`.
 
 ### 2026-12-10 — claude/trusting-fermat-652vz1 (Vercel Web Analytics)
 - Added `@vercel/analytics` (npm 11; lockfile adds only that package) and `<Analytics />` in `src/main.tsx`. Script and page-view data go through the site's own address (`/_vercel/insights`), no cookies. The owner switched Web Analytics on for the Vercel project `rescuegps-navmate`.
