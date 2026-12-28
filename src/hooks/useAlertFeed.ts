@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react'
 import { useAlerts } from '@/store/useAlerts'
 import { useIncidents } from '@/store/useIncidents'
 import { useIncidentShare, unitName } from '@/store/useIncidentShare'
+import { useJoinRequests } from '@/store/useJoinRequests'
 import { useSarRecords } from '@/store/useSarRecords'
 import { useSection } from '@/store/useSection'
 import { useSos } from '@/store/useSos'
@@ -44,6 +45,19 @@ export function useAlertFeed(): void {
     )
     useAlerts.getState().tell(alerts, learned)
   }, [userId, unitId, incidentId, incidents, tasks, messages, events, allRecords, units])
+
+  // Answers to requests to join, and requests for the search this person runs.
+  const runs = incidents.some((i) => i.id === incidentId && i.current_ic_id === userId) ? incidentId : null
+  useEffect(() => {
+    if (!userId) return
+    const off = useJoinRequests.getState().subscribe(userId, runs)
+    // The live link can go quiet without saying so.
+    const timer = runs ? setInterval(() => void useJoinRequests.getState().loadIncoming(runs), 60_000) : undefined
+    return () => {
+      clearInterval(timer)
+      off()
+    }
+  }, [userId, runs])
 
   // On the page where it is answered, the banner has done its work.
   const tab = useSection((s) => s.tab)

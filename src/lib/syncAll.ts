@@ -23,6 +23,7 @@ import { useWaypoints } from '@/store/useWaypoints'
 import { useSarRecords } from '@/store/useSarRecords'
 import { useVessels } from '@/store/useVessels'
 import { useAssignments } from '@/store/useAssignments'
+import { useJoinRequests } from '@/store/useJoinRequests'
 import { useMessages } from '@/store/useMessages'
 import { useHazards } from '@/store/useHazards'
 import { useCatchPoints } from '@/store/useCatchPoints'
@@ -51,6 +52,10 @@ export function flushAll(): Promise<void> {
     // First, and waited for by nothing: it has its own quick retry as well.
     void quietly(() => useSos.getState().flush())
     await quietly(() => useIncidents.getState().flush())
+    // The word that protects a search, once the search itself is there, and
+    // the answers to requests to join.
+    void quietly(() => useJoinRequests.getState().flushPasswords())
+    void quietly(() => useJoinRequests.getState().check())
     await Promise.all([
       quietly(() => useWizardVictims.getState().flush()),
       quietly(async () => {
@@ -83,6 +88,7 @@ export function unsentCounts(): Record<string, number> {
     waypoints: useWaypoints.getState().pending.length,
     'clues & records': useSarRecords.getState().pending.length,
     'assignment updates': useAssignments.getState().pending.length,
+    'join passwords': Object.keys(useJoinRequests.getState().passwords).length,
     messages: useMessages.getState().outbox.length,
     hazards: useHazards.getState().outbox.length,
     'catch points': useCatchPoints.getState().outbox.length,

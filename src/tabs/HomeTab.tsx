@@ -4,6 +4,7 @@ import { useTracker } from '@/store/useTracker'
 import { toDD, toDDM, toDMS, toUSNG } from '@/lib/coords'
 import { DaylightTracker } from '@/components/DaylightTracker'
 import { NearbyWaypoints } from '@/components/NearbyWaypoints'
+import { JoinWaiting } from '@/components/JoinRequests'
 import { InstallCard } from '@/components/InstallCard'
 import { Card, Label } from '@/components/ui'
 import { usePlanCourse } from '@/store/usePlanCourse'
@@ -68,6 +69,8 @@ export function HomeTab({ onNavigate }: { onNavigate: (tab: TabId) => void }) {
           {error}
         </p>
       )}
+
+      <JoinWaiting />
 
       <Card>
         <div className="flex items-start justify-between gap-2">

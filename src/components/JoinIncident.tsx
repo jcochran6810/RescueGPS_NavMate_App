@@ -3,6 +3,7 @@ import { useFormat } from '@/hooks/useFormat'
 import { Sheet } from '@/components/Sheet'
 import { Button, Input, Label } from '@/components/ui'
 import { useIncidents } from '@/store/useIncidents'
+import { useJoinRequests } from '@/store/useJoinRequests'
 import { useTracker } from '@/store/useTracker'
 import { toast } from '@/store/useToast'
 import { incidentTypeLabel } from '@/lib/incident'
@@ -99,6 +100,8 @@ function JoinIncidentSheet({ onDismiss }: { onDismiss: () => void }) {
       onDismiss()
       return
     }
+    // Kept and watched: the answer comes later, on whatever screen is open.
+    if (result === 'request_pending') useJoinRequests.getState().wait(row.id, row.incident_number)
     setNote(explain(result, row))
     // A wrong word is worth clearing so the next attempt starts clean; a
     // request that is now pending is not something to retype.
@@ -218,7 +221,7 @@ function explain(result: JoinResult, row: JoinableIncident): string {
     case 'password_unset':
       return `${row.incident_number} is marked password-protected but has no password set. Whoever opened it has to set one.`
     case 'request_pending':
-      return 'Asked to join. The incident commander decides, and you will be on it as soon as they say yes.'
+      return 'Asked to join. The person in charge decides. This phone tells you the answer, and a yes puts you on the search.'
     case 'closed':
       return 'That search has been closed.'
     case 'offline':

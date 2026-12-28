@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { useFormat } from '@/hooks/useFormat'
 import { useAlerts } from '@/store/useAlerts'
+import { useJoinRequests } from '@/store/useJoinRequests'
+import { JoinAccess, JoinWaiting } from '@/components/JoinRequests'
 import { useIncidents } from '@/store/useIncidents'
 import { useTeams } from '@/store/useTeams'
 import { useAuth } from '@/store/useAuth'
@@ -139,8 +141,9 @@ export function IncidentCard() {
       const password = String(draft.incidentPassword ?? '').trim()
       let passwordNote = ''
       if (password) {
-        const r = await incidents.setIncidentPassword(created.id, password)
-        if (r !== 'set') passwordNote = ' — password not set (set it again once online)'
+        const r = await useJoinRequests.getState().setPassword(created.id, password)
+        if (r === 'waiting') passwordNote = '. The join password is set once there is signal'
+        if (r === 'not_allowed') passwordNote = '. The join password was refused: set it below'
       }
 
       setDraft(initialAnswers())
@@ -159,6 +162,8 @@ export function IncidentCard() {
 
   if (!incident) {
     return (
+      <>
+      <JoinWaiting />
       <Card>
         <Label>Search incident</Label>
         <p className="mb-2 text-xs text-slate-400">
@@ -190,6 +195,7 @@ export function IncidentCard() {
             container for the same search. */}
         <JoinIncidentButton />
       </Card>
+      </>
     )
   }
 
@@ -256,6 +262,8 @@ export function IncidentCard() {
           })}
         </ul>
       )}
+
+      <JoinAccess incident={incident} />
 
       {!closing ? (
         <div className="mt-3 grid grid-cols-2 gap-2">
