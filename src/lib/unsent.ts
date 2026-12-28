@@ -16,11 +16,13 @@ import { useJoinRequests } from '@/store/useJoinRequests'
 import { useMessages } from '@/store/useMessages'
 import { useSarRecords } from '@/store/useSarRecords'
 import { useSearchAreas } from '@/store/useSearchAreas'
+import { useSearchReports } from '@/store/useSearchReports'
 import { useSos } from '@/store/useSos'
 import { useVessels } from '@/store/useVessels'
 import { peopleOf, useVictims } from '@/store/useVictims'
 import { useWaypoints } from '@/store/useWaypoints'
 import { ASSIGNMENT_STATUS_LABEL, CATCH_POINT_LABEL, hazardTypeLabel } from '@/lib/command'
+import { RESULT_LABEL } from '@/lib/searchReport'
 
 export interface Refusal {
   what: string
@@ -148,6 +150,14 @@ const KINDS: Record<string, Kind> = {
       useCatchPoints.getState().failed.map((f) => ({ what: `Catch point: ${CATCH_POINT_LABEL[f.point.kind]}`, reason: f.reason })),
     retry: (which) => useCatchPoints.getState().retryFailed(which),
     discard: () => useCatchPoints.getState().discardFailed(),
+  },
+  'search reports': {
+    store: useSearchReports,
+    waiting: () => useSearchReports.getState().pending.length,
+    refused: () =>
+      useSearchReports.getState().failed.map(({ op, reason }) => ({ what: `${RESULT_LABEL[op.result]}: ${quoted(op.title)}`, reason })),
+    retry: (which) => useSearchReports.getState().retryFailed(which),
+    discard: () => useSearchReports.getState().discardFailed(),
   },
   'segment marks': {
     store: useSearchAreas,

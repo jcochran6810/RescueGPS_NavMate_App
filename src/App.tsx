@@ -38,6 +38,7 @@ import { useTaskSteer } from '@/store/useTaskSteer'
 import { PatternSteerBanner } from '@/components/PatternSteer'
 import { useOwnPattern, useSteeringOwnPattern } from '@/hooks/useOwnPattern'
 import { useSearchPlan } from '@/store/useSearchPlan'
+import { useSearchReports } from '@/store/useSearchReports'
 import { useAlerts } from '@/store/useAlerts'
 import { currentSos, useSos } from '@/store/useSos'
 import { unlockSoundOnTouch } from '@/lib/alarm'
@@ -183,6 +184,7 @@ export default function App() {
     void useSarRecords.getState().load()
     void useIncidents.getState().load()
     void useVessels.getState().load()
+    void useSearchReports.getState().load()
     void useAdmin.getState().check()
   }, [userId, session, ready])
 

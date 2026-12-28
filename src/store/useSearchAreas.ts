@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { supabase, errorMessage } from '@/lib/supabase'
+import { mapOf, setAsideFor, takeUnsent } from '@/lib/accountStash'
 import { currentUserId, signedInId } from '@/lib/currentUser'
 import { briefly } from '@/lib/opQueue'
 import { believed, changedNothing, isRefusal, refusalReason, Refused } from '@/lib/retry'
@@ -39,12 +40,23 @@ interface SearchAreaState {
   loadLkp: (incidentId: string) => Promise<void>
   subscribe: (incidentId: string) => () => void
   /** A crew's mark on a river segment (status, who, when — nothing else). */
-  markSegment: (area: SearchArea, status: RiverSegmentStatus) => Promise<{ ok: boolean; queued?: boolean; reason?: string }>
+  markSegment: (
+    area: SearchArea,
+    status: RiverSegmentStatus,
+    report?: { at: string; reportId: string },
+  ) => Promise<{ ok: boolean; queued?: boolean; reason?: string }>
   /** Marks made out of signal (or refused for now), sent by `flushMarks`. */
   pendingMarks: PendingMark[]
+  /**
+   * A mark that belongs to a search report waits until the report has gone:
+   * command makes its own record of the segment from the mark, and the crew's
+   * report, with how much was done, has to be there first (`marksWaitFor`).
+   */
   flushMarks: () => Promise<void>
   /** Marks command's server would not take. */
   failedMarks: FailedMark[]
+  /** When this phone's crew started searching each segment. */
+  startedAt: Record<string, string>
   retryFailed: (which?: (reason: string) => boolean) => Promise<void>
   discardFailed: () => void
   clearLocal: () => void
@@ -56,6 +68,8 @@ interface PendingMark {
   patch: Record<string, unknown>
   ownerId: string | null
   attempts: number
+  /** The search report this mark belongs to (store/useSearchReports). */
+  reportId?: string
 }
 
 interface FailedMark {
@@ -68,6 +82,12 @@ const MAX_MARK_ATTEMPTS = 3
 let marking = false
 let markAgain = false
 const NOT_YOURS = 'You are not on this search, or command removed the segment.'
+
+/** Is this search report still on its way? Said by store/useSearchReports, which sends them. */
+let reportWaiting: (reportId: string) => boolean = () => true
+export function marksWaitFor(waiting: (reportId: string) => boolean): void {
+  reportWaiting = waiting
+}
 
 const online = () => typeof navigator === 'undefined' || navigator.onLine
 
@@ -100,11 +120,16 @@ export const useSearchAreas = create<SearchAreaState>()(
       ownerId: null,
       pendingMarks: [],
       failedMarks: [],
+      startedAt: {},
 
       load: async (incidentId) => {
         const uid = await currentUserId()
-        if (uid && get().ownerId && get().ownerId !== uid) get().clearLocal()
-        if (uid) set({ ownerId: uid })
+        if (uid && get().ownerId && get().ownerId !== uid) {
+          // Another account: since when it was searching is set aside under it.
+          setAsideFor('searchareas', get().ownerId, { startedAt: get().startedAt })
+          get().clearLocal()
+        }
+        if (uid) set({ ownerId: uid, startedAt: { ...mapOf<string>(takeUnsent('searchareas', uid), 'startedAt'), ...get().startedAt } })
         if (!online() || !(await signedInId())) return
         const full = await supabase
           .from('search_areas')
@@ -201,20 +226,23 @@ export const useSearchAreas = create<SearchAreaState>()(
         return () => void supabase.removeChannel(channel)
       },
 
-      markSegment: async (area, status) => {
+      markSegment: async (area, status, report) => {
         const uid = await currentUserId()
-        const patch = riverSegmentPatch(status, uid, new Date().toISOString())
+        const at = report?.at ?? new Date().toISOString()
+        const patch = riverSegmentPatch(status, uid, at)
         // Shown at once and kept on the phone; sent now or on the next sync
         // pass, so a mark made out of signal is never lost.
         const list = get().byIncident[area.incident_id] ?? []
+        const { [area.id]: started, ...others } = get().startedAt
         set({
+          startedAt: status === 'in_progress' ? { ...others, [area.id]: started ?? at } : others,
           byIncident: {
             ...get().byIncident,
             [area.incident_id]: upsertArea(list, { ...area, ...patch }),
           },
           pendingMarks: [
             ...get().pendingMarks.filter((m) => m.areaId !== area.id),
-            { areaId: area.id, incidentId: area.incident_id, patch, ownerId: uid, attempts: 0 },
+            { areaId: area.id, incidentId: area.incident_id, patch, ownerId: uid, attempts: 0, ...(report ? { reportId: report.reportId } : {}) },
           ],
         })
         await briefly(get().flushMarks())
@@ -237,6 +265,7 @@ export const useSearchAreas = create<SearchAreaState>()(
             for (const m of get().pendingMarks) {
               // Only under the sign-in that made it.
               if (m.ownerId && m.ownerId !== uid) continue
+              if (m.reportId && reportWaiting(m.reportId)) continue
               const { error, status } = await believed(
                 async () => {
                   const answer = await supabase.from('search_areas').update(m.patch).eq('id', m.areaId).select('id')
@@ -285,7 +314,7 @@ export const useSearchAreas = create<SearchAreaState>()(
       discardFailed: () => set({ failedMarks: [] }),
 
       // Unsent marks are kept: each carries its owner and only goes under them.
-      clearLocal: () => set({ byIncident: {}, lkpByIncident: {}, ownerId: null }),
+      clearLocal: () => set({ byIncident: {}, lkpByIncident: {}, ownerId: null, startedAt: {} }),
     }),
     {
       name: 'navmate.searchareas.v1',
@@ -296,6 +325,7 @@ export const useSearchAreas = create<SearchAreaState>()(
         ownerId: s.ownerId,
         pendingMarks: s.pendingMarks,
         failedMarks: s.failedMarks,
+        startedAt: s.startedAt,
       }),
     },
   ),

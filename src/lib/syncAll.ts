@@ -28,7 +28,7 @@ import { useHazards } from '@/store/useHazards'
 import { useCatchPoints } from '@/store/useCatchPoints'
 import { useVictims } from '@/store/useVictims'
 import { useIncidentShare } from '@/store/useIncidentShare'
-import { useSearchAreas } from '@/store/useSearchAreas'
+import { useSearchReports } from '@/store/useSearchReports'
 import { useSos } from '@/store/useSos'
 import { drainPendingPhotos } from '@/lib/photoStash'
 import { retryLostSignal } from '@/lib/unsent'
@@ -77,7 +77,8 @@ function flushQueues(): Promise<void> {
       quietly(() => useCatchPoints.getState().flush()),
       quietly(() => useVictims.getState().flush()),
       quietly(() => useIncidentShare.getState().flush()),
-      quietly(() => useSearchAreas.getState().flushMarks()),
+      // The searches first, then the marks on the river segments they belong to.
+      quietly(() => useSearchReports.getState().flush()),
     ])
   })().finally(() => {
     running = null

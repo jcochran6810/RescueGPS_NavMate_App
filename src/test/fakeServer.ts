@@ -14,6 +14,8 @@ export interface Asked {
   table: string
   query: string
   body: unknown
+  /** What the client asked for beside the write itself (merge or skip duplicates). */
+  prefer: string
 }
 
 export type Reply = { status: number; body?: unknown } | Error
@@ -72,6 +74,7 @@ export function supabaseModule() {
           table: u.pathname.replace('/rest/v1/', ''),
           query: decodeURIComponent(u.search),
           body: typeof init?.body === 'string' ? JSON.parse(init.body) : null,
+          prefer: new Headers(init?.headers).get('prefer') ?? '',
         }
         server.asked.push(asked)
         const reply = await server.answer(asked)

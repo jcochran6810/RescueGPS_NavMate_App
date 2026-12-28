@@ -167,3 +167,26 @@ The rules every session needs stayed in CLAUDE.md.
   a search the database keeps its records without one, exactly like a record made
   before any search. `useSarRecords.leftBehind` tells them apart; without it a
   test's last known position went onto the next real search (`src/lib/adopt.ts`).
+- **A search report is one search, whoever sends it and however often.**
+  `src/lib/searchReport.ts` turns "Searched, nothing found" or "Found" into a
+  row of the command system's `search_efforts` and the same report as a
+  `field_events` row (what command reads when its database has no place for the
+  search yet; the crew is then told it is in command's log only). The id is
+  worked out from the task and the time (`stableId`, the same rule as the
+  command system's): change one and the other must change with it. A river
+  segment's report goes **before** the segment's mark (`marksWaitFor` in
+  `useSearchAreas`), because command starts its own record of the segment from
+  the mark and would lose how much was done. The crew never gives a chance of
+  detection or a sweep width: those are command's.
+- **The reports queue is the one queue with work of two writes.** `send` in
+  `src/store/useSearchReports.ts` hands back what is `left` after a part got
+  through, so nothing goes twice; and `NotYet` when the crew is not on that
+  search: kept for as long as it takes and shown as not received, never thrown
+  away and never called received, though the entry itself was taken.
+- **A task's status is read back after it is sent** (`landed` in
+  `useAssignments`): the database keeps a "found" against a lesser report, and
+  the phone then shows what is kept, not what it sent.
+- **`asset_tracks.extras.searching` decides what counts as searched water.**
+  `searchingNow` in `src/store/useIncidentShare.ts` stamps every shared fix with
+  whether this crew had tapped Searching. Command counts only that part of the
+  track, so a crew that never taps it has no as-searched track.

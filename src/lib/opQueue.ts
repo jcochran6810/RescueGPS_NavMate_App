@@ -37,9 +37,22 @@ export interface QueueState<Op> {
 }
 
 /** What a sent write came back with (supabase-js gives all of it). */
-export interface SentAnswer {
+export interface SentAnswer<Op = unknown> {
   error: unknown
   status?: number
+  /** Work of more than one write, of which a part is in: what is left to send. */
+  left?: Op
+  /** The row as the server has it now, when the write asked for it back. */
+  row?: Record<string, unknown>
+}
+
+/**
+ * Nothing is wrong with what was sent, but it cannot go yet (the crew is not
+ * on that search). It is kept for as long as that takes, never set aside, and
+ * the rest of the queue goes on.
+ */
+export class NotYet extends Error {
+  override name = 'NotYet'
 }
 
 const online = () => typeof navigator === 'undefined' || navigator.onLine
@@ -55,9 +68,9 @@ interface Drain<Op extends QueueOp> {
   row: (op: Op) => string
   /** True while something this write needs is itself not on the server yet. */
   waits?: (op: Op) => boolean
-  send: (op: Op) => PromiseLike<SentAnswer>
+  send: (op: Op) => PromiseLike<SentAnswer<Op>>
   /** The server has it: keep it on screen. Called before it leaves the queue. */
-  landed: (op: Op) => void
+  landed: (op: Op, answer: SentAnswer<Op>) => void
 }
 
 /** Queues that were asked for again while they were being sent. */
@@ -97,7 +110,7 @@ export async function drain<Op extends QueueOp>(q: Drain<Op>): Promise<boolean> 
 
     for (let op = next(); op; op = next()) {
       const sending = op
-      let answer: SentAnswer
+      let answer: SentAnswer<Op>
       try {
         answer = await believed(() => q.send(sending), async () => (await q.signedInId()) === uid)
       } catch (error) {
@@ -109,20 +122,28 @@ export async function drain<Op extends QueueOp>(q: Drain<Op>): Promise<boolean> 
 
       if (!answer.error) {
         landed = true
-        q.landed(sending)
+        q.landed(sending, answer)
         q.set({
           pending: q.get().pending.filter((x) => x !== sending),
           failed: withoutOutdated(q.get().failed, sending, q.row),
         })
         continue
       }
+      const left = answer.left ?? sending
+      const keep = (as: Op) => q.set({ pending: pending.map((x) => (x === sending ? as : x)) })
+      if (answer.error instanceof NotYet) {
+        keep(left)
+        held.add(q.row(sending))
+        continue
+      }
       if (!isRefusal(answer.error, answer.status)) {
         console.warn(`${q.name}: no answer from the server, keeping it queued`)
+        if (left !== sending) keep(left)
         break
       }
       const attempts = answer.error instanceof Refused ? MAX_ATTEMPTS : (sending.attempts ?? 0) + 1
       if (attempts < MAX_ATTEMPTS) {
-        q.set({ pending: pending.map((x) => (x === sending ? { ...x, attempts } : x)) })
+        keep({ ...left, attempts })
         break
       }
       const reason = refusalReason(answer.error)
@@ -131,7 +152,7 @@ export async function drain<Op extends QueueOp>(q: Drain<Op>): Promise<boolean> 
       const aside = pending.filter((x) => x === sending || (sending.kind === 'create' && q.row(x) === row))
       q.set({
         pending: pending.filter((x) => !aside.includes(x)),
-        failed: [...failed, ...aside.map((x) => ({ op: x, reason, failedAt }))],
+        failed: [...failed, ...aside.map((x) => ({ op: x === sending ? left : x, reason, failedAt }))],
       })
     }
   } finally {

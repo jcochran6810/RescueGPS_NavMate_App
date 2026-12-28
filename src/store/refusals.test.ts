@@ -15,6 +15,8 @@ import { useCatchPoints } from './useCatchPoints'
 import { useMessages } from './useMessages'
 import { useAssignments } from './useAssignments'
 import { useSearchAreas } from './useSearchAreas'
+import { useSearchReports } from './useSearchReports'
+import { takeUnsent } from '@/lib/accountStash'
 import { useIncidentShare } from './useIncidentShare'
 
 /**
@@ -109,6 +111,20 @@ const kinds: Record<string, Queue> = {
     retry: () => useAssignments.getState().retryFailed?.(),
     sent: () => server.asked.filter((a) => a.table === 'field_assignments' && a.method === 'PATCH').map((a) => /id=eq\.([^&]*)/.exec(a.query)![1]),
   },
+  'search reports': {
+    put: (...ids) =>
+      useSearchReports.setState({
+        pending: ids.map((id) => ({
+          id, incidentId: 'inc', title: id, result: 'negative', percentCompleted: 50, at,
+          effort: { incident_id: 'inc', client_id: id }, event: { incident_id: 'inc', client_id: id },
+        })),
+      }),
+    flush: () => useSearchReports.getState().flush(),
+    waiting: () => useSearchReports.getState().pending.map((r) => r.id),
+    refused: () => useSearchReports.getState().failed.map((f) => ({ id: f.op.id, reason: f.reason })),
+    retry: () => useSearchReports.getState().retryFailed(),
+    sent: () => server.sent('search_efforts').map((b) => String((b as { client_id: string }).client_id)),
+  },
   'segment marks': {
     put: (...ids) => useSearchAreas.setState({ pendingMarks: ids.map((id) => ({ areaId: id, incidentId: 'inc', patch: { status: 'x' }, ownerId: ME, attempts: 0 })) }),
     flush: () => useSearchAreas.getState().flushMarks(),
@@ -141,6 +157,7 @@ beforeEach(() => {
   useMessages.setState({ byIncident: {}, outbox: [], receipts: [], failed: [], failedReceipts: [], seen: {}, syncing: false, ownerId: ME })
   useAssignments.setState({ byIncident: {}, pending: [], failed: [], syncing: false, ownerId: ME })
   useSearchAreas.setState({ byIncident: {}, pendingMarks: [], failedMarks: [], ownerId: ME })
+  useSearchReports.setState({ pending: [], failed: [], received: [], syncing: false, ownerId: ME })
   useIncidentShare.setState({ queue: [], sending: false, refused: {}, sentUpTo: {}, lastError: null, unitIds: {}, unitOwner: ME, lastPublishedAt: 0 })
 })
 
@@ -219,13 +236,22 @@ it('a photo that takes minutes does not hold up what is recorded meanwhile', asy
 })
 
 describe('on a phone that has been handed over', () => {
-  it.each(each.filter(([kind]) => kind !== 'segment marks'))('%s: the last person\'s are not sent as this one\'s', async (_kind, q) => {
+  it.each(each.filter(([kind]) => kind !== 'segment marks' && kind !== 'search reports'))('%s: the last person\'s are not sent as this one\'s', async (_kind, q) => {
     q.put('a')
-    const stores = [useWaypoints, useSarRecords, useIncidents, useVessels, useHazards, useCatchPoints, useMessages, useAssignments]
+    const stores = [useWaypoints, useSarRecords, useIncidents, useVessels, useHazards, useCatchPoints, useMessages, useAssignments, useSearchReports]
     for (const s of stores as unknown as { setState: (n: object) => void }[]) s.setState({ ownerId: 'somebody else' })
     await q.flush()
     expect(server.asked.filter(writes)).toEqual([])
     expect(q.waiting()).toEqual(['a'])
+  })
+
+  it('search reports: put away under their owner at the first pass', async () => {
+    kinds['search reports'].put('a')
+    useSearchReports.setState({ ownerId: 'somebody else' })
+    await useSearchReports.getState().flush()
+    expect(server.asked.filter(writes)).toEqual([])
+    expect(useSearchReports.getState()).toMatchObject({ ownerId: ME, pending: [] })
+    expect(takeUnsent('searchreports', 'somebody else')).toMatchObject({ pending: [{ id: 'a' }] })
   })
 
   it('segment marks: each carries who made it', async () => {
@@ -310,7 +336,7 @@ describe('a refusal', () => {
     for (let i = 0; i < 3; i++) for (const [, q] of each) await q.flush()
     // As those versions stored it.
     const asStored = <T extends { reason: string }>(l: T[]) => l.map((f) => ({ ...f, reason: 'TypeError: Load failed' }))
-    for (const s of [useWaypoints, useSarRecords, useIncidents, useVessels, useHazards, useCatchPoints, useMessages, useAssignments] as unknown as {
+    for (const s of [useWaypoints, useSarRecords, useIncidents, useVessels, useHazards, useCatchPoints, useMessages, useAssignments, useSearchReports] as unknown as {
       getState: () => { failed: { reason: string }[] }
       setState: (n: object) => void
     }[]) {

@@ -15,6 +15,7 @@ import {
 } from '@/lib/command'
 import { readOrders } from '@/lib/taskOrders'
 import { TaskNotes, TaskTrack } from '@/components/TaskTrack'
+import { SearchReportButtons } from '@/components/SearchReportForm'
 import { useFormat } from '@/hooks/useFormat'
 import { NotAccepted } from '@/components/NotAccepted'
 import { Button, Card, Label } from '@/components/ui'
@@ -22,8 +23,8 @@ import { Button, Card, Label } from '@/components/ui'
 /**
  * The search segments command has assigned on this incident (N5).
  *
- * This crew's own come first, with the three buttons that are the whole of
- * the field's say in them — En route, Searching, Complete. Everyone else's
+ * This crew's own come first, with the field's say in them: En route,
+ * Searching, Complete, and how the search ended (nothing found, or found). Everyone else's
  * are listed dimmed below, because knowing which water another boat has is
  * how two boats avoid searching the same water. The segments themselves, and
  * the tracks command worked out for them, are drawn on the maps; this crew can
@@ -105,6 +106,7 @@ export function AssignmentsCard() {
                   ))}
                 </div>
               )}
+              {mine && !isFinished(a.status) && <SearchReportButtons task={a} />}
             </li>
           )
         })}

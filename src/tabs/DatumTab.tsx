@@ -54,6 +54,7 @@ import { currentMarkers, ownMarkerRow } from '@/lib/markers'
 import { IncidentCard } from '@/components/IncidentCard'
 import { AssignmentsCard } from '@/components/AssignmentsCard'
 import { RiverSegmentsCard } from '@/components/RiverSegmentsCard'
+import { SearchReportsCard } from '@/components/SearchReportForm'
 import { CatchPointsCard } from '@/components/CatchPointsCard'
 import { MessagesCard } from '@/components/MessagesCard'
 import { HazardsCard } from '@/components/HazardsCard'
@@ -179,6 +180,8 @@ export function DatumTab({
           <AssignmentsCard />
 
           <RiverSegmentsCard />
+
+          <SearchReportsCard />
 
           <CatchPointsCard />
 
