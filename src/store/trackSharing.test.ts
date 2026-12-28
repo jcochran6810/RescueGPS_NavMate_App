@@ -147,3 +147,27 @@ describe('"not reaching command"', () => {
     expect(isNotReaching(s, 'other', T0 + 121_000)).toBe(false)
   })
 })
+
+describe('a position the receiver did not give', () => {
+  const at = (n: number, more: object = {}) =>
+    ({ lat: 29 + n / 1000, lon: -94, speed: 5, heading: 90, accuracy: 6, altitude: null, altitudeAccuracy: null, timestamp: T0 + n * 1000, receivedAt: T0 + n * 1000, ...more }) as never
+
+  it('is not reported to command: only where the boat was measured to be', async () => {
+    serve('now')
+    await useIncidentShare.getState().publish(at(1, { estimate: 'dead-reckoned' }), 'now')
+    expect(accepted).toEqual([])
+    // And it does not use up the turn of the next real one.
+    await useIncidentShare.getState().publish(at(2), 'now')
+    expect(accepted).toHaveLength(1)
+    expect(accepted[0].recorded_at).toBe(new Date(T0 + 2000).toISOString())
+  })
+
+  it('a poor one is marked as poor, beside what the crew is doing', async () => {
+    serve('now')
+    await useIncidentShare.getState().publish(at(1, { estimate: 'poor', accuracy: 140 }), 'now')
+    expect(accepted[0]).toMatchObject({ accuracy_m: 140, extras: { estimate: 'poor' } })
+    useIncidentShare.setState({ lastPublishedAt: 0 })
+    await useIncidentShare.getState().publish(at(2), 'now')
+    expect(accepted[1]).not.toHaveProperty('extras')
+  })
+})

@@ -89,8 +89,11 @@ interface Queued {
    * only that part of a track as searched water, never the run out or home.
    * Left out when the crew has said nothing: command may have set the unit to
    * "searching" itself, by radio, and "false" would overrule it.
+   *
+   * `estimate: 'poor'`: the receiver itself said this one is worse than the
+   * crew's accuracy limit. `accuracy_m` says how bad.
    */
-  extras?: { searching: boolean }
+  extras?: { searching?: boolean; estimate?: 'poor' }
 }
 
 /**
@@ -186,7 +189,9 @@ export const useIncidentShare = create<ShareState>()(
       refused: {},
 
       publish: async (fix, incidentId) => {
-        if (!incidentId) return
+        // Run on from the last course while the receiver is silent: good to
+        // steer by for a moment, but nobody was seen there.
+        if (!incidentId || fix.estimate === 'dead-reckoned') return
         const now = Date.now()
         if (now - get().lastPublishedAt < PUBLISH_EVERY_S * 1000) return
 
@@ -196,6 +201,10 @@ export const useIncidentShare = create<ShareState>()(
         const recordedAt = new Date(fix.timestamp).toISOString()
         const unitId = get().unitOwner === uid ? (get().unitIds[incidentId] ?? null) : null
         const doing = searchingNow(incidentId, uid, unitId)
+        const extras: Queued['extras'] = {
+          ...(doing.searching === null ? {} : { searching: doing.searching }),
+          ...(fix.estimate === 'poor' ? { estimate: 'poor' } : {}),
+        }
         const row: Queued = {
           // Unique per user per fix, which is what makes a retry safe.
           client_id: `${uid}:${fix.timestamp}`,
@@ -211,7 +220,7 @@ export const useIncidentShare = create<ShareState>()(
           altitude_m: fix.altitude,
           recorded_at: recordedAt,
           provider: 'navmate',
-          ...(doing.searching === null ? {} : { extras: { searching: doing.searching } }),
+          ...(Object.keys(extras).length > 0 ? { extras } : {}),
         }
 
         // Oldest out first: a two-hour-old position is of no use to anyone
