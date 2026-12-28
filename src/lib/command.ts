@@ -646,11 +646,27 @@ export const RIVER_SEGMENT_FIELD_STEPS: { value: RiverSegmentStatus; label: stri
   { value: 'completed', label: 'Searched', hint: 'Searched — command decides what it counts for' },
 ]
 
-/** Command's river segments, upstream first. */
+/** Command names a piece of shoreline S1, S2 and a piece of river R1, R-1. */
+const isShore = (a: Pick<SearchArea, 'name'>) => /^S\d/.test(a.name ?? '')
+
+/** Command's segments: the river upstream first, then the shoreline most likely first. */
 export function riverSegments(areas: SearchArea[]): SearchArea[] {
   return liveSearchAreas(areas)
     .filter((a) => a.source === RIVER_SEGMENT_SOURCE && Number.isFinite(a.segment_number as number))
-    .sort((a, b) => (a.along_start_m ?? 0) - (b.along_start_m ?? 0))
+    .sort((a, b) => Number(isShore(a)) - Number(isShore(b)) || (a.along_start_m ?? 0) - (b.along_start_m ?? 0))
+}
+
+/** What to call the segments on the list, and how their names read. */
+export function segmentWords(list: SearchArea[]): { title: string; names: string } {
+  const shore = list.some(isShore)
+  const river = list.some((a) => !isShore(a))
+  return {
+    title: shore ? 'Search segments' : 'River segments',
+    names: [
+      river ? 'R1, R2: down the river from the last known position; R-1, R-2: up the river.' : null,
+      shore ? 'S1, S2: shoreline, most likely first.' : null,
+    ].filter(Boolean).join(' '),
+  }
 }
 
 /** The row change a crew sends for a mark: status, who and when only. */
@@ -673,20 +689,25 @@ export interface LkpHistoryRow {
   incident_id: string
   lat: number
   lng: number
-  time: string
+  /** When the person was there. Null: nobody knows, which is an answer. */
+  time: string | null
   source: string | null
   confidence: number | string | null
+  created_at?: string | null
   deleted_at?: string | null
 }
 
-/** The newest non-deleted `lkp_history` row, in `lon`. */
+/**
+ * The newest non-deleted `lkp_history` row, in `lon`. One whose time is not
+ * known counts from when it was entered, and still says no time.
+ */
 export function latestLkp(
   rows: LkpHistoryRow[],
 ): (LatLon & { time: string; source: string | null }) | null {
   const best = rows
     .filter((r) => !r.deleted_at && validPoint(r.lat, r.lng))
-    .sort((a, b) => ms(b.time) - ms(a.time))[0]
-  return best ? { lat: best.lat, lon: best.lng, time: best.time, source: best.source } : null
+    .sort((a, b) => ms(b.time ?? b.created_at) - ms(a.time ?? a.created_at))[0]
+  return best ? { lat: best.lat, lon: best.lng, time: best.time ?? '', source: best.source } : null
 }
 
 /** The LKP columns of the incident row. Postgres `numeric` may arrive as text. */

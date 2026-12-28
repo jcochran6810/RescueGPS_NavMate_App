@@ -163,11 +163,12 @@ export const useSearchAreas = create<SearchAreaState>()(
             .maybeSingle(),
           supabase
             .from('lkp_history')
-            .select('incident_id, lat, lng, time, source, confidence, deleted_at')
+            .select('incident_id, lat, lng, time, source, confidence, created_at, deleted_at')
             .eq('incident_id', incidentId)
             .is('deleted_at', null)
-            .order('time', { ascending: false })
-            .limit(5),
+            // Not by the time: one whose time is not known would hide the rest.
+            .order('created_at', { ascending: false })
+            .limit(50),
         ])
         if (row.error && history.error) {
           console.warn('lkp load failed', errorMessage(row.error))

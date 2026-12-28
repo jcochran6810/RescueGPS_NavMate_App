@@ -6,7 +6,7 @@ import { briefly, drain, putBack, thrownAway, type FailedOp as QueuedFailure } f
 import { currentUserId, signedInId } from '@/lib/currentUser'
 import { newId } from '@/lib/newId'
 import { changedNothing, isIncidentGone } from '@/lib/retry'
-import { isUnsentIncident } from '@/store/useIncidents'
+import { isUnsentIncident, sendToSearch } from '@/store/useIncidents'
 import type { LkpPayload, NewSarRecord, SarRecord } from '@/lib/types'
 import { stashPhotos } from '@/lib/photoStash'
 
@@ -129,7 +129,7 @@ const NOT_YOURS = 'Another crew recorded this, so only they or a team admin can 
 async function send(op: PendingOp) {
   if (op.kind === 'create') {
     const save = (record: SarRecord) => supabase.from('sar_records').upsert(toRow(record), { onConflict: 'id' })
-    const answer = await save(op.record)
+    const answer = await sendToSearch(op.record.incident_id, () => save(op.record))
     // Command removed the incident meanwhile. What the database does with the
     // records it already has: kept, without the incident.
     return isIncidentGone(answer.error) ? save({ ...op.record, incident_id: null }) : answer

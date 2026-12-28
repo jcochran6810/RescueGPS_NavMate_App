@@ -40,6 +40,7 @@ import { initialAnswers } from '@/lib/wizard/answers'
 import { wizardRowsFromAnswers, type Answers } from '@/lib/wizard/rows'
 import { peopleOf, useVictims } from '@/store/useVictims'
 import { draftOf, victimIsEmpty, victimRow } from '@/lib/victim'
+import { sendBeforeLeaving } from '@/lib/syncAll'
 
 /**
  * The incident — the search this team is on. One card, three states: open a
@@ -86,6 +87,7 @@ export function IncidentCard() {
   const [wizardOpen, setWizardOpen] = useState(false)
   const [opening, setOpening] = useState(false)
   const [closing, setClosing] = useState(false)
+  const [leaving, setLeaving] = useState(false)
   const [closeAs, setCloseAs] = useState(CLOSE_OPTIONS[0].value)
 
   async function open() {
@@ -285,12 +287,25 @@ export function IncidentCard() {
           {joined ? (
             <Button
               variant="ghost"
+              disabled={leaving}
               onClick={async () => {
-                await incidents.leaveIncident(incident.id)
-                toast(`Left ${incident.incident_number}`, 'success')
+                setLeaving(true)
+                try {
+                  const left = online ? await sendBeforeLeaving() : null
+                  if (left && !window.confirm(`Not sent yet: ${left}. Once you leave, command may refuse what has not been sent. Leave anyway?`)) return
+                  const told = await incidents.leaveIncident(incident.id)
+                  toast(
+                    told
+                      ? `Left ${incident.incident_number}`
+                      : `Left ${incident.incident_number} on this phone only. Tell command by radio.`,
+                    told ? 'success' : 'info',
+                  )
+                } finally {
+                  setLeaving(false)
+                }
               }}
             >
-              Leave search
+              {leaving ? 'Sending' : 'Leave search'}
             </Button>
           ) : (
             <Button variant="ghost" onClick={() => setClosing(true)}>

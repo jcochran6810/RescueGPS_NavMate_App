@@ -209,3 +209,16 @@ The rules every session needs stayed in CLAUDE.md.
   clear the three when it is taken back. A place that is not known stays null.
   The status words are the command system's own (its `utils/subjects.js`).
   "Seen, not picked up yet" leaves the survival clock running.
+- **Not known is a value for the time of the last known position.** `lkp_time`
+  and `lkp_history.time` may be null, and the screens say "time not known". The
+  time the row was changed is never shown in its place. `latestLkp` orders such
+  a row by when it was entered (`created_at`), and `loadLkp` asks for the rows in
+  that order, because the database sorts an empty time in front of every other.
+- **An incident is created once.** `useIncidents` sends a create with
+  `ignoreDuplicates`: a retry whose first answer was lost must not put back the
+  position or the status that command has changed since.
+- **Not on the search.** `sendToSearch` (`src/store/useIncidents.ts`) wraps the
+  first write of a waypoint and a field record: refused with 42501, a team
+  member is put on the team's search and it is sent once more, then the reason
+  given is "You are not on this search". Leaving a search sends the queues first
+  (`sendBeforeLeaving`, `src/lib/syncAll.ts`) and asks when something is left.

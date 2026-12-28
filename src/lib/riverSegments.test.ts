@@ -4,6 +4,7 @@ import {
   liveSearchAreas,
   riverSegmentPatch,
   riverSegments,
+  segmentWords,
   type SearchArea,
 } from './command'
 
@@ -34,6 +35,20 @@ describe('river segments from command (NW4)', () => {
       area({ id: 'drawn', source: null }),
     ])
     expect(list.map((a) => a.id)).toEqual(['rm1', 'r2'])
+  })
+
+  it('shoreline segments are named S, most likely first, and come after the river', () => {
+    const seg = (id: string, name: string, along_start_m: number) =>
+      area({ id, name, along_start_m, segment_number: 1, source: 'narrow_water' })
+    const shore = [seg('s2', 'S2 · 0.50 mi of shore', 805), seg('s1', 'S1 · 0.50 mi of shore facing southeast', 0)]
+    const river = [seg('r1', 'R1 · 0.00–0.50 mi down', 0), seg('rm1', 'R-1 · 0.00–0.50 mi up', -805)]
+    expect(riverSegments([...shore, ...river]).map((a) => a.id)).toEqual(['rm1', 'r1', 's1', 's2'])
+    expect(segmentWords(shore)).toEqual({ title: 'Search segments', names: 'S1, S2: shoreline, most likely first.' })
+    expect(segmentWords(river).title).toBe('River segments')
+    expect(segmentWords(river).names).not.toContain('shoreline')
+    expect(segmentWords([...river, ...shore])).toMatchObject({ title: 'Search segments', names: expect.stringMatching(/R1, R2.*S1, S2/) })
+    // A name that only begins with the letter is not one of them.
+    expect(segmentWords([seg('x', 'South bank', 0)]).title).toBe('River segments')
   })
 
   it('a crew mark is status, who and when — nothing else', () => {

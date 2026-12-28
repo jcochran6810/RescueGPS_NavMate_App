@@ -8,7 +8,7 @@ import { currentUserId, signedInId } from '@/lib/currentUser'
 import { newId } from '@/lib/newId'
 import { changedNothing, isIncidentGone } from '@/lib/retry'
 import type { NewWaypoint, Waypoint } from '@/lib/types'
-import { isUnsentIncident, useIncidents } from '@/store/useIncidents'
+import { isUnsentIncident, sendToSearch, useIncidents } from '@/store/useIncidents'
 import { useTeams } from '@/store/useTeams'
 
 /**
@@ -212,7 +212,7 @@ async function send(op: PendingOp) {
       supabase
         .from('waypoints')
         .upsert({ id, user_id, team_id, incident_id, name, lat, lon, note, photos, created_at }, { onConflict: 'id' })
-    const answer = await save(op.waypoint.incident_id ?? null)
+    const answer = await sendToSearch(op.waypoint.incident_id, () => save(op.waypoint.incident_id ?? null))
     // Command removed the incident meanwhile. What the database does with the
     // waypoints it already has: kept, without the incident.
     return isIncidentGone(answer.error) ? save(null) : answer

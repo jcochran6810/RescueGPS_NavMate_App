@@ -504,7 +504,7 @@ const SOURCES: { id: LkpSource; label: string }[] = [
 
 /** "Command LKP, last seen 14:05". */
 const describeLkp = (l: SearchLkp) =>
-  `${lkpName(l)}, ${l.timeMs === null ? 'time not given' : `last seen ${clockOf(l.timeMs)}`}`
+  `${lkpName(l)}, ${l.timeMs === null ? 'time not known' : `last seen ${clockOf(l.timeMs)}`}`
 
 function LkpCard({
   picture,
@@ -1512,7 +1512,7 @@ function WorksheetCard({
                     ? `Last known position, drift not included, ${new Date().toLocaleString()}. `
                     : `Search datum computed ${new Date().toLocaleString()}. ` +
                       `Radius ${result.searchRadiusNM.toFixed(2)} NM. `) +
-                  `LKP ${toDD(lkp.lat)}, ${toDD(lkp.lon)}, ${lkp.timeMs === null ? 'time not given' : `at ${new Date(lkp.timeMs).toLocaleString()}`}.`,
+                  `LKP ${toDD(lkp.lat)}, ${toDD(lkp.lon)}, ${lkp.timeMs === null ? 'time not known' : `at ${new Date(lkp.timeMs).toLocaleString()}`}.`,
                 team_id: activeTeamId,
               })
               saved = saved && made !== null

@@ -8,7 +8,7 @@ import { useTeams } from '@/store/useTeams'
 import { briefly, drain, putBack, thrownAway, type FailedOp as QueuedFailure } from '@/lib/opQueue'
 import { currentUserId, signedInId } from '@/lib/currentUser'
 import { newId } from '@/lib/newId'
-import { changedNothing } from '@/lib/retry'
+import { changedNothing, Refused } from '@/lib/retry'
 import {
   closePatch,
   incidentScopeFilter,
@@ -101,7 +101,8 @@ interface IncidentState {
   listJoinable: () => Promise<JoinableIncident[]>
   /** Ask to join one. Never throws on a refusal — the refusal is the answer. */
   joinIncident: (id: string, password?: string) => Promise<JoinResult>
-  leaveIncident: (id: string) => Promise<void>
+  /** False: only this phone has left. Command still has the crew on it. */
+  leaveIncident: (id: string) => Promise<boolean>
   /** Who else is on it. Empty when offline or not a participant. */
   roster: (id: string) => Promise<IncidentMember[]>
   /** Protect an incident with a word, or clear it. Creator or IC only. */
@@ -226,7 +227,9 @@ const rowOf = (op: PendingOp) => (op.kind === 'create' ? op.incident.id : op.id)
 const NOT_YOURS = 'Command runs this search, so this phone cannot change it. The change is on this phone only.'
 
 async function send(op: PendingOp) {
-  if (op.kind === 'create') return supabase.from('incidents').upsert(toRow(op.incident), { onConflict: 'id' })
+  // A retry whose first answer was lost must not write over the incident:
+  // command may have moved the position or closed it since.
+  if (op.kind === 'create') return supabase.from('incidents').upsert(toRow(op.incident), { onConflict: 'id', ignoreDuplicates: true })
   const answer = await supabase.from('incidents').update(op.patch).eq('id', op.id).select('id')
   return { error: changedNothing(answer, NOT_YOURS) ?? answer.error, status: answer.status }
 }
@@ -243,6 +246,23 @@ export function isUnsentIncident(id: string | null | undefined): boolean {
     failed.some((f) => f.op.kind === 'create' && f.op.incident.id === id)
   )
 }
+
+/**
+ * Send something that belongs to a search. Refused as from somebody who is
+ * not on it, the crew is put on it once more (a team's own search needs no
+ * approval) and it is sent again; then it says so in those words.
+ */
+export async function sendToSearch<A extends { error: unknown; status?: number }>(
+  incidentId: string | null | undefined,
+  send: () => PromiseLike<A>,
+): Promise<A | { error: unknown; status?: number }> {
+  const notOnIt = (a: { error: unknown }) => (a.error as { code?: unknown } | null)?.code === '42501'
+  let answer = await send()
+  if (!incidentId || !notOnIt(answer)) return answer
+  if (await useIncidents.getState().ensureParticipant(incidentId)) answer = await send()
+  return notOnIt(answer) ? { error: new Refused(NOT_ON_SEARCH), status: answer.status } : answer
+}
+const NOT_ON_SEARCH = 'You are not on this search. Join it again, then send this again.'
 
 /**
  * The server answered, to this person, that there is no such incident:
@@ -518,11 +538,12 @@ export const useIncidents = create<IncidentState>()(
 
       leaveIncident: async (id) => {
         if (get().currentIncidentId === id) set({ currentIncidentId: null })
-        if (!online()) return
+        if (!online()) return false
         const { error } = await supabase.rpc('navmate_leave_incident', {
           p_incident_id: id,
         })
         if (error) console.warn('leave failed', errorMessage(error))
+        return !error
       },
 
       roster: async (id) => {

@@ -310,6 +310,21 @@ describe('latestLkp', () => {
     expect(lkp).toEqual({ lat: 29.6, lon: -94.7, time: '2026-09-24T11:00:00+00:00', source: 'b' })
     expect(latestLkp([])).toBeNull()
   })
+
+  it('one whose time is not known counts from when it was entered, and still says no time', () => {
+    const row = (lat: number, time: string | null, created_at: string | null) =>
+      ({ incident_id: 'inc', lat, lng: -94.8, time, source: 'x', confidence: null, created_at })
+    const timed = row(29.5, '2026-09-24T10:00:00Z', '2026-09-24T10:05:00Z')
+    expect(latestLkp([timed, row(29.6, null, '2026-09-24T10:30:00Z')])).toEqual({ lat: 29.6, lon: -94.8, time: '', source: 'x' })
+    expect(latestLkp([row(29.6, null, '2026-09-24T09:30:00Z'), timed])).toMatchObject({ lat: 29.5 })
+    // Neither time: nothing to prefer it by, and nothing breaks.
+    expect(latestLkp([row(29.6, null, null), timed])).toMatchObject({ lat: 29.5 })
+  })
+
+  it('the row\'s last change never stands in for a time not known', () => {
+    const lkp = commandLkp({ lkp_lat: 29.5, lkp_lng: -94.8, lkp_time: null, lkp_source: 'map_pick', updated_at: '2026-09-24T12:00:00Z' }, [])
+    expect(lkp).toEqual({ lat: 29.5, lon: -94.8, time: '', source: 'map_pick' })
+  })
 })
 
 describe('applyTrackRow', () => {

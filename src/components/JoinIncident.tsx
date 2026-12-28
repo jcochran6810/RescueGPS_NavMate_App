@@ -222,7 +222,7 @@ function explain(result: JoinResult, row: JoinableIncident): string {
     case 'password_required':
       return 'This search needs its password.'
     case 'wrong_password':
-      return 'That password was not accepted. Check it with whoever is running the search.'
+      return 'That password was not accepted. Check it with whoever is running the search. If you have tried many times, wait 15 minutes: after too many tries even the right one can be refused.'
     case 'password_unset':
       return `${row.incident_number} is marked password-protected but has no password set. Whoever opened it has to set one.`
     case 'request_pending':

@@ -6,6 +6,7 @@ import {
   RIVER_SEGMENT_FIELD_STEPS,
   RIVER_SEGMENT_STATUS_LABEL,
   riverSegments,
+  segmentWords,
   type RiverSegmentStatus,
 } from '@/lib/command'
 import { RESULT_LABEL } from '@/lib/searchReport'
@@ -13,7 +14,8 @@ import { SearchReportButtons } from '@/components/SearchReportForm'
 import { Button, Card, Label } from '@/components/ui'
 
 /**
- * Command's numbered river segments (RescueGPS Narrow Water Search NW4).
+ * Command's numbered segments: river (RescueGPS Narrow Water Search NW4) and
+ * shoreline, which come as the same kind of search area.
  *
  * Command cuts the river into fixed-length segments numbered from the LKP
  * (R1 downstream, R-1 upstream) with each one's probability. A crew marks a
@@ -28,6 +30,7 @@ export function RiverSegmentsCard() {
   const [busy, setBusy] = useState<string | null>(null)
   const list = useMemo(() => riverSegments(areas), [areas])
   if (!incidentId || list.length === 0) return null
+  const words = segmentWords(list)
 
   const mark = async (id: string, status: RiverSegmentStatus) => {
     const area = list.find((a) => a.id === id)
@@ -37,18 +40,17 @@ export function RiverSegmentsCard() {
     setBusy(null)
     toast(
       r.ok
-        ? `${area.name ?? 'Segment'}: ${RIVER_SEGMENT_STATUS_LABEL[status]}${r.queued ? ' — kept on this phone, sends when there is signal' : ''}`
-        : `Not sent — ${r.reason}`,
+        ? `${area.name ?? 'Segment'}: ${RIVER_SEGMENT_STATUS_LABEL[status]}${r.queued ? '. Kept on this phone, sends when there is signal' : ''}`
+        : `Not sent. ${r.reason}`,
       r.ok ? 'success' : 'error',
     )
   }
 
   return (
     <Card>
-      <Label>River segments</Label>
+      <Label>{words.title}</Label>
       <p className="mb-2 text-xs text-slate-400">
-        From command, numbered from the LKP: R1 downstream, R-1 upstream. Probability is
-        command&apos;s, at the hour it cut them.
+        From command. {words.names} The chance is command&apos;s, for the hour it made them.
       </p>
       <ul className="space-y-2">
         {list.map((a) => (
@@ -56,7 +58,7 @@ export function RiverSegmentsCard() {
             <div className="flex items-start justify-between gap-2">
               <span className="font-semibold text-slate-100">{a.name}</span>
               <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-slate-300">
-                {a.poc == null ? 'POC —' : `POC ${(a.poc * 100).toFixed(a.poc < 0.1 ? 1 : 0)}%`}
+                {a.poc == null ? 'chance not known' : `${(a.poc * 100).toFixed(a.poc < 0.1 ? 1 : 0)}% chance`}
               </span>
             </div>
             <div className="text-xs text-slate-400">

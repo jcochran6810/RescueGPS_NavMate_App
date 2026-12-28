@@ -31,7 +31,8 @@ import { useIncidentShare } from '@/store/useIncidentShare'
 import { useSearchReports } from '@/store/useSearchReports'
 import { useSos } from '@/store/useSos'
 import { drainPendingPhotos } from '@/lib/photoStash'
-import { retryLostSignal } from '@/lib/unsent'
+import { briefly } from '@/lib/opQueue'
+import { inWords, retryLostSignal, unsent } from '@/lib/unsent'
 
 export const SYNC_EVERY_MS = 20_000
 
@@ -54,6 +55,18 @@ async function quietly(step: () => Promise<unknown> | unknown): Promise<void> {
 export async function flushAll(): Promise<void> {
   await flushQueues()
   await sendPhotos()
+}
+
+/**
+ * What this phone holds for a search, sent before the crew leaves it: after
+ * that command does not take it any more. Returns what is still here, in
+ * words, or null. A boat and a join password are not about the search.
+ */
+export async function sendBeforeLeaving(ms = 8_000): Promise<string | null> {
+  // Twice: the first may be a pass that was already on its way.
+  await briefly(flushAll().then(flushAll), ms)
+  const waiting = Object.entries(unsent().waiting).filter(([kind]) => !['boats', 'join passwords'].includes(kind))
+  return inWords(Object.fromEntries(waiting)) || null
 }
 
 /** Concurrent calls share the pass in progress. */
