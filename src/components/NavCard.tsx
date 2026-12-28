@@ -304,6 +304,7 @@ const NOTICE_TONE: Record<NavNotice['kind'], string> = {
   'turn-slow': 'border-red-400/70 bg-red-500/25 text-red-50',
   'gps-lost': 'border-red-400/70 bg-red-500/25 text-red-50',
   'heading-danger': 'border-red-400/70 bg-red-500/25 text-red-50',
+  'chart-gap': 'border-amber-400/50 bg-amber-500/10 text-amber-100',
 }
 
 function Notice({ notice }: { notice: NavNotice }) {

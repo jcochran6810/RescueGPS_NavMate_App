@@ -435,7 +435,7 @@ export function routeMarks(points: readonly LatLon[], targetIdx: number | null):
  * ---------------------------------------------------------------------- */
 
 export interface NavCardInput {
-  plan: Pick<RoutePlan, 'points' | 'arrivalFt'> & { legs?: readonly LegLike[] }
+  plan: Pick<RoutePlan, 'points' | 'arrivalFt' | 'chartGaps'> & { legs?: readonly LegLike[] }
   status: 'navigating' | 'arrived'
   targetIdx: number | null
   fix: NavFix | null
@@ -566,6 +566,7 @@ export interface NavNotice {
     | 'turn-slow'
     | 'gps-lost'
     | 'heading-danger'
+    | 'chart-gap'
   text: string
   /** How loud: red for a rule broken, amber for "check this". */
   tone?: 'alert' | 'caution'
@@ -1133,6 +1134,15 @@ export function navCardView(input: NavCardInput): NavCardView {
       }
     }
   }
+  // A re-route can come from a chart with a hole the first plan did not have,
+  // and nobody read that before the boat turned onto it.
+  if (input.status === 'navigating' && plan.chartGaps?.length) {
+    notices.push({
+      kind: 'chart-gap',
+      tone: 'caution',
+      text: 'Part of the chart did not load for this route. Look out ahead. What is missing is listed with the legs.',
+    })
+  }
   if (input.rerouteError && input.status === 'navigating') {
     notices.push({ kind: 'error', text: input.rerouteError })
   }
@@ -1187,7 +1197,7 @@ function formatKn(kn: number): string {
   return Number.isInteger(kn) ? String(kn) : kn.toFixed(1)
 }
 
-function formatAge(s: number): string {
+export function formatAge(s: number): string {
   if (s < 90) return `${s} s`
   const min = Math.round(s / 60)
   if (min < 90) return `${min} min`

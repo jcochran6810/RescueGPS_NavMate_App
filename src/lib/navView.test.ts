@@ -329,6 +329,12 @@ describe('navCardView', () => {
     expect(v.turn).toBeNull()
   })
 
+  it('says under way that part of the chart is missing: a re-route may be the first to hit the hole', () => {
+    const v = navCardView(input({ plan: { ...input().plan, chartGaps: ['This route was not checked for: jetties and piers.'] } }))
+    expect(v.notices).toContainEqual(expect.objectContaining({ kind: 'chart-gap', text: expect.stringMatching(/did not load/) }))
+    expect(navCardView(input()).notices.some((n) => n.kind === 'chart-gap')).toBe(false)
+  })
+
   it('waits for a first fix', () => {
     const v = navCardView(input({ fix: null }))
     expect(v.stale).toBe(true)
