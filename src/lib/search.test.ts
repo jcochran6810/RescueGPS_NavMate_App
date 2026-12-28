@@ -82,8 +82,28 @@ describe('sector search', () => {
   it('first leg heads the requested (drift) direction, triangles 120° apart', () => {
     const plan = sectorSearch(DATUM, 2, 45)
     expect(plan.legs[0].courseDeg).toBeCloseTo(45, 0)
-    expect(plan.legs[3].courseDeg).toBeCloseTo(165, 0)
-    expect(plan.legs[6].courseDeg).toBeCloseTo(285, 0)
+    expect(plan.legs[3].courseDeg).toBeCloseTo(285, 0)
+    expect(plan.legs[6].courseDeg).toBeCloseTo(165, 0)
+  })
+
+  it('runs the nine legs in the order command draws them, straight on through the datum', () => {
+    // By hand, R = 2 NM, first leg north. A point 060 from the datum is
+    // 2 cos 60 = 1 NM north and 2 sin 60 = 1.7321 NM east; the others are its
+    // mirror images. The command system's own code gives the same ten points.
+    const E = 1.7321
+    const byHand: [course: number, north: number, east: number][] = [
+      [0, 2, 0], [120, 1, E], [240, 0, 0],
+      [240, -1, -E], [0, 1, -E], [120, 0, 0],
+      [120, -1, E], [240, -2, 0], [0, 0, 0],
+    ]
+    const plan = sectorSearch(DATUM, 2, 0)
+    byHand.forEach(([course, north, east], i) => {
+      const off = Math.abs(plan.legs[i].courseDeg - course)
+      expect(Math.min(off, 360 - off), `leg ${i + 1}`).toBeLessThan(0.1)
+      const at = offsetNM(plan.points[i + 1])
+      expect(at.north, `leg ${i + 1} north`).toBeCloseTo(north, 2)
+      expect(at.east, `leg ${i + 1} east`).toBeCloseTo(east, 2)
+    })
   })
 })
 

@@ -229,3 +229,8 @@ The rules every session needs stayed in CLAUDE.md.
   lines. More than 250 points are thinned, at most 100 m from the line in the
   file, and the screen says by how much. Imported lines never push out a route
   the crew saved.
+- **A sector search is run in the order command draws it.** Straight on through
+  the datum into the next triangle, every turn 120 degrees to the right:
+  courses 0, 120, 240, 240, 0, 120, 120, 240, 0 from the first leg. The shared
+  numbers, worked by hand, are in `src/lib/search.test.ts`. An expanding square
+  laid on the phone from command's outline sets off east, as command's does.

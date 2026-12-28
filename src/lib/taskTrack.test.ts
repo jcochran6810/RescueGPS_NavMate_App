@@ -112,6 +112,9 @@ describe('the legs of a task', () => {
       expect(p.points[0].lat).toBeCloseTo(29 + 0.5 / 60, 4)
       expect(p.points[0].lon).toBeCloseTo(-95 + LON_NM, 4)
     }
+    // The square sets off east and turns right, as command draws its own.
+    const square = taskPlan(task({ segment_geom: BOX, pattern_type: 'expanding-square', track_spacing_m: 463 }))!
+    expect(square.legs.slice(0, 4).map((l) => Math.round(l.courseDeg) % 360)).toEqual([90, 180, 270, 0])
     // The nearest edge is 0.5 NM off, so that is the length of a sector leg.
     expect(taskPlan(task({ segment_geom: BOX, pattern_type: 'sector' }))!.legs[0].lengthNM).toBeCloseTo(0.5, 2)
   })

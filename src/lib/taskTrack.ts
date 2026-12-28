@@ -77,7 +77,8 @@ function layLegs(ring: LatLon[] | null, pattern: string | null, spacingM: number
     const centre = from(c)
     if (code === 'sector') return sectorSearch(centre, reach).points
     if (!spacingNM) return null
-    return expandingSquare(centre, spacingNM, expandingSquareLegsFor(reach, spacingNM)).points
+    // East first, as command draws its own.
+    return expandingSquare(centre, spacingNM, expandingSquareLegsFor(reach, spacingNM), 90).points
   }
   return null
 }

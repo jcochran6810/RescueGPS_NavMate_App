@@ -145,7 +145,11 @@ export function expandingSquareLegsFor(
  * Sector search (VS): three equilateral triangles with bases 120° apart —
  * the three-leaf clover — 9 legs, every one of length R, every pass back
  * through the datum, which is where a drifting person most probably is.
- * First leg down-drift by convention. All turns are 120°.
+ * First leg down-drift by convention. Every turn is 120° to the right, and
+ * the boat goes straight on through the datum into the next triangle:
+ * courses β, β+120, β+240, β+240, β, β+120, β+120, β+240, β. The command
+ * system draws the same nine legs in the same order (its searchPatterns.js,
+ * `generateSector`): change one and the other must change with it.
  */
 export function sectorSearch(
   datum: LatLon,
@@ -154,7 +158,7 @@ export function sectorSearch(
 ): SearchPatternPlan {
   const points: LatLon[] = [datum]
   for (let t = 0; t < 3; t++) {
-    const base = (firstLegDeg + 120 * t) % 360
+    const base = (firstLegDeg + 240 * t) % 360
     // Both vertices sit R from the datum, 60° apart, so the chord between
     // them is also R — an equilateral triangle through the CSP.
     points.push(projectPosition(datum.lat, datum.lon, base, radiusNM))
