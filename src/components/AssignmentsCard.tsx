@@ -101,7 +101,7 @@ export function AssignmentsCard() {
                     <Button
                       key={step.value}
                       variant={a.status === step.value ? 'primary' : 'default'}
-                      className="min-h-9 px-2 text-xs"
+                      className="px-2 text-xs"
                       disabled={!canMoveTo(a.status, step.value)}
                       onClick={async () => {
                         const ok = await setStatus(a, step.value)
