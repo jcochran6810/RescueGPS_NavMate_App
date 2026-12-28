@@ -5,7 +5,7 @@ vi.mock('@/lib/supabase', async () => (await import('@/test/fakeServer')).supaba
 import { ME, server, type Asked, type Reply } from '@/test/fakeServer'
 import { supabase } from '@/lib/supabase'
 import { flushAll, startSyncLoop } from '@/lib/syncAll'
-import { inWords } from '@/lib/unsent'
+import { discardRefused, inWords, retryRefused, unsent } from '@/lib/unsent'
 import { useWaypoints } from './useWaypoints'
 import { useSarRecords } from './useSarRecords'
 import { useIncidents } from './useIncidents'
@@ -175,6 +175,49 @@ describe('no answer is not a refusal', () => {
       expect(q.waiting()).toEqual([])
     })
   }
+})
+
+/** Every kind of work, as the screens call it. */
+const CALLED: Record<string, string> = { 'clues and records': 'clues & records', 'task steps': 'assignment updates' }
+
+describe('what every screen says about it', () => {
+  it.each(each)('%s: counted while they wait, named with the reason once refused, sent or deleted from there', async (kind, q) => {
+    const called = CALLED[kind] ?? kind
+    q.put('a')
+    expect(unsent()).toEqual({ waiting: { [called]: 1 }, refused: [] })
+    server.answer = (a) => (writes(a) ? denied : undefined)
+    for (let i = 0; i < 3; i++) await q.flush()
+    const item = { what: expect.any(String), reason: 'You are not allowed to save this there.' }
+    expect(unsent()).toEqual({ waiting: {}, refused: [{ kind: called, items: [item] }] })
+    server.answer = () => undefined
+    await retryRefused(called)
+    expect(unsent()).toEqual({ waiting: {}, refused: [] })
+    expect(q.sent().filter((id) => id === 'a').length).toBeGreaterThan(3)
+
+    q.put('b')
+    server.answer = (a) => (writes(a) ? denied : undefined)
+    for (let i = 0; i < 3; i++) await q.flush()
+    discardRefused(called)
+    expect(unsent()).toEqual({ waiting: {}, refused: [] })
+  })
+})
+
+describe('on a phone that has been handed over', () => {
+  it.each(each.filter(([kind]) => kind !== 'segment marks'))('%s: the last person\'s are not sent as this one\'s', async (_kind, q) => {
+    q.put('a')
+    const stores = [useWaypoints, useSarRecords, useIncidents, useVessels, useHazards, useCatchPoints, useMessages, useAssignments]
+    for (const s of stores as unknown as { setState: (n: object) => void }[]) s.setState({ ownerId: 'somebody else' })
+    await q.flush()
+    expect(server.asked.filter(writes)).toEqual([])
+    expect(q.waiting()).toEqual(['a'])
+  })
+
+  it('segment marks: each carries who made it', async () => {
+    useSearchAreas.setState({ pendingMarks: [{ areaId: 'a', incidentId: 'inc', patch: { status: 'x' }, ownerId: 'somebody else', attempts: 0 }] })
+    await useSearchAreas.getState().flushMarks()
+    expect(server.asked.filter(writes)).toEqual([])
+    expect(useSearchAreas.getState().pendingMarks).toHaveLength(1)
+  })
 })
 
 describe('a refusal', () => {
