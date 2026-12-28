@@ -195,6 +195,13 @@ export function searchLkp(input: SearchLkpInput): SearchLkpAnswer {
   const { records, joined = false, choice = null } = input
   const record = currentLkp(records)
   const crew = record ? fromRecord(record) : null
+  // The time in the water the crew typed went on its own incident as well, so
+  // where the two differ somebody has corrected it since. On a search command
+  // runs it could not go there: the earlier of the two is used.
+  const told = ms(input.incident?.incident_time)
+  if (crew && crew.timeInWaterMs !== null && told !== null) {
+    crew.timeInWaterMs = joined ? Math.min(crew.timeInWaterMs, told) : told
+  }
   const theirs = fromIncident(input.incident, input.commandLkp ?? null, joined, choice)
   if (!crew || !theirs) return { lkp: crew ?? theirs, other: null, incidentMoved: false }
 

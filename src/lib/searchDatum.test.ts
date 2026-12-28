@@ -143,14 +143,25 @@ describe('what the crew typed as conditions', () => {
 })
 
 describe('when they went into the water', () => {
-  const on = (records: SarRecord[], incident_time: string | null) =>
-    wentInMs(searchLkp({ records, incident: null }).lkp, incident_time)
+  const on = (records: SarRecord[], incident_time: string | null, joined = false) => {
+    const incident = { lkp_lat: null, lkp_lng: null, lkp_time: null, lkp_source: null, incident_time }
+    return wentInMs(searchLkp({ records, incident, joined }).lkp, incident_time)
+  }
+  const typed = (at: number) => [lkp('a', T0, T0, {}, T0, { time_in_water: iso(at) })]
 
-  it('the time typed with the position comes first, then the incident\'s', () => {
-    expect(on([lkp('a', T0, T0, {}, T0, { time_in_water: iso(T0 - H) })], iso(T0 - 2 * H))).toBe(T0 - H)
+  it('what the crew typed, or the incident\'s when it typed none', () => {
+    expect(on(typed(T0 - H), null)).toBe(T0 - H)
     expect(on([lkp('a', T0, T0)], iso(T0 - 2 * H))).toBe(T0 - 2 * H)
     expect(on([], iso(T0))).toBe(T0)
     expect(on([lkp('a', T0, T0)], null)).toBeNull()
+  })
+  it('a time command corrected afterwards counts, so the two clocks agree', () => {
+    // Typed 1 h before; recording it wrote that on the incident. Corrected there since.
+    expect(on(typed(T0 - H), iso(T0 - 2 * H))).toBe(T0 - 2 * H)
+    expect(on(typed(T0 - H), iso(T0 - H / 2))).toBe(T0 - H / 2)
+    // Joined: the crew's time never reached the incident. The earlier one is used.
+    expect(on(typed(T0 - H), iso(T0 - 2 * H), true)).toBe(T0 - 2 * H)
+    expect(on(typed(T0 - H), iso(T0 - H / 2), true)).toBe(T0 - H)
   })
   it('a position corrected to an earlier time takes the clock back with it', () => {
     // First typed as 06:00, which became the incident's time. It was 04:00.
