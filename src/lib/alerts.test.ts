@@ -92,6 +92,17 @@ describe('tasks', () => {
     ).toEqual(['Command has changed your task | Box 4: the search area or track.'])
   })
 
+  it('tells every crew of a task that any crew can take, and no more once somebody has it', () => {
+    const open = task({ asset_id: null })
+    expect(tell({ tasks: [open] }, { tasks: [open] }, { tasks: [task({ asset_id: 'unit-9' })] })).toEqual([
+      ['A task for any crew | Box 4. Take it if you can do it.'], [], [],
+    ])
+    // Given to this crew by command, or taken with its own button.
+    expect(tell({ tasks: [open] }, { tasks: [task()] })[1]).toEqual(['New task from command | Box 4'])
+    expect(tell({ tasks: [open] }, { tasks: [task()], took: ['t1'] })[1]).toEqual([])
+    expect(tell({ tasks: [task()] }, { tasks: [open] })[1]).toEqual(['Your task is now for any crew | Box 4. It is no longer yours.'])
+  })
+
   it("is quiet about this crew's own steps and other units' tasks", () => {
     expect(
       tell(

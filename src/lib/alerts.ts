@@ -14,6 +14,7 @@ import {
   hazardTypeLabel,
   isFinished,
   isIncoming,
+  isForAnyCrew,
   isMine,
   isStandDown,
   parsePolygon,
@@ -54,6 +55,8 @@ export interface AlertInput {
   hazards: IncidentHazard[]
   icId: string | null
   nameOf: (userId: string) => string | null
+  /** Tasks this phone took itself. */
+  took?: string[]
   /** Has this person answered this SOS (it no longer covers the screen)? */
   sosAnswered: (key: string) => boolean
   /** A position in the crew's coordinate format. */
@@ -67,6 +70,8 @@ const FIND_NEWS_MS = 6 * 3_600_000
 
 interface TaskSnap {
   mine: boolean
+  /** For any crew to take. Absent when it is not. */
+  open?: true
   status: string
   title: string
   notes: string
@@ -169,7 +174,7 @@ export function collectAlerts(input: AlertInput, known: Known): { alerts: Alert[
     if (was === text) continue
     learned[key] = text
     const told = taskNews(was ? (JSON.parse(was) as TaskSnap) : null, now)
-    if (!told) continue
+    if (!told || (now.mine && !was?.includes('"mine":true') && input.took?.includes(a.id))) continue
     alerts.push({
       id: `${key}:${a.updated_at}:${told.title}`,
       at: a.updated_at,
@@ -274,6 +279,7 @@ function taskSnap(a: FieldAssignment, mine: boolean): TaskSnap {
   const line = orders.track ?? (orders.unreadable ? 'unreadable' : null)
   return {
     mine,
+    ...(!mine && isForAnyCrew(a) ? { open: true as const } : {}),
     status: a.status,
     title: a.title?.trim() || 'Assignment',
     notes: orders.notes,
@@ -296,8 +302,13 @@ const over = (status: string) => status !== 'cancelled' && isFinished(status as 
 
 function taskNews(was: TaskSnap | null, now: TaskSnap): { title: string; body: string } | null {
   const fresh = { title: 'New task from command', body: now.title }
+  if (now.open && !was?.mine) {
+    return was?.open ? null : { title: 'A task for any crew', body: `${now.title}. Take it if you can do it.` }
+  }
   if (!was?.mine) return now.mine && now.status === 'assigned' ? fresh : null
-  if (!now.mine) return { title: 'Task given to another unit', body: `${was.title}. It is no longer yours.` }
+  if (!now.mine) {
+    return { title: now.open ? 'Your task is now for any crew' : 'Task given to another unit', body: `${was.title}. It is no longer yours.` }
+  }
   if (now.status === 'cancelled') {
     return was.status === 'cancelled' ? null : {
           title: 'Command has taken a task back',

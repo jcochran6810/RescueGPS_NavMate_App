@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react'
 import { useAlerts } from '@/store/useAlerts'
+import { useAssignments } from '@/store/useAssignments'
 import { useIncidents } from '@/store/useIncidents'
 import { useIncidentShare, unitName } from '@/store/useIncidentShare'
 import { useJoinRequests } from '@/store/useJoinRequests'
@@ -9,7 +10,7 @@ import { useSos } from '@/store/useSos'
 import { useFormat } from '@/hooks/useFormat'
 import { useFieldIdentity, useIncidentAssignments, useIncidentHazards, useIncidentMessages } from '@/hooks/useIncidentFeeds'
 import { collectAlerts } from '@/lib/alerts'
-import { isIncoming, isMine } from '@/lib/command'
+import { isForAnyCrew, isIncoming, isMine } from '@/lib/command'
 import { answeredSos, type SosEvent } from '@/lib/sos'
 
 const NONE: SosEvent[] = []
@@ -46,6 +47,7 @@ export function useAlertFeed(): void {
           const u = units.find((x) => x.user_id === id)
           return u ? unitName(u) : null
         },
+        took: useAssignments.getState().took,
         sosAnswered: answeredSos(seen, messages, userId),
         position: fmt.position,
         nowMs: Date.now(),
@@ -96,7 +98,7 @@ export function useOpenOrders(): number {
   return useMemo(
     () =>
       messages.filter((m) => !m.read_at && isIncoming(m, userId, unitId)).length +
-      tasks.filter((a) => a.status === 'assigned' && isMine(a, userId, unitId)).length,
+      tasks.filter((a) => a.status === 'assigned' && (isMine(a, userId, unitId) || isForAnyCrew(a))).length,
     [messages, tasks, userId, unitId],
   )
 }

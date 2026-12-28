@@ -326,9 +326,13 @@ export function isMine(
   return !!unitId && a.asset_id === unitId
 }
 
+/** Posted with no unit and no person on it, and not started: the first crew to take it has it. */
+export const isForAnyCrew = (a: Pick<FieldAssignment, 'assigned_user_id' | 'asset_id' | 'status'>): boolean =>
+  !a.asset_id && !a.assigned_user_id && a.status === 'assigned'
+
 /**
  * The assignments worth showing, in the order worth reading them: this crew's
- * first, then by priority, newest first within a priority. Cancelled ones are
+ * first, then those any crew can take, then by priority, newest first within a priority. Cancelled ones are
  * dropped — a cancelled segment on the map is a segment somebody searches.
  */
 export function sortAssignments(
@@ -339,8 +343,8 @@ export function sortAssignments(
   return list
     .filter((a) => a.status !== 'cancelled')
     .sort((a, b) => {
-      const ma = isMine(a, userId, unitId) ? 0 : 1
-      const mb = isMine(b, userId, unitId) ? 0 : 1
+      const ma = isMine(a, userId, unitId) ? 0 : isForAnyCrew(a) ? 1 : 2
+      const mb = isMine(b, userId, unitId) ? 0 : isForAnyCrew(b) ? 1 : 2
       if (ma !== mb) return ma - mb
       const pa = PRIORITY_RANK[a.priority] ?? 2
       const pb = PRIORITY_RANK[b.priority] ?? 2

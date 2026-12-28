@@ -1,14 +1,15 @@
-import { useMemo } from 'react'
-import { useAssignments } from '@/store/useAssignments'
+import { useMemo, useState } from 'react'
+import { useAssignments, type TakeResult } from '@/store/useAssignments'
 import { useOnline } from '@/hooks/useOnline'
 import { useFieldIdentity, useIncidentAssignments } from '@/hooks/useIncidentFeeds'
-import { toast } from '@/store/useToast'
+import { toast, type ToastTone } from '@/store/useToast'
 import {
   ASSIGNMENT_STATUS_LABEL,
   FIELD_STATUS_STEPS,
   assignmentLabel,
   canMoveTo,
   isFinished,
+  isForAnyCrew,
   isMine,
   parsePolygon,
   sortAssignments,
@@ -19,6 +20,15 @@ import { SearchReportButtons } from '@/components/SearchReportForm'
 import { useFormat } from '@/hooks/useFormat'
 import { NotAccepted } from '@/components/NotAccepted'
 import { Button, Card, Label } from '@/components/ui'
+
+const TAKE_SAYS: Record<TakeResult, [string, ToastTone]> = {
+  yours: ['The task is yours. Press En route when you go.', 'success'],
+  taken: ['Another crew has it, or command has taken it back.', 'warn'],
+  not_on: ['You are not on this search any more, so you cannot take it.', 'error'],
+  offline: ['No signal. Another crew may take it too, so tell command by radio that you take it.', 'warn'],
+  not_ready: ['Not set up at command yet. Tell them by radio that you take it.', 'warn'],
+  error: ['Command did not answer. Try again, or tell them by radio.', 'error'],
+}
 
 /**
  * The search segments command has assigned on this incident (N5).
@@ -35,6 +45,8 @@ export function AssignmentsCard() {
   const all = useIncidentAssignments(incidentId)
   const pending = useAssignments((s) => s.pending.length)
   const setStatus = useAssignments((s) => s.setStatus)
+  const take = useAssignments((s) => s.take)
+  const [taking, setTaking] = useState<string | null>(null)
   const online = useOnline()
   const fmt = useFormat()
 
@@ -54,6 +66,7 @@ export function AssignmentsCard() {
       <ul className="space-y-2">
         {list.map((a) => {
           const mine = isMine(a, userId, unitId)
+          const open = !mine && isForAnyCrew(a)
           const drawable =
             parsePolygon(a.segment_geom) !== null || readOrders(a.instructions).track !== null
           return (
@@ -61,7 +74,11 @@ export function AssignmentsCard() {
               key={a.id}
               className={
                 'rounded-xl border px-3 py-2 text-sm ' +
-                (mine ? 'border-sky-400/40 bg-sky-500/5' : 'border-white/10 opacity-60')
+                (mine
+                  ? 'border-sky-400/40 bg-sky-500/5'
+                  : open
+                    ? 'border-amber-300/50 bg-amber-500/5'
+                    : 'border-white/10 opacity-60')
               }
             >
               <div className="flex items-start justify-between gap-2">
@@ -78,10 +95,28 @@ export function AssignmentsCard() {
                 </span>
               </div>
               <div className="text-xs text-slate-400">
-                {mine ? 'Yours' : 'Another unit'} · {ASSIGNMENT_STATUS_LABEL[a.status]}
+                {mine ? 'Yours' : open ? 'For any crew' : 'Another unit'} · {ASSIGNMENT_STATUS_LABEL[a.status]}
                 {drawable ? '' : ' · nothing to draw on the map'}
               </div>
               <TaskNotes task={a} />
+              {open && (
+                <Button
+                  variant="primary"
+                  className="mt-2 w-full"
+                  disabled={taking !== null}
+                  onClick={async () => {
+                    setTaking(a.id)
+                    try {
+                      const [text, tone] = TAKE_SAYS[await take(a)]
+                      toast(text, tone)
+                    } finally {
+                      setTaking(null)
+                    }
+                  }}
+                >
+                  {taking === a.id ? 'Asking command' : 'Take this task'}
+                </Button>
+              )}
               {mine && !isFinished(a.status) && <TaskTrack task={a} />}
               {mine && !isFinished(a.status) && (
                 <div className="mt-2 grid grid-cols-3 gap-2">

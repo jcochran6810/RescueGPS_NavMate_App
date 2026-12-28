@@ -78,6 +78,9 @@ function resultsNotReady(e: unknown): boolean {
 
 type FailedStatusOp = FailedOp<StatusOp>
 
+/** 'not_ready': this database cannot do it yet. */
+export type TakeResult = 'yours' | 'taken' | 'not_on' | 'offline' | 'not_ready' | 'error'
+
 interface AssignmentState {
   byIncident: Record<string, FieldAssignment[]>
   pending: StatusOp[]
@@ -86,6 +89,8 @@ interface AssignmentState {
   ownerId: string | null
   /** When this phone's crew started searching each task. */
   startedAt: Record<string, string>
+  /** Tasks this phone took itself, so being given them is not told as news. */
+  took: string[]
 
   load: (incidentId: string) => Promise<void>
   flush: () => Promise<void>
@@ -97,6 +102,11 @@ interface AssignmentState {
     status: AssignmentStatus,
     report?: NonNullable<StatusOp['report']> & { at: string },
   ) => Promise<boolean>
+  /**
+   * Take a task that is for any crew. Asked of the server, never kept to send
+   * later: two crews out of signal would both believe they have it.
+   */
+  take: (a: FieldAssignment) => Promise<TakeResult>
   retryFailed: (which?: (reason: string) => boolean) => Promise<void>
   discardFailed: () => void
   clearLocal: () => void
@@ -170,6 +180,7 @@ export const useAssignments = create<AssignmentState>()(
       syncing: false,
       ownerId: null,
       startedAt: {},
+      took: [],
 
       load: async (incidentId) => {
         const uid = await currentUserId()
@@ -314,6 +325,21 @@ export const useAssignments = create<AssignmentState>()(
         return true
       },
 
+      take: async (a) => {
+        if (!online()) return 'offline'
+        // Before asking: the changed row can arrive ahead of the answer.
+        set({ took: [...get().took, a.id] })
+        const { data, error } = await supabase.rpc('navmate_take_task', { p_task: a.id })
+        if (data !== 'yours') set({ took: get().took.filter((id) => id !== a.id) })
+        if (error) {
+          console.warn('taking a task failed', errorMessage(error))
+          return error.code === 'PGRST202' || error.code === '42883' ? 'not_ready' : 'error'
+        }
+        // Whoever has it now, the list says so at once.
+        await get().load(a.incident_id)
+        return data as TakeResult
+      },
+
       retryFailed: async (which) => {
         const next = putBack<StatusOp>(get(), which)
         if (!next) return
@@ -324,7 +350,7 @@ export const useAssignments = create<AssignmentState>()(
       discardFailed: () => set({ failed: [] }),
 
       clearLocal: () =>
-        set({ byIncident: {}, pending: [], failed: [], ownerId: null, startedAt: {} }),
+        set({ byIncident: {}, pending: [], failed: [], ownerId: null, startedAt: {}, took: [] }),
     }),
     {
       name: 'navmate.assignments.v1',
