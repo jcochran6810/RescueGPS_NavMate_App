@@ -4,8 +4,8 @@
  * Assignments, messages, hazards, catch points and search areas already came
  * live; waypoints, clues / field records (sar_records) and the subject
  * description only arrived on the next full load, so a clue a teammate logged
- * was not on this phone until someone happened to reload. These three now
- * come over Realtime too, filtered to the incident.
+ * was not on this phone until someone happened to reload. These three, and
+ * the weather command records, now come over Realtime too.
  *
  * The live link does not replay what it missed, so after any gap they are read
  * again in full: when the link is up again, when the signal or the app comes
@@ -14,6 +14,7 @@
 import { supabase } from '@/lib/supabase'
 import { useWaypoints } from '@/store/useWaypoints'
 import { useSarRecords } from '@/store/useSarRecords'
+import { useCommandConditions } from '@/store/useCommandConditions'
 import { useVictims } from '@/store/useVictims'
 import type { SarRecord, Waypoint } from '@/lib/types'
 
@@ -30,6 +31,7 @@ function readAgain(incidentId: string): void {
   void useWaypoints.getState().load()
   void useSarRecords.getState().load()
   void useVictims.getState().load(incidentId)
+  void useCommandConditions.getState().load(incidentId)
 }
 
 /** Subscribe to the incident's waypoints, field records and subject; returns unsubscribe. */
@@ -52,6 +54,9 @@ export function subscribeIncidentRecords(incidentId: string): () => void {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'victims', filter }, () => {
       // The description is read through the store's own (narrow) select.
       void useVictims.getState().load(incidentId)
+    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'environmental_data', filter }, () => {
+      void useCommandConditions.getState().load(incidentId)
     })
     .subscribe((status) => {
       if (status === 'SUBSCRIBED') readAgain(incidentId)

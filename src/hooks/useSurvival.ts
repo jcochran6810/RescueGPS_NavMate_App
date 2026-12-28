@@ -10,16 +10,19 @@ import {
   type PfdStatus,
   type SurvivalEstimate,
 } from '@/lib/survival'
+import { commandConditions } from '@/lib/commandConditions'
 import { wentInMs } from '@/lib/searchDatum'
 import { inTheWater, leastTime, type VictimRow } from '@/lib/victim'
 import { isFor, useSearchPlan } from '@/store/useSearchPlan'
+import { useCommandConditions } from '@/store/useCommandConditions'
 import { useVictims } from '@/store/useVictims'
 
 export interface SurvivalPicture {
   picture: SearchPicture
   /** Everybody on this search is out of the water. */
   ended: boolean
-  waterTemp: { atMs: number; c: number } | null
+  /** This crew's own reading, or command's when they have none. */
+  waterTemp: { atMs: number; c: number; fromCommand: boolean } | null
   /** When the person went in, or was last seen when nobody has said. */
   since: { ms: number; from: 'went_in' | 'last_seen' } | null
   /** Minutes in the water; null while `since` is not known or lies more than a minute ahead. */
@@ -53,6 +56,8 @@ export function useSurvival(nowMs: number): SurvivalPicture {
   const people = usePeople(searchId)
   const typed = useSearchPlan((s) => (isFor(s.searchId, searchId) ? s.jacket : null))
 
+  const hours = useCommandConditions((s) => (searchId ? s.byIncident[searchId] : undefined))
+
   return useMemo(() => {
     const least = leastTime(people)
     const inWater = inTheWater(people)
@@ -71,7 +76,9 @@ export function useSurvival(nowMs: number): SurvivalPicture {
     // it. Up to a minute ahead is now; further ahead is a wrong time.
     const elapsedMin = since && since.ms <= nowMs + 60_000 ? Math.max(0, nowMs - since.ms) / 60_000 : null
 
-    const waterTemp = conditions.waterTemp
+    const theirs = conditions.waterTemp ? null : (commandConditions(hours ?? [], nowMs)?.waterTemp ?? null)
+    const found = conditions.waterTemp ?? theirs
+    const waterTemp = found && { atMs: found.atMs, c: found.c, fromCommand: theirs !== null }
     const estimate =
       least !== null && waterTemp && elapsedMin !== null
         ? survivalEstimate({ waterTempC: waterTemp.c, elapsedMinutes: elapsedMin, jacket })
@@ -89,7 +96,7 @@ export function useSurvival(nowMs: number): SurvivalPicture {
       person,
       count: inWater.length,
     }
-  }, [picture, incident, lkp, conditions, people, typed, nowMs])
+  }, [picture, incident, lkp, conditions, hours, people, typed, nowMs])
 }
 
 /**

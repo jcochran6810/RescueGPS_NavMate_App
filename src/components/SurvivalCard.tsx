@@ -81,7 +81,8 @@ export function SurvivalCard() {
 
       {waterTemp && (
         <p className="tnum mt-2 text-xs text-slate-300">
-          Water {fmt.temp(waterTemp.c)}, read {clock(waterTemp.atMs)}.
+          Water {fmt.temp(waterTemp.c)},{' '}
+          {waterTemp.fromCommand ? `from command, hour of ${clock(waterTemp.atMs)}. Your own reading takes its place.` : `read ${clock(waterTemp.atMs)}.`}
           {since && s.elapsedMin !== null
             ? since.from === 'went_in'
               ? ` In the water ${formatDuration(s.elapsedMin / 60)}.`
@@ -90,7 +91,7 @@ export function SurvivalCard() {
         </p>
       )}
       {/* Always here: a mistyped one is put right where it is read. */}
-      <WaterTempBox incidentId={s.picture.incident?.id ?? null} again={waterTemp !== null} />
+      <WaterTempBox incidentId={s.picture.incident?.id ?? null} again={waterTemp !== null && !waterTemp.fromCommand} />
 
       {s.count > 1 ? (
         <Button className="mt-2 w-full" onClick={() => goTo('incident')}>

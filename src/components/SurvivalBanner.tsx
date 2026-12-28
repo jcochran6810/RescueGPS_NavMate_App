@@ -14,7 +14,8 @@ const JACKET = { yes: 'life jacket', no: 'no life jacket', unknown: 'life jacket
  * hard a search is being pressed was one tab away from wherever anyone was.
  *
  * **It asks for nothing.** Everything it needs is already recorded on this
- * search: the water temperature from the conditions card, the time in the
+ * search: the water temperature from the conditions card (command's while the
+ * crew has none, and it says so), the time in the
  * water from the LKP or the incident, and whether there is a life jacket from
  * the description of the person. When the first two are missing there is no
  * strip, rather than one full of dashes; when nobody has said about a life
@@ -48,7 +49,8 @@ export function SurvivalBanner() {
           {s.who && <span className="block text-[11px] font-normal">For {s.who}</span>}
         </span>
         <span className="tnum shrink-0 text-right text-[11px] opacity-80">
-          Water {fmt.temp(s.waterTemp.c)}, {formatSurvivalMinutes(s.elapsedMin ?? 0)} in
+          Water {fmt.temp(s.waterTemp.c)}
+          {s.waterTemp.fromCommand ? ' (command)' : ''}, {formatSurvivalMinutes(s.elapsedMin ?? 0)} in
           <span className="block">{JACKET[pfdOf(s.jacket)]}</span>
         </span>
       </div>

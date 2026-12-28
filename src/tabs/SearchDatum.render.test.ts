@@ -44,6 +44,7 @@ import { toDD } from '@/lib/coords'
 import { projectPosition } from '@/lib/sar'
 import type { EnvironmentPayload, Incident, LkpPayload, SarRecord } from '@/lib/types'
 import { useAuth } from '@/store/useAuth'
+import { useCommandConditions } from '@/store/useCommandConditions'
 import { useIncidents } from '@/store/useIncidents'
 import { useSarRecords } from '@/store/useSarRecords'
 import { useSearchAreas } from '@/store/useSearchAreas'
@@ -54,6 +55,7 @@ import { useVictims } from '@/store/useVictims'
 import { PatternSteerBanner } from '@/components/PatternSteer'
 import { SearchSteps } from '@/components/SearchSteps'
 import { SurvivalBanner } from '@/components/SurvivalBanner'
+import { SurvivalCard } from '@/components/SurvivalCard'
 import { expandingSquare } from '@/lib/search'
 import { DatumTab } from '@/tabs/DatumTab'
 import { SearchTab } from '@/tabs/SearchTab'
@@ -372,6 +374,27 @@ describe('one survival clock', () => {
     useSearchPlan.getState().setJacket(null, 'no')
     expect(strip()).toContain('up to 1 h left')
     expect(patternScreen()).toContain('Up to 1 h left')
+  })
+
+  it('without a water temperature of their own it runs on command\'s, and says so', () => {
+    const inc = incident({ lkp_lat: 29, lkp_lng: -94, incident_time: iso(NOW - 2 * H) })
+    const hours = (h: number, over: object) => useCommandConditions.setState({
+      byIncident: { inc: [{ valid_time: iso(NOW - h * H), source_name: 'buoy', is_manual_override: false, ...over }] as never },
+    })
+    put([], inc)
+    expect(strip()).toBe('')
+    hours(1.5, { water_temp_f: 60, wind_speed_kts: 12, wind_direction: 225 })
+    expect(strip()).toContain('Water 60 °F (command)')
+    expect(html(SurvivalCard as never)).toMatch(/from command, hour of .*Your own reading takes its place/)
+    expect(datumScreen()).toMatch(/Conditions from command.*from SW \(225°\)/)
+    // Not mixed into the crew's own datum.
+    expect(datumScreen()).not.toMatch(/In use now, until you record a newer one/)
+    put([conditions(NOW - H, { water_temp_c: 25 }, { incident_id: 'inc' })], inc)
+    expect(strip()).toContain('Water 77 °F,')
+    put([], inc)
+    hours(14, { water_temp_f: 60 })
+    expect(strip()).toBe('')
+    useCommandConditions.setState({ byIncident: {} })
   })
 
   it('without a water temperature the box to type it stays, with its own Save', () => {
