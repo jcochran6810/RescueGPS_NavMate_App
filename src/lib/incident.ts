@@ -9,8 +9,9 @@
  */
 
 import { currentMarkers } from '@/lib/markers'
-import type { Incident, IncidentOutcome, SarRecord, CluePayload, DriftMarkerPayload, EnvironmentPayload, LkpPayload } from './types'
-import { canonicalObjectKey, driftStartsAt } from './sar'
+import type { Incident, IncidentOutcome, SarRecord, CluePayload, DriftMarkerPayload, LkpPayload } from './types'
+import { driftStartsAt } from './sar'
+import { enteredAtMs, latestConditions, searchLkp, type SearchLkp } from './searchDatum'
 import { NM_TO_KM } from './geo'
 
 /**
@@ -272,6 +273,8 @@ export interface HandoffInput {
    * nothing about it.
    */
   victims?: Record<string, unknown>[]
+  /** The LKP on the screens (`searchLkp`). Worked out here when not given. */
+  lkp?: SearchLkp | null
 }
 
 /**
@@ -288,26 +291,19 @@ export function incidentHandoff(input: HandoffInput): string {
   const inIncident = records.filter((r) => r.incident_id === incident.id)
 
   const lkps = inIncident.filter((r) => r.kind === 'lkp')
-  const latestLkp = lkps[0] ?? null
-  const lkpPayload = latestLkp?.payload as LkpPayload | undefined
-  const environment = inIncident.find((r) => r.kind === 'environment')
-  const env = environment?.payload as EnvironmentPayload | undefined
+  const lkp = input.lkp !== undefined ? input.lkp : searchLkp({ records: inIncident, incident }).lkp
+  const conditions = latestConditions(inIncident)
+  const { current } = conditions
+  // Left out while the current in use already has it in (see EnvironmentPayload).
+  const wind = current?.includesWind ? null : conditions.wind
   const markers = currentMarkers(inIncident.filter((r) => r.kind === 'drift_marker'))
   const clues = inIncident.filter((r) => r.kind === 'clue')
 
-  const lkpTime = incident.lkp_time ?? latestLkp?.recorded_at ?? null
+  const iso = (atMs: number | null | undefined) => (atMs == null ? null : new Date(atMs).toISOString())
   // The same rule the worksheet uses: drift runs from whichever is LATER, the
-  // LKP or the time in the water. `incident_time ?? lkpTime` took the entry
-  // time whenever it existed, which double-counts the drift an LKP taken
-  // later already contains — inflating the hours handed to command.
-  const startMs = lkpTime
-    ? driftStartsAt(
-        new Date(lkpTime).getTime(),
-        incident.incident_time ? new Date(incident.incident_time).getTime() : null,
-      )
-    : incident.incident_time
-      ? new Date(incident.incident_time).getTime()
-      : null
+  // LKP or the time in the water. Taking the entry time whenever it existed
+  // double-counts the drift an LKP taken later already contains.
+  const startMs = lkp && lkp.timeMs !== null ? driftStartsAt(lkp.timeMs, lkp.timeInWaterMs) : null
   const hoursAdrift =
     startMs != null ? Math.max(0, (Date.now() - startMs) / 3_600_000) : null
 
@@ -324,10 +320,12 @@ export function incidentHandoff(input: HandoffInput): string {
         urgency_level: incident.urgency_level,
         status: normalizeIncident(incident).status,
         outcome: normalizeIncident(incident).outcome ?? null,
-        lkp_lat: incident.lkp_lat,
-        lkp_lng: incident.lkp_lng,
-        lkp_time: lkpTime,
-        lkp_source: incident.lkp_source ?? 'field_gps',
+        // The position the crew is searching from, whether it was typed in the
+        // wizard, set by command or recorded here.
+        lkp_lat: lkp?.lat ?? null,
+        lkp_lng: lkp?.lon ?? null,
+        lkp_time: iso(lkp?.timeMs),
+        lkp_source: lkp ? (lkp.owner === 'crew' ? (lkp.source === 'gps' ? 'field_gps' : lkp.source) : incident.lkp_source) : null,
         incident_time: incident.incident_time,
         time_last_alive: incident.time_last_alive,
         summary: incident.summary,
@@ -339,6 +337,7 @@ export function incidentHandoff(input: HandoffInput): string {
         lng: r.lon,
         time: r.recorded_at,
         source: (r.payload as LkpPayload).source,
+        entered_at: iso(enteredAtMs(r)),
         notes: r.note,
       })),
       field_drift_data: markers
@@ -369,31 +368,35 @@ export function incidentHandoff(input: HandoffInput): string {
         lng: c.lon,
         recorded_at: c.recorded_at,
       })),
+      // Each from the newest record that holds it, with the time it was read.
       environmental: {
-        wind_speed_kts: env?.wind_kts ?? null,
-        wind_direction_deg: env?.wind_from_deg ?? null,
-        current_speed_kts: env?.current_kts ?? null,
-        current_direction_deg: env?.current_toward_deg ?? null,
-        water_temp_c: env?.water_temp_c ?? null,
+        wind_speed_kts: conditions.wind?.kts ?? null,
+        wind_direction_deg: conditions.wind?.fromDeg ?? null,
+        wind_read_at: iso(conditions.wind?.atMs),
+        current_speed_kts: current?.kts ?? null,
+        current_direction_deg: current?.towardDeg ?? null,
+        current_read_at: iso(current?.atMs),
+        current_includes_wind: current?.includesWind ?? false,
+        water_temp_c: conditions.waterTemp?.c ?? null,
+        water_temp_read_at: iso(conditions.waterTemp?.atMs),
       },
-      simulate_drift_params:
-        incident.lkp_lat != null && incident.lkp_lng != null
-          ? {
-              lat: incident.lkp_lat,
-              lng: incident.lkp_lng,
-              wind_speed_kts: env?.wind_kts ?? 0,
-              wind_direction_deg: env?.wind_from_deg ?? 0,
-              current_speed_kts: env?.current_kts ?? 0,
-              current_direction_deg: env?.current_toward_deg ?? 0,
-              leeway_type: canonicalObjectKey(
-                lkpPayload?.object_type ?? 'person_in_water',
-              ),
-              duration_hrs:
-                hoursAdrift != null
-                  ? Math.max(1, Math.ceil(hoursAdrift) + 6)
-                  : 24,
-            }
-          : null,
+      simulate_drift_params: lkp
+        ? {
+            lat: lkp.lat,
+            lng: lkp.lon,
+            // Null is "not recorded". 0 would be a flat calm nobody saw.
+            wind_speed_kts: wind?.kts ?? null,
+            wind_direction_deg: wind?.fromDeg ?? null,
+            current_speed_kts: current?.kts ?? null,
+            current_direction_deg: current?.towardDeg ?? null,
+            leeway_type: lkp.objectKey,
+            leeway_type_assumed: lkp.objectAssumed,
+            duration_hrs:
+              hoursAdrift != null
+                ? Math.max(1, Math.ceil(hoursAdrift) + 6)
+                : 24,
+          }
+        : null,
     },
     null,
     2,

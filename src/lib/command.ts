@@ -719,7 +719,9 @@ export function commandLkp(
     if (p) {
       return {
         ...p,
-        time: incident.lkp_time ?? incident.updated_at ?? '',
+        // No time is no time: when the row was last changed is not when the
+        // person was seen there, and drift would be run from it.
+        time: incident.lkp_time ?? '',
         source: incident.lkp_source,
       }
     }

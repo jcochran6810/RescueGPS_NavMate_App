@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useFormat } from '@/hooks/useFormat'
 import { useTracker } from '@/store/useTracker'
 import { useTeams } from '@/store/useTeams'
@@ -11,21 +11,30 @@ import { useGoTo } from '@/store/useGoTo'
 import type { TabId } from '@/lib/sections'
 import { NextStep, SearchSteps } from '@/components/SearchSteps'
 import { toast } from '@/store/useToast'
-import { canUpdateIncident, lkpNoteForCommand, recordsForSearch } from '@/lib/incident'
-import { useAuth } from '@/store/useAuth'
+import { lkpNoteForCommand } from '@/lib/incident'
+import { useSearchDatum, useSearchPicture, type SearchPicture } from '@/hooks/useSearchDatum'
+import { useSearchPlan } from '@/store/useSearchPlan'
+import {
+  currentLkp,
+  lkpName,
+  MARKER_NOTE,
+  readConditions,
+  type Conditions,
+  type LkpChoice,
+  type SearchLkp,
+} from '@/lib/searchDatum'
 import { toDD, toDMS } from '@/lib/coords'
 import { CoordInput } from '@/components/CoordInput'
 import { confirmFar, fixErrorNM } from '@/lib/positionCheck'
 import { describeFix, sayFixLoaded } from '@/lib/sayFix'
-import { TEMP_SUFFIX, tempIn, tempToCelsius } from '@/lib/units'
+import { TEMP_SUFFIX, tempToCelsius } from '@/lib/units'
 import { useUnits } from '@/store/useUnits'
 import { SatelliteMap } from '@/components/SatelliteMap'
-import { formatBearing, formatDuration } from '@/lib/geo'
+import { formatBearing, formatDuration, haversineNM } from '@/lib/geo'
 import { download } from '@/lib/transfer'
 import {
   SEARCH_OBJECT_TYPES,
   searchObjectType,
-  computeDatum,
   observedDrift,
   datumReport,
   LKP_ERROR_NM,
@@ -33,6 +42,7 @@ import {
   lastMarkerPoint,
   describeDriftLeg,
   observationPosition,
+  type DatumStep,
   type LkpSource,
 } from '@/lib/sar'
 import { Button, Card, EmptyState, Input, Label, Stat } from '@/components/ui'
@@ -97,7 +107,6 @@ export function DatumTab({
   const once = useTracker((s) => s.once)
   const activeTeamId = useTeams((s) => s.activeTeamId)
   const {
-    visible,
     load,
     createRecord,
     updateRecord,
@@ -105,28 +114,16 @@ export function DatumTab({
     pendingCount,
   } = useSarRecords()
   const online = useOnline()
-  const incident = useIncidents((s) => s.activeIncident(activeTeamId))
-  const me = useAuth((s) => s.user?.id ?? null)
+  // The search, its records, the LKP in use and the latest conditions: the
+  // same ones the Pattern screen and the survival strip read.
+  const picture = useSearchPicture()
+  const { incident, joined, records, conditions } = picture
 
   useEffect(() => {
     void load()
     void useIncidents.getState().load()
   }, [load])
 
-  const all = visible()
-  /*
-   * The team switcher decides the scope, and the open incident decides the
-   * search. Both, not just the first: filtering by team alone left the
-   * previous search's LKP, conditions, markers and countdowns feeding this
-   * worksheet after a new incident was opened. See `recordsForSearch`.
-   */
-  const records = useMemo(
-    () => recordsForSearch(all, activeTeamId, incident?.id ?? null),
-    [all, activeTeamId, incident?.id],
-  )
-
-  const lkp = records.find((r) => r.kind === 'lkp') ?? null
-  const environment = records.find((r) => r.kind === 'environment') ?? null
   const markerRows = records.filter((r) => r.kind === 'drift_marker')
   const markers = currentMarkers(markerRows)
   const mayChange = useMayChange()
@@ -200,9 +197,9 @@ export function DatumTab({
       {section === 'datum' && (
         <>
           <LkpCard
-            lkp={lkp}
+            picture={picture}
             onSave={async (input) => {
-              const ours = !incident || canUpdateIncident(incident, me, activeTeamId)
+              const ours = !joined
               const created = await createRecord({
                 ...input,
                 note: ours ? input.note : lkpNoteForCommand(input.note, input.payload),
@@ -219,6 +216,10 @@ export function DatumTab({
               // the phone would show an LKP command never got. Their LKP still
               // reaches command — as the record just saved, which command reads
               // and copies into its LKP history.
+              // A new LKP: a choice made between the old ones no longer stands.
+              if (created && (ours || useSearchPlan.getState().lkpChoice.use === 'incident')) {
+                useSearchPlan.getState().setLkpChoice(incident?.id ?? null, { use: undefined })
+              }
               if (created && incident && ours) {
                 await useIncidents.getState().updateIncident(incident.id, {
                   lkp_lat: input.lat,
@@ -256,7 +257,13 @@ export function DatumTab({
           />
 
           <ConditionsCard
-            environment={environment}
+            conditions={conditions}
+            records={records}
+            onLeaveWindOut={async (record, leaveOut) => {
+              await updateRecord(record.id, {
+                payload: { ...(record.payload as EnvironmentPayload), current_includes_wind: leaveOut },
+              })
+            }}
             onSave={async (payload, note) => {
               // Where it was taken — see `observationPosition`.
               const at = observationPosition({ fix: useTracker.getState().fix, nowMs: Date.now() })
@@ -274,6 +281,7 @@ export function DatumTab({
                 created ? 'Conditions recorded' : 'Could not record conditions',
                 created ? 'success' : 'error',
               )
+              return created !== null
             }}
           />
 
@@ -394,6 +402,7 @@ export function DatumTab({
               const payload: EnvironmentPayload = {
                 current_toward_deg: p.set_deg ?? null,
                 current_kts: p.drift_kts ?? null,
+                current_from_marker: true,
               }
               // Measured at the marker, so that is where the reading belongs.
               const at = observationPosition({
@@ -407,7 +416,7 @@ export function DatumTab({
                 lon: at?.lon ?? null,
                 recorded_at: new Date().toISOString(),
                 payload,
-                note: 'From drift marker observation',
+                note: MARKER_NOTE,
                 team_id: activeTeamId,
                 incident_id: incident?.id ?? null,
               })
@@ -421,8 +430,6 @@ export function DatumTab({
           />
 
           <WorksheetCard
-            lkp={lkp}
-            environment={environment}
             markers={markers}
             clues={clues}
             onNavigate={onNavigate}
@@ -508,12 +515,18 @@ function toLocalInput(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+const clockOf = (atMs: number) => new Date(atMs).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })
+
+/** "Command LKP, last seen 14:05". */
+const describeLkp = (l: SearchLkp) =>
+  `${lkpName(l)}, ${l.timeMs === null ? 'time not given' : `last seen ${clockOf(l.timeMs)}`}`
+
 function LkpCard({
-  lkp,
+  picture,
   onSave,
   takeFix,
 }: {
-  lkp: SarRecord | null
+  picture: SearchPicture
   onSave: (input: {
     kind: 'lkp'
     lat: number
@@ -539,8 +552,14 @@ function LkpCard({
   const [errorNM, setErrorNM] = useState(String(LKP_ERROR_NM.witness))
   const [note, setNote] = useState('')
 
-  const payload = lkp?.payload as LkpPayload | undefined
+  const { lkp, other, incidentMoved } = picture
+  const searchId = picture.incident?.id ?? null
+  const setChoice = (patch: LkpChoice) => useSearchPlan.getState().setLkpChoice(searchId, patch)
+  /** The crew's own record, when that is the one in use. */
+  const record = lkp?.owner === 'crew' ? currentLkp(picture.records) : null
+  const payload = record?.payload as LkpPayload | undefined
   const showForm = editing || !lkp
+  const fmt = useFormat()
 
   async function save() {
     const pLat = pos.lat
@@ -582,8 +601,8 @@ function LkpCard({
         {lkp && !showForm && (
           <button
             onClick={() => {
-              setPos({ lat: lkp.lat ?? Number.NaN, lon: lkp.lon ?? Number.NaN })
-              setTime(toLocalInput(new Date(lkp.recorded_at)))
+              setPos({ lat: lkp.lat, lon: lkp.lon })
+              if (lkp.timeMs !== null) setTime(toLocalInput(new Date(lkp.timeMs)))
               setInWater(
                 payload?.time_in_water
                   ? toLocalInput(new Date(payload.time_in_water))
@@ -594,11 +613,9 @@ function LkpCard({
                   ? toLocalInput(new Date(payload.last_seen_alive))
                   : '',
               )
-              if (payload) {
-                setSource(payload.source)
-                setObjectType(payload.object_type)
-                setErrorNM(String(payload.position_error_nm))
-              }
+              setSource(lkp.source)
+              setObjectType(lkp.objectKey)
+              setErrorNM(String(lkp.errorNM))
               setEditing(true)
             }}
             className="mb-1.5 rounded-lg border border-white/10 px-2 py-1 text-xs text-slate-300 hover:bg-white/5"
@@ -610,34 +627,64 @@ function LkpCard({
 
       {!showForm && lkp ? (
         <div className="space-y-1 text-sm">
+          <div className="font-semibold text-slate-100">{lkpName(lkp)}</div>
           <div className="tnum text-slate-100">
-            {toDD(lkp.lat ?? Number.NaN)}, {toDD(lkp.lon ?? Number.NaN)}
+            {toDD(lkp.lat)}, {toDD(lkp.lon)}
           </div>
           <div className="tnum text-xs text-slate-400">
-            {toDMS(lkp.lat ?? Number.NaN, 'lat')} {toDMS(lkp.lon ?? Number.NaN, 'lon')}
+            {toDMS(lkp.lat, 'lat')} {toDMS(lkp.lon, 'lon')}
           </div>
           <div className="text-slate-300">
-            Last seen {new Date(lkp.recorded_at).toLocaleString()}
+            {lkp.timeMs === null ? 'No time was given with this position' : `Last seen ${clockOf(lkp.timeMs)}`}
           </div>
-          {payload?.time_in_water ? (
-            <div className="text-slate-300">
-              In the water {new Date(payload.time_in_water).toLocaleString()}
-            </div>
-          ) : null}
+          {lkp.timeInWaterMs !== null && lkp.timeInWaterMs !== lkp.timeMs && (
+            <div className="text-slate-300">In the water {clockOf(lkp.timeInWaterMs)}</div>
+          )}
           {payload?.last_seen_alive ? (
             <div className="text-slate-300">
               Last seen alive{' '}
               {new Date(payload.last_seen_alive).toLocaleString()}
             </div>
           ) : null}
-          {payload && (
+          {lkp.owner === 'crew' ? (
             <div className="text-xs text-slate-400">
-              {SOURCES.find((s) => s.id === payload.source)?.label} · ±
-              {payload.position_error_nm} NM ·{' '}
-              {searchObjectType(payload.object_type).label}
+              {SOURCES.find((s) => s.id === lkp.source)?.label} · ±
+              {lkp.errorNM} NM · {searchObjectType(lkp.objectKey).label}
             </div>
+          ) : (
+            <IncidentLkpDetails lkp={lkp} onChange={setChoice} />
           )}
           {lkp.note && <p className="text-xs text-slate-300">{lkp.note}</p>}
+
+          {other && (
+            <div
+              role={incidentMoved ? 'alert' : undefined}
+              className={
+                'mt-2 rounded-xl border px-3 py-2 text-xs ' +
+                (incidentMoved
+                  ? 'border-amber-400/50 bg-amber-500/15 text-amber-100'
+                  : 'border-white/10 bg-white/5 text-slate-300')
+              }
+            >
+              {incidentMoved && <p className="font-semibold">{lkpName(other)} has moved.</p>}
+              <p>
+                {describeLkp(other)}, is {fmt.length(haversineNM(lkp.lat, lkp.lon, other.lat, other.lon))} away.
+                It is not used.
+              </p>
+              <Button
+                className="mt-2 w-full"
+                onClick={() =>
+                  setChoice(
+                    other.owner === 'crew'
+                      ? { use: 'crew', incidentKey: lkp.key }
+                      : { use: 'incident', incidentKey: other.key },
+                  )
+                }
+              >
+                {incidentMoved ? 'Use the new LKP' : `Use ${other.owner === 'crew' ? 'your LKP' : other.owner === 'command' ? "command's LKP" : "the incident's LKP"}`}
+              </Button>
+            </div>
+          )}
         </div>
       ) : (
         <>
@@ -822,8 +869,8 @@ function LkpCard({
           </div>
           {lkp && (
             <p className="mt-1.5 text-xs text-slate-400">
-              Recording again keeps the old LKP as history — the newest one
-              drives the worksheet.
+              Recording again keeps the old LKP as history. The one you record
+              last is the one used.
             </p>
           )}
         </>
@@ -832,53 +879,117 @@ function LkpCard({
   )
 }
 
+/**
+ * What an incident's LKP does not say. The app needs both, so its defaults
+ * stand in, are shown as assumed, and are the crew's to correct.
+ */
+function IncidentLkpDetails({
+  lkp,
+  onChange,
+}: {
+  lkp: SearchLkp
+  onChange: (patch: LkpChoice) => void
+}) {
+  const [error, setError] = useState(String(lkp.errorNM))
+  const assumed = lkp.objectAssumed || lkp.errorAssumed
+  return (
+    <div className="mt-1">
+      {assumed && (
+        <p className="text-xs text-amber-300">
+          The incident does not say {[lkp.objectAssumed && 'what to look for', lkp.errorAssumed && 'how good this position is'].filter(Boolean).join(' or ')}.
+          Assumed here. Change it if you know.
+        </p>
+      )}
+      <div className="mt-1 grid grid-cols-2 gap-2">
+        <div>
+          <span className="mb-1 block text-xs text-slate-300">
+            Search object{lkp.objectAssumed ? ' (assumed)' : ''}
+          </span>
+          <select
+            value={lkp.objectKey}
+            onChange={(e) => onChange({ objectKey: e.target.value })}
+            className="min-h-11 w-full rounded-xl border border-white/10 bg-navy-950/60 px-3 text-slate-100 focus:border-sky-400/60 focus:outline-none"
+            aria-label="Search object type"
+          >
+            {SEARCH_OBJECT_TYPES.map((t) => (
+              <option key={t.key} value={t.key}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <span className="mb-1 block text-xs text-slate-300">
+            Position error (NM){lkp.errorAssumed ? ' (assumed)' : ''}
+          </span>
+          <Input
+            value={error}
+            onChange={(e) => {
+              setError(e.target.value)
+              const nm = Number(e.target.value.replace(',', '.'))
+              if (e.target.value.trim() !== '' && Number.isFinite(nm) && nm >= 0) onChange({ errorNM: nm })
+            }}
+            inputMode="decimal"
+            aria-label="LKP position error in nautical miles"
+          />
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /* -------------------------------------------------------------------------
  * Conditions
  * ---------------------------------------------------------------------- */
 
+/** "14:05 (2 h 10 min ago)". */
+function readAt(atMs: number, nowMs: number): string {
+  return `${new Date(atMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} (${formatDuration(Math.max(0, nowMs - atMs) / 3_600_000)} ago)`
+}
+
+const windWords = (w: { kts: number; fromDeg: number }) =>
+  w.kts === 0 ? 'none' : `${w.kts} kn from ${formatBearing(w.fromDeg)}`
+const currentWords = (c: { kts: number; towardDeg: number }) =>
+  c.kts === 0 ? 'none' : `${Number(c.kts.toFixed(2))} kn toward ${formatBearing(c.towardDeg)}`
+
 function ConditionsCard({
-  environment,
+  conditions,
+  records,
   onSave,
+  onLeaveWindOut,
 }: {
-  environment: SarRecord | null
-  onSave: (payload: EnvironmentPayload, note: string) => Promise<void>
+  conditions: Conditions
+  records: SarRecord[]
+  onSave: (payload: EnvironmentPayload, note: string) => Promise<boolean>
+  onLeaveWindOut: (record: SarRecord, leaveOut: boolean) => Promise<void>
 }) {
   const tempUnit = useUnits((s) => s.temp)
-  const p = environment?.payload as EnvironmentPayload | undefined
+  const fmt = useFormat()
+  const nowMs = useNow(30_000).getTime()
+  const mayChange = useMayChange()
+  // The boxes start empty: what is saved is what was read now. The last
+  // readings are shown below them, each with its own time.
   const [windFrom, setWindFrom] = useState('')
   const [windKts, setWindKts] = useState('')
   const [currentToward, setCurrentToward] = useState('')
   const [currentKts, setCurrentKts] = useState('')
   const [waterTemp, setWaterTemp] = useState('')
+  const { wind, current } = conditions
+  const currentRecord = current ? (records.find((r) => r.id === current.recordId) ?? null) : null
 
-  useEffect(() => {
-    setWindFrom(p?.wind_from_deg != null ? String(p.wind_from_deg) : '')
-    setWindKts(p?.wind_kts != null ? String(p.wind_kts) : '')
-    setCurrentToward(
-      p?.current_toward_deg != null ? String(p.current_toward_deg) : '',
+  async function save() {
+    // Typed in whatever the crew reads in, stored in Celsius: the column is a
+    // contract with the command system's drift engine and never changes
+    // meaning with a setting.
+    const read = readConditions({ windFrom, windKts, currentToward, currentKts, waterTemp }, (t) =>
+      tempToCelsius(t, tempUnit),
     )
-    setCurrentKts(p?.current_kts != null ? String(p.current_kts) : '')
-    /*
-     * Stored in Celsius, shown in whatever the crew reads in. Seeding the box
-     * with the raw stored number under an °F label would relabel 21 °C as
-     * 21 °F — which is the difference between shirtsleeves and a survival
-     * window of minutes, and is why the conversion is on the read path too.
-     */
-    setWaterTemp(
-      p?.water_temp_c != null
-        ? String(Math.round(tempIn(p.water_temp_c, tempUnit)))
-        : '',
-    )
-  }, [environment?.id])
-
-  const num = (s: string): number | null => {
-    const n = parseFloat(s)
-    return Number.isFinite(n) ? n : null
-  }
-
-  const deg = (s: string): number | null => {
-    const n = num(s)
-    return n === null ? null : ((n % 360) + 360) % 360
+    if ('problem' in read) {
+      toast(read.problem, 'error')
+      return
+    }
+    if (!(await onSave(read.payload, ''))) return
+    for (const clear of [setWindFrom, setWindKts, setCurrentToward, setCurrentKts, setWaterTemp]) clear('')
   }
 
   return (
@@ -949,36 +1060,50 @@ function ConditionsCard({
         />
       </div>
 
-      <Button
-        variant="primary"
-        className="mt-3 w-full"
-        onClick={() =>
-          void onSave(
-            {
-              wind_from_deg: deg(windFrom),
-              wind_kts: num(windKts),
-              current_toward_deg: deg(currentToward),
-              current_kts: num(currentKts),
-              water_temp_c: (() => {
-                // Typed in whatever the crew reads in, stored in Celsius —
-                // the column is a contract with the command system's drift
-                // engine and never changes meaning with a setting.
-                const typed = num(waterTemp)
-                return typed == null ? null : tempToCelsius(typed, tempUnit)
-              })(),
-            },
-            '',
-          )
-        }
-      >
+      <Button variant="primary" className="mt-3 w-full" onClick={() => void save()}>
         Record conditions
       </Button>
-      {environment && (
-        <p className="mt-1.5 text-xs text-slate-400">
-          Last recorded {new Date(environment.recorded_at).toLocaleString()}
-          {environment.note ? ` · ${environment.note}` : ''}. Each recording is
-          kept — conditions change and the history matters.
-        </p>
+
+      {(wind || current || conditions.waterTemp) && (
+        <div className="tnum mt-2 space-y-0.5 text-xs text-slate-300">
+          <p className="text-slate-400">In use now, until you record a newer one:</p>
+          {wind && (
+            <p>
+              Wind {windWords(wind)}, read {readAt(wind.atMs, nowMs)}
+              {current?.includesWind ? ', left out of the drift' : ''}
+            </p>
+          )}
+          {current && (
+            <p>
+              Current {currentWords(current)}
+              {current.fromMarker ? ', off a drift marker' : ''}, read {readAt(current.atMs, nowMs)}
+            </p>
+          )}
+          {conditions.waterTemp && (
+            <p>
+              Water {fmt.temp(conditions.waterTemp.c)}, read {readAt(conditions.waterTemp.atMs, nowMs)}
+            </p>
+          )}
+        </div>
+      )}
+      {wind && wind.kts > 0 && current?.fromMarker && currentRecord && (
+        <div className="mt-2 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
+          <p>
+            {current.includesWind
+              ? 'The wind is left out while this current is in use.'
+              : 'Wind also pushes a drift marker, so this current may already have it in. The wind above is still added on top.'}
+          </p>
+          {mayChange(currentRecord) ? (
+            <Button
+              className="mt-2 w-full"
+              onClick={() => void onLeaveWindOut(currentRecord, !current.includesWind)}
+            >
+              {current.includesWind ? 'Add the wind again' : 'Leave the wind out'}
+            </Button>
+          ) : (
+            <p className="mt-1">Only the crew that took this reading can change that.</p>
+          )}
+        </div>
       )}
     </Card>
   )
@@ -1180,14 +1305,10 @@ function DriftMarkerCard({
  * ---------------------------------------------------------------------- */
 
 function WorksheetCard({
-  lkp,
-  environment,
   markers,
   clues,
   onNavigate,
 }: {
-  lkp: SarRecord | null
-  environment: SarRecord | null
   markers: SarRecord[]
   clues: SarRecord[]
   onNavigate?: (tab: TabId) => void
@@ -1200,48 +1321,32 @@ function WorksheetCard({
   const headedToDatum = useGoTo((s) => s.headedToDatum)
   const [email, setEmail] = useState('')
 
-  const lkpPayload = lkp?.payload as LkpPayload | undefined
-  const env = environment?.payload as EnvironmentPayload | undefined
-
-  const result = useMemo(() => {
-    if (!lkp || lkp.lat == null || lkp.lon == null || !lkpPayload) return null
-    return computeDatum({
-      lkp: {
-        lat: lkp.lat,
-        lon: lkp.lon,
-        time: new Date(lkp.recorded_at).getTime(),
-      },
-      at: now.getTime(),
-      objectType: searchObjectType(lkpPayload.object_type),
-      windFromDeg: env?.wind_from_deg ?? null,
-      windKts: env?.wind_kts ?? null,
-      currentTowardDeg: env?.current_toward_deg ?? null,
-      currentKts: env?.current_kts ?? null,
-      lkpErrorNM: lkpPayload.position_error_nm,
-      timeInWater: lkpPayload.time_in_water
-        ? new Date(lkpPayload.time_in_water).getTime()
-        : null,
-    })
-  }, [lkp, lkpPayload, env, now])
+  const { lkp, datum: result, conditions } = useSearchDatum(now)
 
   function buildReport(): string | null {
-    if (!lkp || !result || lkp.lat == null || lkp.lon == null || !lkpPayload)
-      return null
+    if (!lkp || !result) return null
+    // The wind in force: left out when the current in use already has it in.
+    const wind = conditions.current?.includesWind ? null : conditions.wind
     return datumReport({
       lkp: {
         lat: lkp.lat,
         lon: lkp.lon,
-        time: new Date(lkp.recorded_at).getTime(),
-        source: lkpPayload.source,
-        errorNM: lkpPayload.position_error_nm,
+        time: lkp.timeMs,
+        source: lkp.source,
+        errorNM: lkp.errorNM,
         note: lkp.note,
+        owner: lkp.owner,
+        assumed: [
+          ...(lkp.objectAssumed ? ['search_object'] : []),
+          ...(lkp.errorAssumed ? ['position_error_nm'] : []),
+        ],
       },
-      objectTypeKey: lkpPayload.object_type,
-      windFromDeg: env?.wind_from_deg ?? null,
-      windKts: env?.wind_kts ?? null,
-      currentTowardDeg: env?.current_toward_deg ?? null,
-      currentKts: env?.current_kts ?? null,
-      waterTempC: env?.water_temp_c ?? null,
+      objectTypeKey: lkp.objectKey,
+      windFromDeg: wind?.fromDeg ?? null,
+      windKts: wind?.kts ?? null,
+      currentTowardDeg: conditions.current?.towardDeg ?? null,
+      currentKts: conditions.current?.kts ?? null,
+      waterTempC: conditions.waterTemp?.c ?? null,
       result,
       observations: markers
         .map((m) => m.payload as DriftMarkerPayload)
@@ -1275,24 +1380,46 @@ function WorksheetCard({
     )
   }
 
-  const hasDrift = result.driftKts > 0
+  const stats = !result.driftUnknown
+  const missing = result.windUnknown ? 'wind' : result.currentUnknown ? 'current' : null
 
   return (
     <Card>
       <Label>Datum worksheet</Label>
       <p className="mb-2 text-xs text-slate-400">
-        LKP carried {formatDuration(result.hoursAdrift)} by{' '}
-        {hasDrift
-          ? `${result.driftKts.toFixed(2)} kn toward ${formatBearing(result.driftBearingDeg)}`
-          : 'no recorded wind or current'}
-        {env?.wind_kts ? ` · leeway ${result.leewayKts.toFixed(2)} kn` : ''}.
-        First-cut only — RescueGPS runs the full drift model from this same
-        data.
+        {describeLkp(lkp)}
+        {stats && result.driftKts > 0
+          ? `, carried ${formatDuration(result.hoursAdrift)} at ${result.driftKts.toFixed(2)} kn toward ${formatBearing(result.driftBearingDeg)}`
+          : ''}
+        {stats && result.leewayKts > 0 ? ` (wind push, called leeway ${result.leewayKts.toFixed(2)} kn)` : ''}.
+        {' '}A first estimate. RescueGPS runs the full drift model from the same data.
       </p>
+
+      {result.driftUnknown && (
+        <div role="alert" className="mb-2 rounded-xl border border-amber-400/50 bg-amber-500/15 px-3 py-2 text-sm text-amber-100">
+          {lkp.timeMs === null ? (
+            <p>
+              <strong>Drift not included.</strong> Nobody gave the time for this
+              position. Record an LKP with its time above.
+            </p>
+          ) : (
+            <p>
+              <strong>Drift not included: record wind and current.</strong>{' '}
+              The person was here {formatDuration(result.hoursAdrift)} ago and
+              neither is recorded, so they may be well away by now.
+            </p>
+          )}
+        </div>
+      )}
+      {stats && missing && (
+        <p className="mb-2 text-xs text-amber-300">
+          No {missing} is recorded, so the drift leaves the {missing} out.
+        </p>
+      )}
 
       <div className="rounded-xl border border-sky-400/30 bg-sky-500/5 px-3 py-2.5">
         <div className="text-[11px] font-semibold tracking-wide text-sky-300 uppercase">
-          Datum — search around here
+          {result.driftUnknown ? 'Last known position' : 'Datum: search around here'}
         </div>
         <div className="tnum mt-0.5 text-lg font-semibold text-slate-50">
           {toDD(result.datum.lat)}, {toDD(result.datum.lon)}
@@ -1332,30 +1459,33 @@ function WorksheetCard({
         </div>
       </div>
 
-      <div className="mt-2 grid grid-cols-3 gap-2">
-        <Stat
-          label="Drifted"
-          value={fmt.length(result.driftDistanceNM)}
-        />
-        <Stat
-          label="Radius"
-          value={fmt.length(result.searchRadiusNM)}
-          hint="1.1 × total error"
-        />
-        <Stat
-          label="Error"
-          value={fmt.length(result.totalErrorNM)}
-          hint="RSS, drift 30%"
-        />
-      </div>
+      {stats && (
+        <div className="mt-2 grid grid-cols-3 gap-2">
+          <Stat label="Drifted" value={fmt.length(result.driftDistanceNM)} />
+          <Stat
+            label="Search radius"
+            value={fmt.length(result.searchRadiusNM)}
+            hint={result.twoAreas ? 'around each side' : result.divergenceNM > 0 ? 'reaches both sides' : '1.1 × total error'}
+          />
+          <Stat
+            label="Error"
+            value={fmt.length(result.totalErrorNM)}
+            hint="position and drift, 30 % of the way"
+          />
+        </div>
+      )}
 
-      {hasDrift && result.leewayKts > 0 && (
-        <p className="tnum mt-2 text-xs text-slate-400">
-          Leeway divergence: also mark {toDD(result.datumLeft.lat, 4)},{' '}
-          {toDD(result.datumLeft.lon, 4)} and {toDD(result.datumRight.lat, 4)},{' '}
-          {toDD(result.datumRight.lon, 4)}.
+      {stats && result.divergenceNM > 0 && (
+        <p className={'tnum mt-2 text-xs ' + (result.twoAreas ? 'text-amber-200' : 'text-slate-400')}>
+          {result.twoAreas
+            ? `Wind can carry the person to either side, and the two are ${fmt.length(result.divergenceNM)} apart: too far for one search. Search each side.`
+            : 'Wind can carry the person to either side.'}{' '}
+          Left {toDD(result.datumLeft.lat, 4)}, {toDD(result.datumLeft.lon, 4)}. Right{' '}
+          {toDD(result.datumRight.lat, 4)}, {toDD(result.datumRight.lon, 4)}.
         </p>
       )}
+
+      {stats && result.hoursAdrift > 0 && <DriftSteps steps={result.steps} />}
 
       <div className="mt-3 grid grid-cols-2 gap-2">
         <Button
@@ -1365,18 +1495,20 @@ function WorksheetCard({
               minute: '2-digit',
             })
             const saved = await create({
-              name: `DATUM ${stamp}`,
+              name: `${result.driftUnknown ? 'LKP' : 'DATUM'} ${stamp}`,
               lat: result.datum.lat,
               lon: result.datum.lon,
               note:
-                `Search datum computed ${new Date().toLocaleString()}. ` +
-                `Radius ${result.searchRadiusNM.toFixed(2)} NM. ` +
-                `LKP ${toDD(lkp.lat!)}, ${toDD(lkp.lon!)} at ${new Date(lkp.recorded_at).toLocaleString()}.`,
+                (result.driftUnknown
+                  ? `Last known position, drift not included, ${new Date().toLocaleString()}. `
+                  : `Search datum computed ${new Date().toLocaleString()}. ` +
+                    `Radius ${result.searchRadiusNM.toFixed(2)} NM. `) +
+                `LKP ${toDD(lkp.lat)}, ${toDD(lkp.lon)}, ${lkp.timeMs === null ? 'time not given' : `at ${new Date(lkp.timeMs).toLocaleString()}`}.`,
               team_id: activeTeamId,
             })
             toast(
               saved
-                ? 'Datum saved as a waypoint — ETA, Compass and Track can use it now'
+                ? 'Saved as a waypoint. ETA, Compass and Track can use it now'
                 : 'Could not save the waypoint',
               saved ? 'success' : 'error',
             )
@@ -1426,6 +1558,43 @@ function WorksheetCard({
         RescueGPS's own field names, ready for its drift engine.
       </p>
     </Card>
+  )
+}
+
+/** Which reading was used for which part of the time adrift. */
+function DriftSteps({ steps }: { steps: DatumStep[] }) {
+  const at = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  return (
+    <details className="mt-2 text-xs text-slate-300">
+      <summary className="min-h-11 cursor-pointer py-3 font-semibold text-slate-200">
+        Readings used ({steps.length} {steps.length === 1 ? 'part' : 'parts'})
+      </summary>
+      <ul className="tnum space-y-1">
+        {steps.map((s) => (
+          <li key={s.fromMs}>
+            <span className="font-semibold text-slate-100">
+              {at(s.fromMs)} to {at(s.toMs)}
+            </span>
+            : wind{' '}
+            {s.wind === null
+              ? 'not recorded'
+              : s.current?.includesWind
+                ? 'left out'
+                : `${windWords(s.wind)} (read ${at(s.wind.atMs)}${s.windTakenLater ? ', used from the start' : ''})`}
+            , current{' '}
+            {s.current === null
+              ? 'not recorded'
+              : `${currentWords(s.current)} (read ${at(s.current.atMs)}${s.currentTakenLater ? ', used from the start' : ''})`}
+          </li>
+        ))}
+      </ul>
+      {steps.some((s) => s.windTakenLater || s.currentTakenLater) && (
+        <p className="mt-1 text-slate-400">
+          Nobody read the wind or current at the start, so the first reading
+          also stands for the time before it.
+        </p>
+      )}
+    </details>
   )
 }
 

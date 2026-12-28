@@ -30,6 +30,8 @@ import {
   incidentHandoff,
 } from '@/lib/incident'
 import type { LkpPayload, SarRecord } from '@/lib/types'
+import { currentLkp } from '@/lib/searchDatum'
+import { useSearchPicture } from '@/hooks/useSearchDatum'
 import { Button, Card, Label } from '@/components/ui'
 import { JoinIncidentButton } from '@/components/JoinIncident'
 import { IncidentWizard } from '@/components/IncidentWizard'
@@ -73,6 +75,7 @@ export function IncidentCard() {
    */
   const joined = !!incident && !canUpdateIncident(incident, me, activeTeamId)
   const units = useIncidentUnits()
+  const picture = useSearchPicture()
   const fix = useTracker((s) => s.fix)
 
   /*
@@ -114,8 +117,8 @@ export function IncidentCard() {
       const orphans = untaggedFor(created, sar.visible())
       const attached = await adoptOwn(created)
       // A logged LKP fills the position only when the wizard gave none.
-      const lkp = orphans.find((r) => r.kind === 'lkp')
-      if (lkp && lkp.lat != null && lkp.lon != null && created.lkp_lat == null) {
+      const lkp = currentLkp(orphans)
+      if (lkp && created.lkp_lat == null) {
         await incidents.updateIncident(created.id, {
           lkp_lat: lkp.lat,
           lkp_lng: lkp.lon,
@@ -268,6 +271,7 @@ export function IncidentCard() {
               const report = incidentHandoff({
                 incident,
                 records: sar.visible(),
+                lkp: picture.lkp,
                 victims: peopleOf(useVictims.getState(), incident.id)
                   .map(draftOf)
                   .filter((v) => !victimIsEmpty(v))

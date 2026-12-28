@@ -22,6 +22,7 @@ import {
   type IncidentHazard,
 } from '@/lib/command'
 import { incidentStatusLabel } from '@/lib/incident'
+import { haversineNM } from '@/lib/geo'
 import { readOrders } from '@/lib/taskOrders'
 import type { TabId } from '@/lib/sections'
 import type { CluePayload, Incident, SarRecord } from '@/lib/types'
@@ -43,6 +44,8 @@ export interface AlertInput {
   userId: string | null
   unitId: string | null
   incidents: Incident[]
+  /** The search that is open. */
+  incidentId?: string | null
   /** Of the search that is open. */
   tasks: FieldAssignment[]
   messages: FieldMessage[]
@@ -108,6 +111,34 @@ export function collectAlerts(input: AlertInput, known: Known): { alerts: Alert[
         urgent: true,
         section: 'incident',
       })
+    }
+  }
+
+  const open = input.incidents.find((i) => i.id === input.incidentId)
+  if (open && open.lkp_lat != null && open.lkp_lng != null) {
+    const key = `lkp:${open.id}`
+    const at = { lat: Number(open.lkp_lat), lon: Number(open.lkp_lng) }
+    const now = JSON.stringify([at.lat, at.lon])
+    const was = known[key]
+    if (was !== now) {
+      learned[key] = now
+      const [lat, lon] = was === undefined ? [at.lat, at.lon] : (JSON.parse(was) as [number, number])
+      const movedNM = haversineNM(lat, lon, at.lat, at.lon)
+      // Recording an LKP moves the incident's too: that is not news to the crew that did it.
+      const own = input.records.some(
+        (r) => r.kind === 'lkp' && r.user_id === input.userId && r.lat != null && r.lon != null &&
+          haversineNM(r.lat, r.lon, at.lat, at.lon) < 0.02,
+      )
+      if (movedNM >= 0.02 && !own) {
+        alerts.push({
+          id: `${key}:${now}`,
+          at: open.updated_at,
+          title: 'The last known position has moved',
+          body: `${movedNM.toFixed(1)} NM from where it was. Check the datum and your search pattern.`,
+          urgent: true,
+          section: 'datum',
+        })
+      }
     }
   }
 

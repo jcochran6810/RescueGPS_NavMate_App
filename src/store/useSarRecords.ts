@@ -7,7 +7,7 @@ import { currentUserId, signedInId } from '@/lib/currentUser'
 import { newId } from '@/lib/newId'
 import { changedNothing, isIncidentGone } from '@/lib/retry'
 import { isUnsentIncident } from '@/store/useIncidents'
-import type { NewSarRecord, SarRecord } from '@/lib/types'
+import type { LkpPayload, NewSarRecord, SarRecord } from '@/lib/types'
 import { stashPhotos } from '@/lib/photoStash'
 
 /**
@@ -230,7 +230,8 @@ export const useSarRecords = create<SarState>()(
           lat: input.lat,
           lon: input.lon,
           recorded_at: input.recorded_at,
-          payload: input.payload,
+          // The LKP entered last is the one in use, so it says when that was.
+          payload: input.kind === 'lkp' ? { ...(input.payload as LkpPayload), entered_at: now } : input.payload,
           note: input.note ?? '',
           created_at: now,
           updated_at: now,

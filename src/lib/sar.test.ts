@@ -6,6 +6,7 @@ import {
   projectPosition,
   observedDrift,
   computeDatum,
+  computeDatumFromHistory,
   datumReport,
   LKP_ERROR_NM,
   NAV_ERROR_NM,
@@ -395,5 +396,60 @@ describe('observationPosition — where a conditions reading was taken', () => {
     expect(
       observationPosition({ fix, nowMs: now, marker: { deploy, samples: [sample], retrieve: { lat: 29.52, lon: -94.78, time: '2026-10-02T11:30:00Z' } } }),
     ).toEqual({ lat: 29.52, lon: -94.78 })
+  })
+})
+
+describe('the datum over a time when the wind and current changed', () => {
+  const H = 3_600_000
+  const L = { lat: 29.5, lon: -94.8, time: 0 }
+  const person = searchObjectType('person_in_water')
+  const run = (over: Partial<Parameters<typeof computeDatumFromHistory>[0]>) =>
+    computeDatumFromHistory({ lkp: L, at: 5 * H, objectType: person, lkpErrorNM: 0.1, wind: [], current: [], ...over })
+
+  it('a current that turned: 3 h east at 1 kn, 2 h west at 1 kn', () => {
+    const d = run({ current: [{ atMs: 3 * H, towardDeg: 270, kts: 1 }, { atMs: 0, towardDeg: 90, kts: 1 }] })
+    expect(d.driftDistanceNM).toBeCloseTo(1, 6)
+    expect(d.driftBearingDeg).toBeCloseTo(90, 6)
+    // sqrt(0.1² + 0.1² + (0.3 x 5)²) = 1.5067
+    expect(d.totalErrorNM).toBeCloseTo(Math.sqrt(0.01 + NAV_ERROR_NM ** 2 + 2.25), 6)
+    expect(d.steps.map((s) => [s.fromMs / H, s.toMs / H, s.current!.towardDeg])).toEqual([[0, 3, 90], [3, 5, 270]])
+  })
+  it('the first reading stands for the time before it, and is marked', () => {
+    const d = run({ current: [{ atMs: 2 * H, towardDeg: 90, kts: 1 }] })
+    expect(d.driftDistanceNM).toBeCloseTo(5, 6)
+    expect(d.steps.map((s) => s.currentTakenLater)).toEqual([true, false])
+  })
+  it('a current that already has the wind in it: the wind is not added again', () => {
+    const wind = [{ atMs: 0, fromDeg: 270, kts: 10 }]
+    const both = run({ wind, current: [{ atMs: 0, towardDeg: 90, kts: 1 }] })
+    const once = run({ wind, current: [{ atMs: 0, towardDeg: 90, kts: 1, includesWind: true }] })
+    // Leeway 0.011 x 10 + 0.07 = 0.18 kn downwind, east.
+    expect(both.driftDistanceNM).toBeCloseTo(5 * 1.18, 6)
+    expect(once.driftDistanceNM).toBeCloseTo(5, 6)
+    expect(once.divergenceNM).toBe(0)
+  })
+  it('the radius takes in the left and the right datum', () => {
+    // 10 kn for 10 h: downwind 1.8 NM, and 0.007 x 10 x 10 = 0.7 NM each way.
+    const d = run({ at: 10 * H, wind: [{ atMs: 0, fromDeg: 0, kts: 10 }] })
+    expect(d.divergenceNM).toBeCloseTo(1.4, 6)
+    const e = Math.sqrt(0.01 + NAV_ERROR_NM ** 2 + (0.3 * 1.8) ** 2)
+    expect(d.sideRadiusNM).toBeCloseTo(1.1 * e, 6)
+    // The old radius, 1.1 x E = 0.61, did not even reach the left datum, 0.7 away.
+    expect(d.sideRadiusNM).toBeLessThan(0.7)
+    expect(d.searchRadiusNM).toBeCloseTo(1.1 * e + 0.7, 6)
+    expect(d.twoAreas).toBe(false)
+  })
+  it('two sides more than four times the error apart are two searches', () => {
+    // 0.18 kn against the wind push: nothing travelled, so E = sqrt(0.02) = 0.141;
+    // the sides are 0.7 NM apart after 5 h, and 4 x 0.141 = 0.566.
+    const d = run({ wind: [{ atMs: 0, fromDeg: 0, kts: 10 }], current: [{ atMs: 0, towardDeg: 0, kts: 0.18 }] })
+    expect(d.divergenceNM).toBeCloseTo(0.7, 6)
+    expect(d.twoAreas).toBe(true)
+    expect(d.searchRadiusNM).toBe(d.sideRadiusNM)
+  })
+  it('time has passed and nothing was read: the drift is not known', () => {
+    expect(run({})).toMatchObject({ driftUnknown: true, windUnknown: true, currentUnknown: true })
+    expect(run({ at: 0 }).driftUnknown).toBe(false)
+    expect(run({ current: [{ atMs: 0, towardDeg: 0, kts: 0 }] })).toMatchObject({ driftUnknown: false, windUnknown: true, currentUnknown: false })
   })
 })

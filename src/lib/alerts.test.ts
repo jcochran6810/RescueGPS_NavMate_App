@@ -216,6 +216,23 @@ describe('the search itself', () => {
   })
 })
 
+describe('the last known position', () => {
+  const at = (lat: number) => ({ incidentId: 'inc', incidents: [incident({ lkp_lat: lat, lkp_lng: -94.8 })] })
+  it('tells once when it moves, and how far', () => {
+    // 0.05 degrees of latitude is 3.0 NM.
+    expect(tell(at(29.5), at(29.5), at(29.55), at(29.55))).toEqual([
+      [], [],
+      ['The last known position has moved | 3.0 NM from where it was. Check the datum and your search pattern.'],
+      [],
+    ])
+  })
+  it('is quiet about the one this crew recorded itself, and about searches it is not on', () => {
+    const own = { kind: 'lkp', user_id: 'me', lat: 29.55, lon: -94.8, id: 'r', recorded_at: '2026-12-28T11:59:00Z', created_at: '2026-12-28T11:59:00Z', payload: {} } as unknown as SarRecord
+    expect(tell(at(29.5), { ...at(29.55), records: [own] })).toEqual([[], []])
+    expect(tell({ ...at(29.5), incidentId: null }, { ...at(29.55), incidentId: null })).toEqual([[], []])
+  })
+})
+
 describe('a phone two people share', () => {
   it('starts the second with a clean list, and keeps the first through a restart', () => {
     const news = { id: 'a', at: '', title: 't', body: '', urgent: false, section: 'incident' as const }

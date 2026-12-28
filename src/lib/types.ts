@@ -89,6 +89,14 @@ export interface LkpPayload {
    * beat the estimate rather than that the estimate should move.
    */
   last_seen_alive?: string | null
+  /**
+   * When this LKP was typed in on the phone that recorded it (ISO). The LKP
+   * in use is the one entered last (`currentLkp`), not the one with the
+   * latest `recorded_at`: a corrected position is entered later for the same
+   * or an earlier time last seen. `created_at` cannot stand in for it, since
+   * the server stamps that when the record reaches it.
+   */
+  entered_at?: string
 }
 
 export interface CluePayload {
@@ -156,6 +164,13 @@ export interface EnvironmentPayload {
   current_toward_deg?: number | null
   current_kts?: number | null
   water_temp_c?: number | null
+  /**
+   * The current was read off a drift marker that the wind pushed too, and the
+   * crew chose to leave the recorded wind out while this current is in use.
+   */
+  current_includes_wind?: boolean
+  /** Read off a drift marker with "Use as current". */
+  current_from_marker?: boolean
 }
 
 export type SarPayload =

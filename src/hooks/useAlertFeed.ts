@@ -33,6 +33,7 @@ export function useAlertFeed(): void {
         userId,
         unitId,
         incidents,
+        incidentId,
         tasks,
         messages,
         hazards,

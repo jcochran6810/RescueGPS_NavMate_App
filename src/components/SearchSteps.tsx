@@ -1,25 +1,14 @@
-import { useMemo } from 'react'
 import { ArrowRight, Check } from 'lucide-react'
-import { useIncidents } from '@/store/useIncidents'
-import { useSarRecords } from '@/store/useSarRecords'
-import { useTeams } from '@/store/useTeams'
+import { useSearchPicture } from '@/hooks/useSearchDatum'
 import { goTo } from '@/store/useSection'
-import { recordsForSearch } from '@/lib/incident'
 import { section, SEARCH_STEPS, shortLabel, type SearchStep } from '@/lib/sections'
 
 /** What the search has so far — which steps are done. */
 function useSearchProgress() {
-  const activeTeamId = useTeams((s) => s.activeTeamId)
-  const incident = useIncidents((s) => s.activeIncident(activeTeamId))
-  const visible = useSarRecords((s) => s.visible)
-  const all = visible()
-  const records = useMemo(
-    () => recordsForSearch(all, activeTeamId, incident?.id ?? null),
-    [all, activeTeamId, incident?.id],
-  )
-  const hasLkp = records.some((r) => r.kind === 'lkp')
+  const { incident, records, lkp } = useSearchPicture()
   const clues = records.filter((r) => r.kind === 'clue').length
-  return { incident, hasLkp, clues }
+  // An LKP command or the wizard put on the incident counts like one logged here.
+  return { incident, hasLkp: lkp !== null, clues }
 }
 
 /**
