@@ -152,12 +152,13 @@ Still open from the audit:
       alternates 150–180° between holding the leg and steering back to the line
       from the poor fix. Hold the leg course whenever accuracy exceeds the
       off-track distance.
-- [ ] 2026-09-28 — **Route planning speed.** planRoute takes 0.5–2.4 s on a
-      laptop for ≤7 NM passages and runs on the main thread; move it to a Web
-      Worker (the live checks reuse the chart index — share or rebuild it).
-- [ ] 2026-09-28 — **Re-route back-off after a long deviation** leaves up to
-      ~50 s of "Off the route — re-routing if you stay off" without a re-route
-      (limit 2 per 2 min).
+- [x] 2026-09-28, fixed 2026-12-28 — **Route planning speed.** planRoute takes
+      0.5–2.4 s on a laptop for ≤7 NM passages and ran on the main thread. It
+      runs in a worker now (`src/lib/routePlanner.ts`). Not timed on a phone.
+- [x] 2026-09-28, fixed 2026-12-28 — **Re-route back-off after a long
+      deviation** leaves up to ~50 s of "Off the route — re-routing if you stay
+      off" without a re-route (limit 2 per 2 min). The limit stays; the card has
+      a "Re-route now" button for the wait.
 
 - [x] 2026-09-24 — **Auto-routing drew a straight line because it only ever
       asked one chart band — FIXED in code, confirm on the water.** Measured
@@ -238,7 +239,9 @@ Still open from the audit:
       command side, and the reason `useVictims` names its columns explicitly
       rather than selecting `*`.
 
-- [ ] 2026-09-19 — **The tide-aware depth toggle has never rendered.** NOAA's
+- [ ] 2026-09-19 — **The tide-aware depth toggle has never been seen with a
+      live tide table** (it was drawn in a browser on 2026-12-28 from a made-up
+      one). NOAA's
       tide service is blocked from the build sandbox, so with no predictions
       `tideHeightNow` returns null, the toggle does not appear and no drive has
       exercised it. The arithmetic is unit-tested (exact at both extremes,
@@ -252,7 +255,7 @@ Still open from the audit:
       interval is right for a search at speed, and how the buffer behaves
       across a long period out of coverage.
 
-- [ ] 2026-09-19 — **Two screens still keep their own distance unit.** The
+- [x] 2026-09-19, fixed 2026-12-28 — **Two screens still keep their own distance unit.** The
       Live tracking and ETA tabs have their own NM/mi/km pickers that predate
       the Settings section and now sit alongside it. They work, but a crew can
       set one thing in two places — either wire them to `useUnits` or remove
@@ -400,7 +403,7 @@ Still open from the audit:
         the plotter says "no charted depths" everywhere with CORS errors in the
         console, that is the cause, and it needs a proxy this app does not
         have.
-- [ ] 2026-09-13 — Measure the route plot on a real phone. A 114 000-cell grid
+- [x] 2026-09-13, moved to a worker 2026-12-28 — Measure the route plot on a real phone. A 114 000-cell grid
       (rasterise + chamfer + A* + string-pull) runs in ~60 ms in the test
       suite on this machine, which is why `src/lib/routing.ts` runs inline
       rather than in a Web Worker. If a mid-range phone hitches noticeably on

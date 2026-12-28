@@ -267,3 +267,38 @@ The rules every session needs stayed in CLAUDE.md.
   a measure goes whole, in both (`src/lib/bodySize.ts`).
 - **How much was searched is never filled in.** Command multiplies by it. The
   report asks for it; Complete claims nothing.
+- **Routes are planned in a worker.** `findRoute` and `findAlternatives`
+  (`src/lib/routePlanner.ts`) run `planRoute` and `planAlternatives` in
+  `src/workers/route.worker.ts`; the store never calls those two itself. The
+  boat is steered along the old route meanwhile, so every answer is checked
+  against `seq` when it comes, and a re-route is joined where the boat is then.
+  The chart goes over once per features object and the index built on it comes
+  back with the route (`adoptChartIndex`), because the checks on every fix look
+  in one on the screen's thread. A newer request ends the one running. Without a
+  worker the same code runs on the screen's thread, which is what the tests do:
+  a planner function that needs a store, the page or a setting would be right
+  in the tests and wrong in the worker.
+- **A tide belongs to the place it is for.** `tideAtPlace` (`src/lib/tides.ts`)
+  gives a destination the table of the station nearest it, within 25 NM, and
+  otherwise says there is none or it is not on the phone. The 25 NM is our own
+  figure, not a published one. A leg out of the station's reach gets no tide.
+- **Fog narrows the strip a lookout covers.** `sweepWidthNM`
+  (`src/lib/search.ts`) is never more than the published small boat width for the
+  visibility (U.S. Coast Guard Addendum COMDTINST 16130.2I, Table H-19, with the
+  sea factor of Table H-10). Command reads the same table. Under 1 NM nothing is
+  published and the 1 NM width is taken down in proportion, which the screen
+  calls our own estimate. Not entered is said on the screen.
+- **A marker's pick-up is judged before it is used.** `pickedUp` and
+  `markerDrift` (`src/lib/markers.ts`) hold the whole time in the water to the
+  rule "Record drift here" has, with the worse of the two fixes. One refused
+  keeps where and when it was picked up and no drift; the last reading taken in
+  the water is offered instead.
+- **No route over the 180 degree line.** The planner, the chart boxes and the map
+  all take longitude as a plain number, so a passage across it is refused before
+  any chart is read (`crossesDateLine`, `src/lib/routing.ts`).
+- **"Re-route now" is outside the automatic limit.** It neither uses up one of the
+  re-routes allowed in two minutes nor puts the next one off
+  (`rerouteNow`, `src/store/useNavigation.ts`).
+- **Day or night is read from the sun, not the clock.** `isDaylight`
+  (`src/lib/sun.ts`) takes its height at that moment and place, so a phone set to
+  another zone, and a place where it does not set, are both right.

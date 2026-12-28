@@ -49,6 +49,7 @@ describe('parseCoord', () => {
     ['a letter of the other axis after the right one', '95 0.96 W N', 'lon'],
     ['a whole position in one box', '29.7 N 95.0 W', 'lon'],
     ['a letter in the middle', '27 N 30', 'lat'],
+    ['a second half for the other axis', '27N 30W', 'lat'],
     ['a plus or minus beside a letter', '+27 N', 'lat'],
     ['two signs', '-27 -30', 'lat'],
     ['a sign behind the number', '27.5-', 'lat'],
