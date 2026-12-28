@@ -338,7 +338,7 @@ const NOT_ON_SEARCH = 'You are not on this search. Join it again, then send this
  * command removed it, or took this crew off it. Nothing goes to it any more,
  * and the crew is told, because every screen still showed them on it.
  */
-function tellGone(id: string): void {
+function tellGone(id: string, takenOff = false): void {
   const { cache, currentIncidentId, visible } = useIncidents.getState()
   const known = visible().find((i) => i.id === id)
   if (isUnsentIncident(id) || (!known && currentIncidentId !== id)) return
@@ -350,12 +350,38 @@ function tellGone(id: string): void {
     {
       id: `gone:${id}`,
       at: new Date().toISOString(),
-      title: `${known?.incident_number ?? 'Your search'} is no longer there`,
-      body: 'Command removed it or took you off it. Open or join another search.',
+      title: takenOff
+        ? `You are no longer on ${known?.incident_number ?? 'your search'}`
+        : `${known?.incident_number ?? 'Your search'} is no longer there`,
+      body: takenOff
+        ? 'Command took you off it. Your position no longer goes to it. If that is wrong, tell command by radio and join it again.'
+        : 'Command removed it or took you off it. Open or join another search.',
       urgent: true,
       section: 'incident',
     },
   ])
+}
+
+/** This crew is on it through their own team. */
+function isOwnTeams(incident: Incident): boolean {
+  const { activeTeamId, teams } = useTeams.getState()
+  return incident.team_id !== null && (activeTeamId === incident.team_id || teams.some((t) => t.id === incident.team_id))
+}
+
+/**
+ * Command took this crew off a search they joined by hand. The incident itself
+ * still answers, so it has to be asked. The team's own search and one this crew
+ * opened are not: they are put on those again.
+ */
+async function isTakenOff(incident: Incident, uid: string): Promise<boolean> {
+  if (incident.created_by === uid || isOwnTeams(incident)) return false
+  const { data, error } = await supabase
+    .from('incident_participants')
+    .select('status')
+    .eq('incident_id', incident.id)
+    .eq('user_id', uid)
+    .maybeSingle()
+  return !error && (data as { status?: string } | null)?.status === 'removed'
 }
 
 const OPEN: IncidentStatus[] = ['active', 'suspended']
@@ -725,11 +751,7 @@ export const useIncidents = create<IncidentState>()(
         // Only this crew's own team's search. Another team's search they
         // joined by hand is not re-asked for: if its IC has removed them,
         // asking again would file a join request they never made.
-        const teams = useTeams.getState()
-        const ownTeam =
-          teams.activeTeamId === incident.team_id ||
-          teams.teams.some((t) => t.id === incident.team_id)
-        if (!ownTeam) return true
+        if (!isOwnTeams(incident)) return true
         if (!online()) return false
         const key = `${uid}:${id}`
         const known = onSearch.get(key)
@@ -755,7 +777,8 @@ export const useIncidents = create<IncidentState>()(
 
       refresh: async (id) => {
         // As nobody, every incident looks removed.
-        if (!online() || !(await signedInId())) return
+        const uid = online() ? await signedInId() : null
+        if (!uid) return
         const { data, error } = await supabase
           .from('incidents')
           .select(INCIDENT_COLUMNS)
@@ -767,6 +790,11 @@ export const useIncidents = create<IncidentState>()(
           return
         }
         const row = normalizeIncident(data as Incident)
+        // A search that is over says so itself.
+        if (get().currentIncidentId === id && OPEN.includes(row.status) && (await isTakenOff(row, uid))) {
+          if (get().currentIncidentId === id) tellGone(id, true)
+          return
+        }
         const cache = get().cache
         const i = cache.findIndex((r) => r.id === id)
         if (i < 0) {

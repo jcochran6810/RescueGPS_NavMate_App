@@ -123,6 +123,25 @@ describe('command removed the search the crew is on', () => {
     expect(useAlerts.getState().list).toMatchObject([{ title: 'INC-now is no longer there', section: 'incident' }])
   })
 
+  it('the crew is told when command took them off it, though the search itself still answers', async () => {
+    let status = 'active'
+    const theirs = { ...(incident('now') as object), created_by: 'the-ic' } as never
+    server.answer = (a) =>
+      a.table === 'incident_participants'
+        ? { status: 200, body: { status } }
+        : a.table === 'incidents' && a.method === 'GET'
+          ? { status: 200, body: theirs }
+          : undefined
+    useIncidents.setState({ cache: [theirs], currentIncidentId: 'now' })
+    await useIncidents.getState().refresh('now')
+    expect(useIncidents.getState().currentIncidentId).toBe('now')
+    expect(useAlerts.getState().list).toEqual([])
+    status = 'removed'
+    await useIncidents.getState().refresh('now')
+    expect(useIncidents.getState().currentIncidentId).toBeNull()
+    expect(useAlerts.getState().list).toMatchObject([{ title: 'You are no longer on INC-now', urgent: true, section: 'incident' }])
+  })
+
   it('not when nobody answered, and not for one that is still to be sent', async () => {
     server.answer = () => ({ status: 500, body: { message: 'server error' } })
     await useIncidents.getState().refresh('now')
