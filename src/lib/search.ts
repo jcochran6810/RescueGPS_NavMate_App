@@ -289,21 +289,75 @@ const SWEEP_WIDTH_NM: Record<
   },
 }
 
+/** What a lookout may be looking for, as rows of the published table. */
+export type PublishedRow = 'person_in_water' | 'raft_1' | 'power_boat_15' | 'power_boat_20' | 'sail_boat_15'
+
+/** The visibilities the published widths are printed for, NM, as far as this uses them. */
+const PUBLISHED_VISIBILITY_NM = [1, 3, 5, 10] as const
+
 /**
- * Sweep width for an unaided visual search from a small vessel. You cannot
- * sweep further than you can see, so poor visibility caps the answer at the
- * visibility itself.
+ * What a small boat's lookout sweeps by day, NM, at each of those: Table H-19,
+ * "Uncorrected Visual Sweep Width, Vessels and Boats", small boat columns,
+ * U.S. Coast Guard Addendum COMDTINST 16130.2I. The command system reads the
+ * same table under the same names. Where the size is not known the smallest
+ * row is the one named, so the width is not overstated.
+ */
+export const PUBLISHED_ROWS: Record<PublishedRow, readonly [number, number, number, number]> = {
+  person_in_water: [0.2, 0.2, 0.3, 0.3],
+  raft_1: [0.7, 1.3, 1.7, 2.3],
+  power_boat_15: [0.4, 0.8, 1.1, 1.5],
+  power_boat_20: [0.8, 1.5, 2.2, 3.3],
+  sail_boat_15: [0.8, 1.5, 2.1, 3.0],
+}
+
+/** Table H-10 of the same book, for a person, a raft or a boat under 30 ft. */
+const PUBLISHED_SEA_FACTOR: Record<SeaClass, number> = { calm: 1, moderate: 0.5, rough: 0.25 }
+
+/** Clear enough that how far you can see does not narrow the strip, NM. */
+export const CLEAR_VISIBILITY_NM = 10
+
+/** The row read when nobody says what is being looked for. */
+const ROW_FOR: Record<ObjectVisibility, PublishedRow> = {
+  low: 'person_in_water',
+  medium: 'power_boat_15',
+  high: 'power_boat_20',
+}
+
+/**
+ * The published width at a visibility. Between two columns in proportion, as
+ * the book allows. Under 1 NM nothing is published: the 1 NM width is taken
+ * down in proportion to the visibility, which is our own estimate, and the
+ * screen says so.
+ */
+function publishedWidthNM(row: PublishedRow, visibilityNM: number): number {
+  const w = PUBLISHED_ROWS[row]
+  const v = PUBLISHED_VISIBILITY_NM
+  if (visibilityNM <= v[0]) return w[0] * (visibilityNM / v[0])
+  for (let i = 1; i < v.length; i++) {
+    if (visibilityNM <= v[i]) return w[i - 1] + ((w[i] - w[i - 1]) * (visibilityNM - v[i - 1])) / (v[i] - v[i - 1])
+  }
+  return w[w.length - 1]
+}
+
+/**
+ * Sweep width for an unaided visual search from a small vessel.
+ *
+ * In less than clear weather it is never more than the published width for
+ * how far you can see, with the sea taken off it. The published table is for
+ * daylight, so at night the same share is taken off the night width.
  */
 export function sweepWidthNM(
   visibility: ObjectVisibility,
-  opts: { night?: boolean; sea?: SeaClass; visibilityNM?: number | null } = {},
+  opts: { night?: boolean; sea?: SeaClass; visibilityNM?: number | null; seenAs?: PublishedRow } = {},
 ): number {
-  const w = SWEEP_WIDTH_NM[opts.night ? 'night' : 'day'][visibility][
-    opts.sea ?? 'calm'
-  ]
+  const sea = opts.sea ?? 'calm'
+  const w = SWEEP_WIDTH_NM[opts.night ? 'night' : 'day'][visibility][sea]
   const vis = opts.visibilityNM
-  if (vis != null && Number.isFinite(vis) && vis > 0) return Math.min(w, vis)
-  return w
+  if (vis == null || !Number.isFinite(vis) || vis <= 0 || vis >= CLEAR_VISIBILITY_NM) return w
+  const byDay = SWEEP_WIDTH_NM.day[visibility][sea]
+  const most = publishedWidthNM(opts.seenAs ?? ROW_FOR[visibility], vis) * PUBLISHED_SEA_FACTOR[sea]
+  if (most >= byDay) return w
+  return opts.night ? (w * most) / byDay : most
 }
 
 /** Coverage factor C = W / S — the ontology's convention, kept that way up. */

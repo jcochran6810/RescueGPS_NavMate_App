@@ -178,6 +178,40 @@ describe('a drift marker that was picked up', () => {
   })
 })
 
+describe('fog', () => {
+  const W = { lat: 29.5, lon: -94.8 }
+  const seen = (visibilityNM: number | null) => {
+    put([lkp(W.lat, W.lon, NOW - H, NOW - H), conditions(NOW - H, { current_toward_deg: 90, current_kts: 0.5, wind_from_deg: 180, wind_kts: 5 })])
+    useSearchPlan.getState().setPattern(null, { sea: 'calm', night: false, code: 'PS', visibilityNM })
+    return patternScreen()
+  }
+  const pod = (html: string) => Number(/POD (\d+) %/.exec(html)![1])
+
+  it('narrows the strip, tightens the spacing, and says what the figure is', () => {
+    const clear = seen(null)
+    expect(clear).toContain('Sweep width, the strip a lookout covers: 0.40 NM')
+    expect(clear).toContain('How far you can see is not entered, so this is for clear weather')
+    expect(clear).toContain('placeholder="0.4"')
+
+    const mist = seen(3)
+    expect(mist).toContain('Sweep width, the strip a lookout covers: 0.20 NM')
+    expect(mist).toMatch(/seeing 3 NM.*Coast Guard Addendum, Table H-19/)
+    expect(mist).toContain('placeholder="0.2"')
+
+    const fog = seen(0.5)
+    expect(fog).toContain('Sweep width, the strip a lookout covers: 0.10 NM')
+    expect(fog).toMatch(/Nothing is published under 1 NM.*our own estimate/)
+  })
+
+  it('lowers the chance of finding them when the spacing stays as it was', () => {
+    useSearchPlan.getState().setPattern(null, { spacing: '0.4' })
+    // C = 1, 0.5 and 0.25: 63, 39 and 22 %.
+    expect(pod(seen(null))).toBe(63)
+    expect(pod(seen(3))).toBe(39)
+    expect(pod(seen(0.5))).toBe(22)
+  })
+})
+
 describe('time in the water', () => {
   it('starts the drift on both screens, so both show the same datum', () => {
     // Last position 4 h ago, went in 1 h ago; 2 kn toward 090.

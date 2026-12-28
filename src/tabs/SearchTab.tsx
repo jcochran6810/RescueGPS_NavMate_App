@@ -25,8 +25,9 @@ import {
   type PatternRequest,
   type SearchArea,
 } from '@/lib/patternPlan'
-import { searchObjectType, type DatumResult } from '@/lib/sar'
+import { searchObjectType, type DatumResult, type SearchObjectType } from '@/lib/sar'
 import {
+  CLEAR_VISIBILITY_NM,
   coverageFactor,
   patternTimeHours,
   PATTERN_NAMES,
@@ -130,7 +131,12 @@ export function SearchTab() {
   const middle = useMemo(() => middleOf(lkp, datum, own, choices.side), [lkp, datum, own, choices.side])
   const daylight = useMemo(() => !middle || isDaylight(now, middle.lat, middle.lon), [middle, now])
   const night = choices.night ?? !daylight
-  const sweepNM = sweepWidthNM(objectType.visibility, { night, sea: choices.sea })
+  const sweepNM = sweepWidthNM(objectType.visibility, {
+    night,
+    sea: choices.sea,
+    visibilityNM: choices.visibilityNM,
+    seenAs: objectType.seenAs,
+  })
   const driftDeg = datum && !datum.driftUnknown && datum.driftKts > 0 ? Math.round(datum.driftBearingDeg) % 360 : 0
 
   /** The pattern the crew's choices give around a middle. */
@@ -201,7 +207,7 @@ export function SearchTab() {
       driftKts={datum?.driftKts ?? 0}
       night={night}
       sweepNM={sweepNM}
-      objectLabel={objectType.label}
+      objectType={objectType}
       boatKts={boatKts}
       speedKts={speedKts}
       driftDeg={driftDeg}
@@ -358,6 +364,29 @@ function Field(props: {
   )
 }
 
+/** How far a lookout can see: fog, rain and haze narrow the strip. */
+const SEEING = [
+  { nm: CLEAR_VISIBILITY_NM, label: 'Clear, 10 NM or more' },
+  { nm: 5, label: '5 NM' },
+  { nm: 3, label: '3 NM' },
+  { nm: 1, label: '1 NM' },
+  { nm: 0.5, label: 'Half a mile' },
+  { nm: 0.25, label: 'Quarter mile' },
+]
+
+/** Where the figure for that comes from, and what it is worth. */
+function seeingNote(visibilityNM: number | null, t: SearchObjectType): string {
+  if (visibilityNM === null) return 'How far you can see is not entered, so this is for clear weather.'
+  if (visibilityNM >= CLEAR_VISIBILITY_NM) return ''
+  return (
+    'Never more than the published width for a small boat (U.S. Coast Guard Addendum, Table H-19).' +
+    (t.noPublishedRow
+      ? ` The table has no ${t.label.toLowerCase()}: ${t.seenAs === 'person_in_water' ? 'a person in the water' : 'its smallest boat'} is used.`
+      : '') +
+    (visibilityNM < 1 ? ' Nothing is published under 1 NM, so the 1 NM figure is taken down in proportion, our own estimate.' : '')
+  )
+}
+
 /** What the direction box means for each pattern. */
 const DIRECTION: Record<PatternCode, string> = {
   SS: 'First leg (°T)',
@@ -378,7 +407,7 @@ function PatternForm(props: {
   driftKts: number
   night: boolean
   sweepNM: number
-  objectLabel: string
+  objectType: SearchObjectType
   boatKts: number | null
   speedKts: number
   driftDeg: number
@@ -519,6 +548,19 @@ function PatternForm(props: {
         </Choice>
       </div>
 
+      <p className="mt-2 text-xs text-slate-300">How far you can see</p>
+      <div className="mt-1 grid grid-cols-3 gap-1.5">
+        {SEEING.map((v) => (
+          <Choice
+            key={v.nm}
+            on={choices.visibilityNM === v.nm}
+            onClick={() => set({ visibilityNM: choices.visibilityNM === v.nm ? null : v.nm })}
+          >
+            {v.label}
+          </Choice>
+        ))}
+      </div>
+
       <div className="mt-2 grid grid-cols-2 gap-2">
         {code !== 'VS' ? (
           <Field
@@ -585,7 +627,11 @@ function PatternForm(props: {
           <p className="tnum mt-2 text-xs text-slate-300">{props.covers}</p>
           <p className="tnum mt-1 text-xs text-slate-400">
             Sweep width, the strip a lookout covers: {fmt.length(sweepNM)} for{' '}
-            {props.objectLabel.toLowerCase()} {night ? 'in the dark' : 'in daylight'}, {choices.sea} sea.
+            {props.objectType.label.toLowerCase()} {night ? 'in the dark' : 'in daylight'}, {choices.sea} sea
+            {choices.visibilityNM != null && choices.visibilityNM < CLEAR_VISIBILITY_NM
+              ? `, seeing ${choices.visibilityNM} NM`
+              : ''}
+            . {seeingNote(choices.visibilityNM ?? null, props.objectType)}
           </p>
 
           {(short || tooLong) && (

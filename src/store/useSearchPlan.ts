@@ -28,6 +28,8 @@ export interface OwnCentre extends LatLon {
 export interface PatternChoices {
   code: PatternCode | null
   sea: SeaClass
+  /** How far the lookouts can see, NM. null: nobody has said. */
+  visibilityNM: number | null
   /** null: by the sun. */
   night: boolean | null
   spacing: string
@@ -46,6 +48,7 @@ export interface PatternChoices {
 export const NO_CHOICES: PatternChoices = {
   code: null,
   sea: 'calm',
+  visibilityNM: null,
   night: null,
   spacing: '',
   orient: '',

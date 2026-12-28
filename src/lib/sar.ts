@@ -19,6 +19,7 @@
  */
 
 import { haversineNM, bearingDeg, NM_TO_METERS } from './geo'
+import type { PublishedRow } from './search'
 
 const RAD = Math.PI / 180
 const EARTH_RADIUS_NM = 3440.065
@@ -38,6 +39,10 @@ export interface SearchObjectType {
   crosswindSlope: number
   /** How visible the object is to a lookout — drives sweep width. */
   visibility: 'high' | 'medium' | 'low'
+  /** The row of the published sweep-width table it is read as (lib/search). */
+  seenAs: PublishedRow
+  /** The table has no row for it: `seenAs` is only the nearest there is. */
+  noPublishedRow?: true
 }
 
 /**
@@ -49,21 +54,21 @@ export interface SearchObjectType {
  * deck, so each entry here is the nearest canonical category.
  */
 export const SEARCH_OBJECT_TYPES: SearchObjectType[] = [
-  { key: 'person_in_water', label: 'Person in water', downwindSlope: 0.011, downwindOffsetKts: 0.07, crosswindSlope: 0.007, visibility: 'low' },
-  { key: 'person_with_pfd', label: 'Person in water with PFD', downwindSlope: 0.014, downwindOffsetKts: 0.08, crosswindSlope: 0.009, visibility: 'low' },
-  { key: 'person_scuba', label: 'Person in drysuit / scuba', downwindSlope: 0.012, downwindOffsetKts: 0.06, crosswindSlope: 0.007, visibility: 'low' },
-  { key: 'life_raft_no_ballast_canopy_light', label: 'Life raft (no ballast)', downwindSlope: 0.04, downwindOffsetKts: 0.35, crosswindSlope: 0.026, visibility: 'medium' },
-  { key: 'life_raft_shallow', label: 'Life raft (shallow ballast)', downwindSlope: 0.035, downwindOffsetKts: 0.28, crosswindSlope: 0.022, visibility: 'medium' },
-  { key: 'life_raft_deep', label: 'Life raft (deep ballast)', downwindSlope: 0.019, downwindOffsetKts: 0.15, crosswindSlope: 0.012, visibility: 'medium' },
-  { key: 'skiff_v_hull', label: 'Small vessel (< 20 ft)', downwindSlope: 0.028, downwindOffsetKts: 0.18, crosswindSlope: 0.017, visibility: 'medium' },
-  { key: 'powerboat_cabin', label: 'Powerboat (20–40 ft)', downwindSlope: 0.04, downwindOffsetKts: 0.45, crosswindSlope: 0.028, visibility: 'high' },
-  { key: 'sailboat_monohull', label: 'Sailboat', downwindSlope: 0.03, downwindOffsetKts: 0.3, crosswindSlope: 0.024, visibility: 'high' },
-  { key: 'kayak_sea', label: 'Kayak', downwindSlope: 0.022, downwindOffsetKts: 0.1, crosswindSlope: 0.014, visibility: 'medium' },
-  { key: 'canoe', label: 'Canoe', downwindSlope: 0.02, downwindOffsetKts: 0.1, crosswindSlope: 0.013, visibility: 'medium' },
-  { key: 'surfboard', label: 'Surfboard', downwindSlope: 0.018, downwindOffsetKts: 0.08, crosswindSlope: 0.011, visibility: 'low' },
-  { key: 'standup_paddleboard', label: 'Paddleboard', downwindSlope: 0.016, downwindOffsetKts: 0.08, crosswindSlope: 0.01, visibility: 'low' },
-  { key: 'wooden_plank', label: 'Debris (wood)', downwindSlope: 0.015, downwindOffsetKts: 0.08, crosswindSlope: 0.009, visibility: 'low' },
-  { key: 'cooler_small', label: 'Cooler / ice chest', downwindSlope: 0.035, downwindOffsetKts: 0.22, crosswindSlope: 0.021, visibility: 'low' },
+  { key: 'person_in_water', label: 'Person in water', downwindSlope: 0.011, downwindOffsetKts: 0.07, crosswindSlope: 0.007, visibility: 'low', seenAs: 'person_in_water' },
+  { key: 'person_with_pfd', label: 'Person in water with PFD', downwindSlope: 0.014, downwindOffsetKts: 0.08, crosswindSlope: 0.009, visibility: 'low', seenAs: 'person_in_water' },
+  { key: 'person_scuba', label: 'Person in drysuit / scuba', downwindSlope: 0.012, downwindOffsetKts: 0.06, crosswindSlope: 0.007, visibility: 'low', seenAs: 'person_in_water' },
+  { key: 'life_raft_no_ballast_canopy_light', label: 'Life raft (no ballast)', downwindSlope: 0.04, downwindOffsetKts: 0.35, crosswindSlope: 0.026, visibility: 'medium', seenAs: 'raft_1' },
+  { key: 'life_raft_shallow', label: 'Life raft (shallow ballast)', downwindSlope: 0.035, downwindOffsetKts: 0.28, crosswindSlope: 0.022, visibility: 'medium', seenAs: 'raft_1' },
+  { key: 'life_raft_deep', label: 'Life raft (deep ballast)', downwindSlope: 0.019, downwindOffsetKts: 0.15, crosswindSlope: 0.012, visibility: 'medium', seenAs: 'raft_1' },
+  { key: 'skiff_v_hull', label: 'Small vessel (< 20 ft)', downwindSlope: 0.028, downwindOffsetKts: 0.18, crosswindSlope: 0.017, visibility: 'medium', seenAs: 'power_boat_15' },
+  { key: 'powerboat_cabin', label: 'Powerboat (20–40 ft)', downwindSlope: 0.04, downwindOffsetKts: 0.45, crosswindSlope: 0.028, visibility: 'high', seenAs: 'power_boat_20' },
+  { key: 'sailboat_monohull', label: 'Sailboat', downwindSlope: 0.03, downwindOffsetKts: 0.3, crosswindSlope: 0.024, visibility: 'high', seenAs: 'sail_boat_15' },
+  { key: 'kayak_sea', label: 'Kayak', downwindSlope: 0.022, downwindOffsetKts: 0.1, crosswindSlope: 0.014, visibility: 'medium', seenAs: 'power_boat_15', noPublishedRow: true },
+  { key: 'canoe', label: 'Canoe', downwindSlope: 0.02, downwindOffsetKts: 0.1, crosswindSlope: 0.013, visibility: 'medium', seenAs: 'power_boat_15', noPublishedRow: true },
+  { key: 'surfboard', label: 'Surfboard', downwindSlope: 0.018, downwindOffsetKts: 0.08, crosswindSlope: 0.011, visibility: 'low', seenAs: 'person_in_water', noPublishedRow: true },
+  { key: 'standup_paddleboard', label: 'Paddleboard', downwindSlope: 0.016, downwindOffsetKts: 0.08, crosswindSlope: 0.01, visibility: 'low', seenAs: 'person_in_water', noPublishedRow: true },
+  { key: 'wooden_plank', label: 'Debris (wood)', downwindSlope: 0.015, downwindOffsetKts: 0.08, crosswindSlope: 0.009, visibility: 'low', seenAs: 'person_in_water', noPublishedRow: true },
+  { key: 'cooler_small', label: 'Cooler / ice chest', downwindSlope: 0.035, downwindOffsetKts: 0.22, crosswindSlope: 0.021, visibility: 'low', seenAs: 'person_in_water', noPublishedRow: true },
 ]
 
 /**

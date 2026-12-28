@@ -5,7 +5,9 @@ import {
   sectorSearch,
   parallelSweep,
   creepingLine,
+  PUBLISHED_ROWS,
   sweepWidthNM,
+  type PublishedRow,
   coverageFactor,
   podForCoverage,
   spacingForPOD,
@@ -15,6 +17,7 @@ import {
   PATTERN_GENERATOR_ID,
 } from './search'
 import { haversineNM, bearingDeg } from './geo'
+import { SEARCH_OBJECT_TYPES } from './sar'
 
 const DATUM = { lat: 29.5, lon: -94.8 }
 
@@ -169,9 +172,51 @@ describe('sweep width, coverage and POD', () => {
     expect(sweepWidthNM('high', { night: true, sea: 'rough' })).toBeCloseTo(0.3, 5)
   })
 
-  it('cannot sweep further than you can see', () => {
-    expect(sweepWidthNM('high', { visibilityNM: 1 })).toBe(1)
+  it('is no more than the published width for how far you can see', () => {
+    // Replaced 2026-12-28. This used to expect 1 NM for a boat in 1 NM of
+    // visibility: the width was only capped at the visibility itself, so fog
+    // changed nothing for a person in the water until it was under 0.4 NM.
+    // The figures are the small boat columns of Table H-19, U.S. Coast Guard
+    // Addendum COMDTINST 16130.2I: at 1, 3 and 5 NM, a person 0.2, 0.2, 0.3;
+    // a one-person raft 0.7, 1.3, 1.7; a 20 ft power boat 0.8, 1.5, 2.2.
+    const calm = (seenAs: PublishedRow, visibility: 'low' | 'medium' | 'high') =>
+      [5, 3, 1].map((visibilityNM) => sweepWidthNM(visibility, { visibilityNM, seenAs }))
+    expect(calm('person_in_water', 'low')).toEqual([0.3, 0.2, 0.2])
+    expect(calm('raft_1', 'medium')).toEqual([1.5, 1.3, 0.7]) // our own 1.5 is under the 1.7
+    expect(calm('power_boat_20', 'high')).toEqual([2.2, 1.5, 0.8])
+    // Between two columns, in proportion: half way from 0.2 to 0.3.
+    expect(sweepWidthNM('low', { visibilityNM: 4 })).toBeCloseTo(0.25, 9)
+    // Clear, or not said: as it was.
     expect(sweepWidthNM('low', { visibilityNM: 10 })).toBeCloseTo(0.4, 5)
+    expect(sweepWidthNM('low', { visibilityNM: null })).toBeCloseTo(0.4, 5)
+  })
+
+  it('comes down in proportion under 1 NM, where nothing is published', () => {
+    expect(sweepWidthNM('low', { visibilityNM: 0.5 })).toBeCloseTo(0.1, 9)
+    expect(sweepWidthNM('low', { visibilityNM: 0.25 })).toBeCloseTo(0.05, 9)
+    expect(sweepWidthNM('high', { visibilityNM: 0.5 })).toBeCloseTo(0.4, 9)
+  })
+
+  it('takes the sea off the published width too, and the same share off at night', () => {
+    // Table H-10, small objects: half from 3 ft, a quarter over 5 ft.
+    expect(sweepWidthNM('high', { visibilityNM: 1, sea: 'moderate' })).toBeCloseTo(0.4, 9)
+    expect(sweepWidthNM('high', { visibilityNM: 1, sea: 'rough' })).toBeCloseTo(0.2, 9)
+    // By day 0.4 becomes 0.2, half. At night 0.05 becomes 0.025.
+    expect(sweepWidthNM('low', { visibilityNM: 1, night: true })).toBeCloseTo(0.025, 9)
+  })
+
+  it('in half a mile of fog, a pass at the clear-weather spacing finds 22 % and not 63 %', () => {
+    // C = 0.1 / 0.4 = 0.25, and 1 - e^-0.25 = 0.2212.
+    const clear = sweepWidthNM('low', {})
+    expect(podForCoverage(coverageFactor(clear, clear))).toBeCloseTo(0.632, 3)
+    expect(podForCoverage(coverageFactor(sweepWidthNM('low', { visibilityNM: 0.5 }), clear))).toBeCloseTo(0.2212, 4)
+  })
+
+  it('every object says which published row it is read as, and when that is only the nearest', () => {
+    for (const t of SEARCH_OBJECT_TYPES) expect(PUBLISHED_ROWS, t.key).toHaveProperty(t.seenAs)
+    expect(SEARCH_OBJECT_TYPES.filter((t) => t.noPublishedRow).map((t) => t.key)).toEqual([
+      'kayak_sea', 'canoe', 'surfboard', 'standup_paddleboard', 'wooden_plank', 'cooler_small',
+    ])
   })
 
   it('C = W/S and POD = 1 − e^(−C); C = 1 gives the doctrine 63.2 %', () => {
