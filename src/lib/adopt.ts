@@ -15,8 +15,10 @@ const entered = (r: SarRecord) => new Date(r.kind === 'lkp' ? r.created_at : r.r
 
 export function untaggedFor(incident: Pick<Incident, 'team_id' | 'created_at'>, records: SarRecord[]): SarRecord[] {
   const from = new Date(incident.created_at).getTime() - BEFORE_MS
+  // Not those of a search command removed: a test's position is nobody's.
+  const { leftBehind } = useSarRecords.getState()
   return records.filter(
-    (r) => r.incident_id === null && r.team_id === incident.team_id && entered(r) >= from,
+    (r) => r.incident_id === null && r.team_id === incident.team_id && entered(r) >= from && !leftBehind.includes(r.id),
   )
 }
 

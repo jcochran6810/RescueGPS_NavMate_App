@@ -38,6 +38,8 @@ interface SarState {
   loading: boolean
   syncing: boolean
   ownerId: string | null
+  /** Records whose search command removed. They stay off the next one (lib/adopt). */
+  leftBehind: string[]
 
   /** Cache merged with the queue — what the UI renders. Newest first. */
   visible: () => SarRecord[]
@@ -149,6 +151,7 @@ export const useSarRecords = create<SarState>()(
       loading: false,
       syncing: false,
       ownerId: null,
+      leftBehind: [],
 
       visible: () => merge(get().cache, get().failed, get().pending),
       pendingCount: () => get().pending.length,
@@ -181,7 +184,10 @@ export const useSarRecords = create<SarState>()(
               .is('deleted_at', null)
               .order('recorded_at', { ascending: false })
             if (error) throw error
-            set({ cache: (data ?? []) as SarRecord[] })
+            const rows = (data ?? []) as SarRecord[]
+            // On a search a moment ago and on none now: command removed it.
+            const before = new Set([...get().leftBehind, ...get().cache.filter((r) => r.incident_id).map((r) => r.id)])
+            set({ cache: rows, leftBehind: rows.filter((r) => !r.incident_id && before.has(r.id)).map((r) => r.id) })
             if (flushSeq === seqBefore) break
           }
         } catch (e) {
@@ -306,7 +312,7 @@ export const useSarRecords = create<SarState>()(
       },
 
       clearLocal: () =>
-        set({ cache: [], pending: [], failed: [], ownerId: null }),
+        set({ cache: [], pending: [], failed: [], ownerId: null, leftBehind: [] }),
     }),
     {
       name: 'navmate.sar.v1',
@@ -316,6 +322,7 @@ export const useSarRecords = create<SarState>()(
         pending: s.pending,
         failed: s.failed,
         ownerId: s.ownerId,
+        leftBehind: s.leftBehind,
       }),
     },
   ),

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/supabase', async () => (await import('@/test/fakeServer')).supabaseModule())
 
 import { ME, server } from '@/test/fakeServer'
-import { adoptOwn } from '@/lib/adopt'
+import { adoptOwn, untaggedFor } from '@/lib/adopt'
 import { currentMarkers, ownMarkerRow } from '@/lib/markers'
 import { mayChange } from '@/lib/mayChange'
 import type { DriftMarkerPayload, SarRecord } from '@/lib/types'
@@ -106,6 +106,23 @@ describe('a search opened after something was logged', () => {
     const tagged = useSarRecords.getState().visible().filter((r) => r.incident_id === 'inc')
     expect(tagged.map((r) => r.id)).toEqual(['mine'])
     expect(useSarRecords.getState().failed).toEqual([])
+  })
+
+  it('what belonged to a search command removed, a test for example, never goes on the next one', async () => {
+    useSarRecords.setState({ cache: [record('of the test', ME, { incident_id: 'test' }), record('before any search', ME)] })
+    // Command threw the test away: the database keeps the records, without a search.
+    const now = [record('of the test', ME), record('before any search', ME)]
+    server.answer = (a) => (a.method === 'GET' && a.table === 'sar_records' ? { status: 200, body: now } : { status: 200, body: [{ id: 'x' }] })
+    await useSarRecords.getState().load()
+    // What the new search takes its own last known position from.
+    expect(untaggedFor({ team_id: 't', created_at: '2026-08-01T11:00:00Z' }, useSarRecords.getState().visible()).map((r) => r.id)).toEqual(['before any search'])
+    expect(await adoptOwn({ id: 'real', team_id: 't', created_at: '2026-08-01T11:00:00Z' })).toBe(1)
+    const on = () => useSarRecords.getState().visible().filter((r) => r.incident_id === 'real').map((r) => r.id)
+    expect(on()).toEqual(['before any search'])
+    // Also after the list was read again.
+    await useSarRecords.getState().load()
+    await adoptOwn({ id: 'real', team_id: 't', created_at: '2026-08-01T11:00:00Z' })
+    expect(on()).not.toContain('of the test')
   })
 })
 
