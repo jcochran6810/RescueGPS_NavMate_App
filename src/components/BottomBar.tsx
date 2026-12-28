@@ -56,7 +56,7 @@ export function BottomBar() {
         lit={lit === 'chart'}
         onClick={() => goTo('chart')}
       />
-      <div className="h-14">
+      <div className="h-14 short:h-11">
         <StampWaypoint />
       </div>
       <BarButton
@@ -86,7 +86,7 @@ export function BottomBar() {
 
 function barClass(lit: boolean) {
   return (
-    'relative flex h-14 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold ' +
+    'relative flex h-14 flex-col items-center justify-center gap-0.5 short:h-11 short:flex-row short:gap-2 rounded-xl text-[11px] font-semibold ' +
     'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-400 ' +
     (lit ? 'text-sky-300' : 'text-slate-400 hover:text-slate-200')
   )
@@ -179,7 +179,7 @@ function MoreMenu({ active, onClose }: { active: TabId; onClose: () => void }) {
             <button
               onClick={onClose}
               aria-label="Close the menu"
-              className="grid size-9 place-items-center rounded-lg border border-white/10 text-slate-300 hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+              className="grid size-11 place-items-center rounded-lg border border-white/10 text-slate-300 hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
             >
               <X className="size-4" aria-hidden />
             </button>

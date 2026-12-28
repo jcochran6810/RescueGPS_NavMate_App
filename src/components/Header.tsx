@@ -28,7 +28,7 @@ export function Header() {
 
   return (
     <header className="safe-top sticky top-0 z-30 border-b border-white/10 bg-navy-950/85 backdrop-blur">
-      <div className="mx-auto flex max-w-3xl items-center gap-2 px-3 pb-2">
+      <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-2 px-3 pb-2 short:flex-nowrap short:pb-1">
         {/* The previous screen — exactly what the phone's back button does,
             for the phones (and the installed iPhone app) that have none. */}
         {canGoBack && (
@@ -36,7 +36,7 @@ export function Header() {
             onClick={goBack}
             aria-label="Back"
             title="Back to the previous screen"
-            className="-ml-1 grid size-9 shrink-0 place-items-center rounded-lg text-slate-200 hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+            className="-ml-1 grid size-11 shrink-0 place-items-center rounded-lg text-slate-200 hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
           >
             <ArrowLeft className="size-5" aria-hidden />
           </button>
@@ -51,7 +51,7 @@ export function Header() {
           onClick={() => goTo('home')}
           aria-label="NavMate — go to Home"
           aria-current={tab === 'home' ? 'page' : undefined}
-          className="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg pr-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-lg pr-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
         >
           <img
             src="/emblem-192.png"
@@ -60,13 +60,13 @@ export function Header() {
             height={192}
             className="size-7 shrink-0"
           />
-          <span className="min-w-0 truncate text-sm font-semibold tracking-tight text-slate-50 sm:text-base">
+          <span className={(!online && pending + refused > 0 ? 'max-[374px]:hidden ' : '') + 'min-w-0 truncate text-sm font-semibold tracking-tight text-slate-50 sm:text-base'}>
             NavMate
           </span>
         </button>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          {!online && (
+        <div className="flex shrink-0 items-center gap-1.5 short:order-2">
+          {pending + refused === 0 && !online && (
             <span className="rounded-full bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-amber-300">
               Offline
             </span>
@@ -76,10 +76,12 @@ export function Header() {
               onClick={() => goTo('data')}
               title={refused > 0 ? `${refused} not accepted by the server` : `Waiting to send: ${inWords(held.waiting)}`}
               className={
-                'min-h-9 rounded-full px-2 text-[11px] font-semibold ' +
+                'rounded-xl px-2 text-[11px] leading-tight font-semibold ' +
                 (refused > 0 ? 'bg-red-500/20 text-red-200' : 'bg-sky-500/15 text-sky-300')
               }
             >
+              {/* One badge, two lines: on a 360 px phone two badges push the SOS button off its row. */}
+              {!online && <span className="block text-amber-300">Offline</span>}
               {refused > 0 ? `${refused} refused` : `${pending} queued`}
             </button>
           )}
@@ -87,15 +89,15 @@ export function Header() {
           <SosButton />
           <AccountButton />
         </div>
-      </div>
 
       {/* The scope switcher only appears once there is something to switch
           between. On a solo account it was a full-width control with exactly
           one option, costing a row of the header on every screen to say
           nothing — and vertical space on a phone held one-handed in the field
-          is the scarcest thing this layout has. */}
+          is the scarcest thing this layout has. Sideways it shares the one
+          row there is room for. */}
       {teams.length > 0 && (
-        <div className="mx-auto flex max-w-3xl items-center gap-2 px-3 pb-2">
+        <div className="flex min-w-0 basis-full short:order-1 short:basis-48">
           <label className="sr-only" htmlFor="team-switcher">
             Active team
           </label>
@@ -104,7 +106,7 @@ export function Header() {
             value={activeTeamId ?? ''}
             // On a "no" the list goes back by itself: its value is the team in force.
             onChange={(e) => changeTeam(e.target.value || null)}
-            className="min-h-9 flex-1 rounded-lg border border-white/10 bg-navy-900 px-2 text-sm text-slate-200 focus:border-sky-400/60 focus:outline-none"
+            className="min-w-0 flex-1 rounded-lg border border-white/10 bg-navy-900 px-2 text-sm text-slate-200 focus:border-sky-400/60 focus:outline-none"
           >
             <option value="">Private, only me</option>
             {teams.map((t) => (
@@ -115,6 +117,7 @@ export function Header() {
           </select>
         </div>
       )}
+      </div>
     </header>
   )
 }

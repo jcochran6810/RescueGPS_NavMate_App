@@ -1066,7 +1066,9 @@ export function SatelliteMap({
             // — a picker that expanded to half the screen would be worse than
             // not expanding at all.
             'safe-top safe-bottom fixed inset-0 z-50 flex flex-col gap-1.5 bg-navy-950 px-2'
-          : 'space-y-1.5 ' + className
+          : // Sideways the map is most of the screen, and a finger on it moves
+            // the map: the room beside it is what scrolls the page.
+            'space-y-1.5 short:mr-10 ' + className
       }
     >
       <div
@@ -1077,7 +1079,7 @@ export function SatelliteMap({
           // attribution row is pushed off the bottom of the screen.
           (expanded ? 'min-h-0 flex-1' : '')
         }
-        style={expanded ? undefined : { height }}
+        style={expanded ? undefined : { height: `min(${height}px, max(10rem, 100dvh - 10.5rem))` }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -1122,7 +1124,7 @@ export function SatelliteMap({
         </div>
 
         {placed && onPick && pickHint ? (
-          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 bg-navy-950/70 px-12 py-1.5 text-center text-xs text-slate-200">
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 bg-navy-950/70 px-14 py-1.5 text-center text-xs text-slate-200">
             {pickHint}
           </div>
         ) : null}
@@ -1145,15 +1147,18 @@ export function SatelliteMap({
                   onClick={() => onSelectRoute(opt.idx)}
                   aria-label={`Show route ${opt.idx + 1}: ${opt.chip}`}
                   style={{ left: Math.max(4, Math.min(w - 4, v.x)), top: v.y }}
-                  className={
-                    'absolute z-10 max-w-[70%] -translate-x-1/2 -translate-y-1/2 truncate rounded-full border px-2 py-0.5 ' +
-                    'text-[11px] font-semibold shadow shadow-black/40 opacity-90 ' +
-                    (opt.flagged
-                      ? 'border-amber-300/70 bg-amber-950/90 text-amber-100'
-                      : 'border-slate-300/60 bg-navy-950/90 text-slate-100')
-                  }
+                  className="absolute z-10 grid max-w-[70%] -translate-x-1/2 -translate-y-1/2 place-items-center"
                 >
-                  {opt.chip}
+                  <span
+                    className={
+                      'max-w-full truncate rounded-full border px-2 py-0.5 text-[11px] font-semibold opacity-90 shadow shadow-black/40 ' +
+                      (opt.flagged
+                        ? 'border-amber-300/70 bg-amber-950/90 text-amber-100'
+                        : 'border-slate-300/60 bg-navy-950/90 text-slate-100')
+                    }
+                  >
+                    {opt.chip}
+                  </span>
                 </button>
               )
             })
@@ -1162,9 +1167,9 @@ export function SatelliteMap({
         {/* On the map, not only on a card below it. Whoever is looking at this
             line is looking here. */}
         {placed && routeUnverified && (route.length > 0 || navPoints.length > 0) ? (
-          // Above the map's own buttons (bottom-2, 32 px tall), not under
+          // Above the map's own buttons (bottom-2, 44 px tall), not under
           // them: they cut the warning in half.
-          <div className="pointer-events-none absolute inset-x-0 bottom-12 z-10 bg-red-950/80 px-3 py-1.5 text-center text-xs font-semibold text-red-100">
+          <div className="pointer-events-none absolute inset-x-0 bottom-14 z-10 bg-red-950/80 px-3 py-1.5 text-center text-xs font-semibold text-red-100">
             Not a safe course. Some legs break your depth or stand-off; read
             the flagged legs before you steer it.
           </div>
@@ -1890,7 +1895,7 @@ export function SatelliteMap({
             // Above the overlay: with a compass rose drawn on the ground, a
             // control stack underneath it is a control stack the crew cannot
             // find.
-            'absolute top-2 right-2 z-20 flex flex-col gap-1 ' +
+            'absolute top-2 right-2 z-20 flex flex-col gap-1 short:flex-row ' +
             (placed ? '' : 'hidden')
           }
         >
@@ -2053,7 +2058,7 @@ export function SatelliteMap({
           // Stops short of the right edge so it never sits over the zoom
           // controls — the first thing a crew reaches for when the map looks
           // wrong is the zoom.
-          <div className="pointer-events-none absolute top-2 right-12 left-2 rounded-lg bg-navy-950/85 px-2.5 py-1.5 text-[11px] text-amber-200">
+          <div className="pointer-events-none absolute top-2 right-14 left-2 short:right-40 rounded-lg bg-navy-950/85 px-2.5 py-1.5 text-[11px] text-amber-200">
             {online
               ? `${baseLabel} tiles did not all load here. The track, waypoints and scale below are still exact.`
               : 'Offline — only imagery already saved to this device will appear. The track below is still exact.'}
@@ -2078,7 +2083,7 @@ export function SatelliteMap({
         <button
           onClick={() => void saveArea()}
           disabled={!!saving || !online || !placed}
-          className="min-h-9 rounded-lg border border-white/10 px-2.5 text-[11px] font-semibold text-slate-300 hover:bg-white/5 disabled:opacity-50"
+          className="rounded-lg border border-white/10 px-2.5 text-[11px] font-semibold text-slate-300 hover:bg-white/5 disabled:opacity-50"
         >
           {saving
             ? `Saving ${saving.done}/${saving.total}…`
@@ -2116,8 +2121,8 @@ function MapButton({
       onPointerDown={(e) => e.stopPropagation()}
       onClick={onClick}
       className={
-        'flex min-h-8 items-center justify-center rounded-lg border text-xs font-semibold backdrop-blur disabled:opacity-40 ' +
-        (wide ? 'px-2.5 ' : 'w-8 ') +
+        'flex items-center justify-center rounded-lg border text-xs font-semibold backdrop-blur disabled:opacity-40 ' +
+        (wide ? 'px-2.5 ' : '') +
         (active
           ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
           : 'border-white/15 bg-navy-950/75 text-slate-200 hover:bg-navy-950/90')

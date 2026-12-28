@@ -52,7 +52,7 @@ export function SurvivalBanner() {
         <span className="tnum shrink-0 text-right text-[11px] opacity-80">
           Water {fmt.temp(s.waterTemp.c)}
           {s.waterTemp.fromCommand ? ' (command)' : ''}, {formatSurvivalMinutes(s.elapsedMin ?? 0)} in
-          <span className="block">{JACKET[pfdOf(s.jacket)]}</span>
+          <span className="block short:ml-2 short:inline">{JACKET[pfdOf(s.jacket)]}</span>
         </span>
       </div>
     </div>

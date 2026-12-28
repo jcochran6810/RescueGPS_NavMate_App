@@ -12,6 +12,9 @@
   --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', 'Roboto Mono', monospace;
 }
 
+/* A phone held sideways, as in a dash mount: about 390 px high. `short:…` makes the bars slim so the map has the room. */
+@custom-variant short (@media (max-height: 480px) and (orientation: landscape));
+
 :root {
   color-scheme: dark;
 }
@@ -50,6 +53,17 @@ input,
 textarea,
 select {
   font-size: 16px; /* stops iOS Safari zooming in on focus */
+}
+
+/* Nothing to press is smaller than a gloved thumb. Outside the layers on
+   purpose: no size on a control can undercut it. */
+button,
+select,
+summary,
+input[type='file'],
+a[role='button'] {
+  min-height: 2.75rem;
+  min-width: 2.75rem;
 }
 
 @media (prefers-reduced-motion: reduce) {

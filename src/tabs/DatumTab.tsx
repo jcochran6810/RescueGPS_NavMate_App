@@ -1211,13 +1211,13 @@ function DriftMarkerCard({
                     <div className="mt-2 grid grid-cols-2 gap-2">
                       <button
                         onClick={() => void onRecord(m)}
-                        className="min-h-9 rounded-lg border border-sky-400/40 px-2 py-1 text-xs font-semibold text-sky-300 hover:bg-sky-500/10"
+                        className="rounded-lg border border-sky-400/40 px-2 py-1 text-xs font-semibold text-sky-300 hover:bg-sky-500/10"
                       >
                         Record drift here
                       </button>
                       <button
                         onClick={() => void onRetrieve(m)}
-                        className="min-h-9 rounded-lg border border-white/10 px-2 py-1 text-xs text-slate-300 hover:bg-white/5"
+                        className="rounded-lg border border-white/10 px-2 py-1 text-xs text-slate-300 hover:bg-white/5"
                       >
                         Retrieve here
                       </button>

@@ -41,7 +41,7 @@ export function NavBanner({ onOpen }: { onOpen: () => void }) {
         onClick={onOpen}
         aria-label="Open the route on the chart plotter"
         className={
-          'mx-auto mb-1 flex min-h-11 w-[calc(100%-1.5rem)] max-w-3xl items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-left ' +
+          'mx-auto flex min-h-11 w-[calc(100%-1.5rem)] max-w-3xl items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-left ' +
           tone
         }
       >

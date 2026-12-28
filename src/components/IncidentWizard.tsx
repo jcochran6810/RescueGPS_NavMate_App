@@ -195,7 +195,7 @@ function Labelled({ label, children }: { label: string; children: ReactNode }) {
 
 function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
-    <label className="flex min-h-9 items-center gap-2 text-xs text-slate-300">
+    <label className="flex min-h-11 items-center gap-2 text-xs text-slate-300">
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="size-4" />
       {label}
     </label>
@@ -496,7 +496,7 @@ function PeopleInput({ answers, onChange }: { answers: Answers; onChange: (next:
               <button
                 type="button"
                 onClick={() => onChange({ ...answers, victims: people.filter((_, j) => j !== i) })}
-                className="min-h-9 rounded-lg border border-white/10 px-2 text-xs text-slate-300"
+                className="rounded-lg border border-white/10 px-2 text-xs text-slate-300"
               >
                 Remove
               </button>

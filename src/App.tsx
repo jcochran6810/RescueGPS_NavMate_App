@@ -37,11 +37,9 @@ import { TaskSteerBanner, TaskSteerScreen } from '@/components/TaskTrack'
 import { useTaskSteering } from '@/hooks/useTaskSteering'
 import { useTaskSteer } from '@/store/useTaskSteer'
 import { PatternSteerBanner } from '@/components/PatternSteer'
-import { useOwnPattern, useSteeringOwnPattern } from '@/hooks/useOwnPattern'
+import { useOwnPattern } from '@/hooks/useOwnPattern'
 import { useSearchPlan } from '@/store/useSearchPlan'
 import { useSearchReports } from '@/store/useSearchReports'
-import { useAlerts } from '@/store/useAlerts'
-import { currentSos, useSos } from '@/store/useSos'
 import { unlockSoundOnTouch } from '@/lib/alarm'
 import { BottomBar } from '@/components/BottomBar'
 import { goTo, startSections, useSection } from '@/store/useSection'
@@ -67,9 +65,6 @@ import { useAdoptOwnRecords } from '@/hooks/useAdoptOwnRecords'
 import { useRouteLink } from '@/hooks/useRouteLink'
 import { useSavedRoutes } from '@/store/useSavedRoutes'
 
-/** Room under the page for the bottom bar and up to four strips above it. */
-const CLEARANCE = ['pb-28', 'pb-44', 'pb-60', 'pb-76', 'pb-92']
-
 export default function App() {
   // `user` opens the app, not `session`: out of signal the sign-in can run
   // out, and the crew must keep recording (store/useAuth).
@@ -81,7 +76,6 @@ export default function App() {
   // instead — the navigation store is rehydrated before this first render.
   const tab = useSection((s) => s.tab)
   const steeringTask = useTaskSteer((s) => s.run !== null)
-  const steeringOwn = useSteeringOwnPattern()
   useEffect(() => {
     const status = useNavigation.getState().status
     return startSections(initialTab(status) === 'chart' ? 'chart' : null)
@@ -114,9 +108,6 @@ export default function App() {
     reconfirm: navReconfirm,
     cardInView,
   })
-  const alertOpen = useAlerts((s) => s.list.length > 0)
-  const sosOpen = useSos((s) => currentSos(s.entries, userId) !== null)
-  const strips = [showBanner, (steeringTask || steeringOwn) && tab !== 'search', alertOpen, sosOpen].filter(Boolean).length
 
   // Which side of the world this phone is on: what a typed position is held
   // against when there is no fix (lib/positionCheck).
@@ -239,7 +230,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-full">
+    <div className="flex min-h-full flex-col">
       {/* This boat's fixes go to the search, and the other units come back —
           from here rather than from a map, because a crew reading the datum
           worksheet is still a unit on the search. */}
@@ -249,12 +240,7 @@ export default function App() {
       <UpdateBanner />
       {signedOut && <SignedOutBanner />}
       <StorageBanner />
-      {/* Clears the bottom bar and the strips above it. */}
-      <main
-        className={
-          'mx-auto max-w-3xl px-3 pt-3 ' + CLEARANCE[strips]
-        }
-      >
+      <main className="mx-auto w-full max-w-3xl flex-1 px-3 pt-3 pb-8">
         {tab === 'home' && <HomeTab onNavigate={goTo} />}
         {tab === 'incident' && <DatumTab section="incident" onNavigate={goTo} />}
         {tab === 'datum' && <DatumTab section="datum" onNavigate={goTo} />}
@@ -285,8 +271,10 @@ export default function App() {
 
       {/* The bottom bar: the main sections either side of the stamp button.
           Stamping is the one action that can be urgent, so it sits on every
-          screen, in the same place, however far the page has scrolled. */}
-      <div className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-navy-950/95 backdrop-blur">
+          screen, in the same place, however far the page has scrolled. In the
+          page and not over it, so the last line of a page can always be read,
+          however many strips there are. */}
+      <div className="safe-bottom sticky bottom-0 z-30 border-t border-white/10 bg-navy-950/95 backdrop-blur">
         {/* This crew's own SOS: whether command has it, on every screen. */}
         <SosBanner />
         <AlertBanner />
@@ -308,7 +296,8 @@ export default function App() {
             />
           </div>
         )}
-        <div className="pt-1">
+        {/* The Stamp button stands above the bar: the strip over it keeps clear. */}
+        <div className="pt-1 not-first:pt-6 short:not-first:pt-1">
           <BottomBar />
         </div>
       </div>

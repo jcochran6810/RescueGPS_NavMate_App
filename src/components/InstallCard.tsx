@@ -54,7 +54,7 @@ export function InstallCard({ dismissible = false }: { dismissible?: boolean }) 
           <button
             onClick={dismiss}
             aria-label="Hide install card"
-            className="-mt-1 -mr-1 flex size-9 items-center justify-center rounded-lg text-slate-400 hover:bg-white/5"
+            className="-mt-1 -mr-1 flex size-11 items-center justify-center rounded-lg text-slate-400 hover:bg-white/5"
           >
             <X size={16} />
           </button>

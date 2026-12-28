@@ -793,7 +793,7 @@ export function ChartTab() {
               </span>
               <button
                 onClick={clearNav}
-                className="flex min-h-9 items-center gap-1 rounded-lg border border-white/15 px-3 text-xs font-semibold text-slate-200 hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+                className="flex items-center gap-1 rounded-lg border border-white/15 px-3 text-xs font-semibold text-slate-200 hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
               >
                 <X className="size-4" aria-hidden />
                 Clear route
@@ -837,7 +837,7 @@ export function ChartTab() {
                   null,
                 )
               }
-              className="mt-2 min-h-9 rounded-lg border border-white/10 px-3 text-xs font-semibold text-slate-200 hover:bg-white/5"
+              className="mt-2 rounded-lg border border-white/10 px-3 text-xs font-semibold text-slate-200 hover:bg-white/5"
             >
               Go to the LKP
             </button>
@@ -892,7 +892,7 @@ export function ChartTab() {
                 onClick={() => setSeamarks((v) => !v)}
                 aria-pressed={seamarks}
                 className={
-                  'min-h-9 rounded-lg border px-2 py-1.5 text-xs font-semibold ' +
+                  'rounded-lg border px-2 py-1.5 text-xs font-semibold ' +
                   (seamarks
                     ? 'border-sky-400/60 bg-sky-500/15 text-sky-300'
                     : 'border-white/10 text-slate-300 hover:bg-white/5')
@@ -1113,7 +1113,7 @@ export function ChartTab() {
                   aria-label="Add the tide to the charted depths"
                   onClick={() => setWithTide((v) => !v)}
                   className={
-                    'min-h-9 shrink-0 rounded-lg border px-3 text-xs font-semibold ' +
+                    'shrink-0 rounded-lg border px-3 text-xs font-semibold ' +
                     (withTide
                       ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
                       : 'border-white/15 text-slate-200 hover:bg-white/5')

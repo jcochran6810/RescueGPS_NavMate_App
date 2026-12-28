@@ -53,7 +53,7 @@ export function SosBanner() {
         type="button"
         onClick={() => setOpen(true)}
         role={status.tone === 'alert' ? 'alert' : 'status'}
-        className={'flex w-full items-center gap-2 border-y px-4 pt-2 pb-4 text-left ' + TONE[status.tone]}
+        className={'flex w-full items-center gap-2 border-y px-4 py-2 text-left ' + TONE[status.tone]}
       >
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-bold">{status.title}</span>

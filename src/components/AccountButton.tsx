@@ -45,7 +45,7 @@ export function AccountButton() {
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={`Account — ${label}`}
-        className="grid size-9 shrink-0 place-items-center rounded-full border border-sky-400/40 bg-sky-500/15 text-xs font-bold text-sky-200 hover:bg-sky-500/25"
+        className="grid size-11 shrink-0 place-items-center rounded-full border border-sky-400/40 bg-sky-500/15 text-xs font-bold text-sky-200 hover:bg-sky-500/25"
       >
         {initials(profile?.full_name, profile?.call_sign, user?.email)}
       </button>
@@ -71,7 +71,7 @@ export function AccountButton() {
                 <button
                   onClick={() => setOpen(false)}
                   aria-label="Close the account panel"
-                  className="grid size-8 shrink-0 place-items-center rounded-lg border border-white/10 text-slate-300 hover:bg-white/5"
+                  className="grid size-11 shrink-0 place-items-center rounded-lg border border-white/10 text-slate-300 hover:bg-white/5"
                 >
                   ✕
                 </button>

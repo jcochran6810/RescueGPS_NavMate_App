@@ -530,7 +530,7 @@ function ReferenceToggle({
           aria-pressed={value === r}
           onClick={() => onChange(r)}
           className={
-            'min-h-8 rounded-md px-2.5 text-xs font-semibold transition-colors ' +
+            'rounded-md px-2.5 text-xs font-semibold transition-colors ' +
             'disabled:cursor-not-allowed disabled:opacity-40 ' +
             (value === r
               ? 'bg-sky-500 text-navy-950'

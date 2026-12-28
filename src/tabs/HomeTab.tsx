@@ -78,7 +78,7 @@ export function HomeTab({ onNavigate }: { onNavigate: (tab: TabId) => void }) {
           <Label>Current position</Label>
           <button
             onClick={() => void once()}
-            className="mb-1.5 flex min-h-9 items-center rounded-lg border border-white/10 px-2.5 text-xs text-slate-300 hover:bg-white/5"
+            className="mb-1.5 flex items-center rounded-lg border border-white/10 px-2.5 text-xs text-slate-300 hover:bg-white/5"
           >
             Refresh
           </button>

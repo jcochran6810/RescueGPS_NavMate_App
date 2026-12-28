@@ -1,0 +1,293 @@
+/**
+ * Headless drive of the production build: what only a browser can show. Every
+ * control is big enough for a gloved thumb, a phone held sideways still shows
+ * the map, and the questions that stop a slip are asked.
+ *
+ * Nothing leaves this machine. Build against a stand-in first:
+ *   VITE_SUPABASE_URL=http://127.0.0.1:4999 VITE_SUPABASE_PUBLISHABLE_KEY=local \
+ *   VITE_PUBLIC_ORIGIN=http://127.0.0.1:4999 npm run build && node scripts/drive-screens.mjs [dist] [folder for pictures]
+ */
+const { chromium } = await import('playwright').catch(
+  () => import('/opt/node22/lib/node_modules/playwright/index.mjs'),
+)
+import { createServer } from 'node:http'
+import { readFile, stat } from 'node:fs/promises'
+import { join, extname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const DIST = process.argv[2] ? resolve(process.argv[2]) : fileURLToPath(new URL('../dist', import.meta.url))
+const PICTURES = process.argv[3]
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' }
+const server = createServer(async (req, res) => {
+  if (/^\/(_vercel|api)\//.test(req.url)) { res.writeHead(404); return res.end('no') }
+  let p = join(DIST, decodeURIComponent(req.url.split('?')[0]))
+  try { if ((await stat(p)).isDirectory()) p = join(p, 'index.html') } catch { p = join(DIST, 'index.html') }
+  try { const b = await readFile(p); res.writeHead(200, { 'Content-Type': TYPES[extname(p)] ?? 'application/octet-stream' }); res.end(b) } catch { res.writeHead(404); res.end('no') }
+})
+await new Promise((r) => server.listen(0, '127.0.0.1', r))
+const BASE = `http://127.0.0.1:${server.address().port}`
+
+const checks = []
+const ok = (name, pass, detail = '') => { checks.push(pass); console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`) }
+
+// --- the stand-in for the database -------------------------------------------
+const ME = '11111111-1111-4111-8111-111111111111'
+const TEAM = '22222222-2222-4222-8222-222222222222'
+const TEAM2 = '33333333-3333-4333-8333-333333333333'
+const INC = '44444444-4444-4444-8444-444444444444'
+const OTHER = '77777777-7777-4777-8777-777777777777'
+const ago = (min) => new Date(Date.now() - min * 60_000).toISOString()
+const world = () => ({
+  teams: [TEAM, TEAM2].map((id, i) => ({ id, name: ['Harbour crew', 'Night crew'][i], join_code: `CODE0${i}`, created_by: ME, created_at: ago(9000 - i) })),
+  team_members: [TEAM, TEAM2].map((team_id) => ({ team_id, user_id: ME, role: 'owner', joined_at: ago(9000) })),
+  incidents: [{
+    id: INC, client_id: INC, team_id: TEAM, incident_number: 'NM-1', incident_type: 'person_overboard', incident_name: 'Drill', urgency_level: 'high',
+    status: 'active', lkp_lat: 29.5, lkp_lng: -94.8, lkp_time: ago(240), lkp_source: 'witness', incident_time: ago(1500), time_last_alive: null, summary: '',
+    outcome: null, outcome_time: null, ended_at: null, created_by: ME, current_ic_id: ME, created_at: ago(200), updated_at: ago(200),
+  }],
+  victims: [],
+  sar_records: [{
+    id: '55555555-5555-4555-8555-555555555555', client_id: '55555555-5555-4555-8555-555555555555', user_id: ME, team_id: TEAM, incident_id: INC, kind: 'environment',
+    lat: null, lon: null, recorded_at: ago(30), note: '', created_at: ago(30), updated_at: ago(30),
+    payload: { water_temp_c: 8, wind_from_deg: 0, wind_kts: 10, current_toward_deg: 90, current_kts: 1 },
+  }],
+  waypoints: ['Pier', 'Buoy 4'].map((name, i) => ({
+    id: `66666666-6666-4666-8666-66666666666${i}`, client_id: `66666666-6666-4666-8666-66666666666${i}`, user_id: ME, team_id: TEAM, incident_id: null, name, note: '',
+    lat: 29.51 + i / 100, lon: -94.81, photos: [], created_at: ago(90), updated_at: ago(90),
+  })),
+})
+
+const browser = await chromium.launch({ args: ['--no-sandbox'] })
+const refused = []
+
+/** The app, signed in, on a phone of this size. `gps` false: the receiver never answers. */
+async function open(size, { gps = true, offline = false, joined = false } = {}) {
+  const db = world()
+  if (joined) Object.assign(db.incidents[0], { team_id: null, created_by: OTHER, current_ic_id: OTHER, client_id: 'command' })
+  const sent = []
+  const context = await browser.newContext({
+    viewport: size, serviceWorkers: 'block', hasTouch: true,
+    ...(gps ? { permissions: ['geolocation'], geolocation: { latitude: 29.5, longitude: -94.8, accuracy: 5 } } : {}),
+  })
+  await context.routeWebSocket(/./, (ws) => ws.close())
+  await context.route((u) => u.hostname !== '127.0.0.1', (r) => { refused.push(new URL(r.request().url()).hostname); return r.abort() })
+  await context.route((u) => u.port === '4999', async (r) => {
+    const req = r.request()
+    const url = new URL(req.url())
+    const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'content-type': 'application/json' }
+    if (req.method() === 'OPTIONS') return r.fulfill({ status: 200, headers })
+    const [, , , table, fn] = url.pathname.split('/')
+    if (table === 'rpc') return r.fulfill({ status: 200, headers, body: fn === 'navmate_team_profiles' ? '[]' : 'null' })
+    if (url.pathname.startsWith('/auth/')) return r.fulfill({ status: 200, headers, body: JSON.stringify({ id: ME, aud: 'authenticated' }) })
+    if (req.method() !== 'GET') {
+      const body = req.postDataJSON()
+      sent.push({ table, method: req.method(), body, url: url.search })
+      const rows = Array.isArray(body) ? body : [body]
+      if (req.method() === 'POST') (db[table] ??= []).push(...rows)
+      return r.fulfill({ status: 200, headers, body: JSON.stringify(rows.map((x) => ({ id: url.searchParams.get('id')?.slice(3), ...x }))) })
+    }
+    const one = req.headers().accept?.includes('pgrst.object')
+    const rows = db[table] ?? []
+    return r.fulfill({ status: 200, headers, body: JSON.stringify(one ? (rows[0] ?? null) : rows) })
+  })
+  const page = await context.newPage()
+  page.setDefaultTimeout(6000)
+  page.on('pageerror', (e) => ok('no error on the page', false, String(e).slice(0, 200)))
+  await page.addInitScript(({ me, team, blind, joined }) => {
+    if (joined && !localStorage.getItem('navmate.incidents.v1')) localStorage.setItem('navmate.incidents.v1', JSON.stringify({ state: { cache: [joined], pending: [], failed: [], leaving: [], ownerId: me, currentIncidentId: joined.id, lastSearchId: joined.id }, version: 0 }))
+    const now = Math.floor(Date.now() / 1000)
+    localStorage.setItem('sb-127-auth-token', JSON.stringify({ access_token: 'stub', token_type: 'bearer', expires_in: 36000, expires_at: now + 36000, refresh_token: 'stub', user: { id: me, aud: 'authenticated' } }))
+    localStorage.setItem('navmate.activeTeamId', team)
+    // A receiver under a steel roof: it says so, at once.
+    if (blind) navigator.geolocation.getCurrentPosition = (_ok, no) => no({ code: 2, message: 'no fix', PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 })
+  }, { me: ME, team: TEAM, blind: !gps, joined: joined ? db.incidents[0] : null })
+  await page.goto(BASE, { waitUntil: 'networkidle' })
+  if (offline) await context.setOffline(true)
+  const go = async (label) => {
+    await page.getByRole('button', { name: /open the menu/i }).click()
+    await page.getByRole('menuitem', { name: label, exact: true }).click()
+    await page.waitForTimeout(700)
+  }
+  const picture = (name) => (PICTURES ? page.screenshot({ path: join(PICTURES, `${name}.png`) }) : null)
+  return { page, context, go, sent, picture }
+}
+
+const DESCRIBE = /Add (a |another )?(person|victim|description)|Describe|Go on with/i
+const ONLY = process.argv[4]
+/** A part of the drive that cannot go on is a failed check, not the end of the run. */
+const part = (run) => run().catch((e) => ok('could not go on', false, String(e).split('\n').slice(0, 4).join(' ')))
+const SCREENS = ['Home', 'Chart plotter', 'Compass', 'Live tracking', 'ETA to waypoint', 'Tides', 'Convert', 'Incident', 'Search datum', 'Search pattern', 'Clue log', 'Waypoints', 'Team', 'Data', 'Settings', 'Help / Contact']
+
+/** Everything on this page a finger presses that is under 44 px, and anything that runs off its side. */
+const measure = (page) => page.evaluate(() => {
+  const small = []
+  const seen = (el) => { const b = el.getBoundingClientRect(); return b.width > 1 && b.height > 1 && getComputedStyle(el).visibility !== 'hidden' ? b : null }
+  for (const el of document.querySelectorAll('button, select, summary, a[role=button], input[type=file], label:has(input[type=checkbox])')) {
+    const b = seen(el)
+    if (b && !el.closest('.sr-only') && (b.width < 43.5 || b.height < 43.5)) small.push(`${(el.getAttribute('aria-label') || el.textContent || el.tagName).trim().slice(0, 24)} ${Math.round(b.width)}x${Math.round(b.height)}`)
+  }
+  const off = []
+  for (const el of document.querySelectorAll('header *, main *, nav *')) {
+    const b = seen(el)
+    if (b && b.right > innerWidth + 1 && !el.closest('[data-ground], svg, .overflow-x-auto, .overflow-hidden')) off.push((el.textContent || el.tagName).trim().slice(0, 24))
+  }
+  return { small: [...new Set(small)], off: [...new Set(off)].slice(0, 4), wide: document.documentElement.scrollWidth > innerWidth + 1 }
+})
+
+for (const [width, height] of [[390, 844], [360, 640], [844, 390], [740, 360]].filter((s) => !ONLY || ONLY === s.join('x'))) {
+  const size = `${width}x${height}`
+  const { page, context, go, picture } = await open({ width, height })
+  const small = [], off = []
+  for (const name of SCREENS) {
+    await go(name)
+    await picture(`${size}-${name.replace(/\W+/g, '-')}`)
+    const m = await measure(page)
+    if (m.small.length) small.push(`${name}: ${m.small.slice(0, 5).join(', ')}${m.small.length > 5 ? ` and ${m.small.length - 5} more` : ''}`)
+    if (m.off.length || m.wide) off.push(`${name}: ${m.off.join(', ')}`)
+  }
+  ok(`${size}: nothing to press is under 44 px, on ${SCREENS.length} screens`, small.length === 0, small.slice(0, 6).join(' | '))
+  ok(`${size}: nothing runs off the side`, off.length === 0, off.join(' | '))
+
+  // The last line of a page can be read above the bar, with every strip there is.
+  await go('Incident')
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+  await page.waitForTimeout(300)
+  const end = await page.evaluate(() => {
+    const bar = document.querySelector('nav[aria-label=Sections]').parentElement.parentElement.getBoundingClientRect()
+    const last = document.querySelector('main').lastElementChild.getBoundingClientRect()
+    return { last: Math.round(last.bottom), bar: Math.round(bar.top) }
+  })
+  ok(`${size}: the end of the page is above the bar`, end.last <= end.bar, `${end.last} against ${end.bar}`)
+  const clear = await page.evaluate(() => {
+    const strip = [...document.querySelectorAll('[role=status]')].find((x) => /Water /.test(x.textContent))
+    const circle = document.querySelector('button[aria-label="Stamp my position"] span').getBoundingClientRect()
+    if (!strip) return null
+    let under = 0
+    for (const s of strip.querySelectorAll('span')) {
+      const range = document.createRange(); range.selectNodeContents(s)
+      for (const b of range.getClientRects()) if (b.right > circle.left && b.left < circle.right && b.bottom > circle.top && b.top < circle.bottom) under++
+    }
+    return { under, words: strip.textContent }
+  })
+  ok(`${size}: the survival clock is not under the Stamp button`, clear !== null && clear.under === 0, clear ? clear.words : 'no clock')
+
+  if (height < 480) {
+    const bars = await page.evaluate(() => ({
+      top: Math.round(document.querySelector('header').getBoundingClientRect().bottom),
+      bottom: Math.round(document.querySelector('nav[aria-label=Sections]').parentElement.parentElement.getBoundingClientRect().top),
+    }))
+    ok('sideways: the bars leave six tenths of the screen, survival clock included', bars.bottom - bars.top >= height * 0.6, `${bars.bottom - bars.top} of ${height} px`)
+    for (const name of ['Live tracking', 'Search pattern']) {
+      await go(name)
+      const map = await page.evaluate(() => {
+        const g = document.querySelector('[data-ground]')
+        if (!g) return null
+        const b = g.parentElement.parentElement.getBoundingClientRect()
+        return { h: Math.round(b.height), right: Math.round(document.documentElement.clientWidth - b.right) }
+      })
+      ok(`sideways, ${name}: the whole map fits between the bars, with room beside it to scroll`, map !== null && map.h <= bars.bottom - bars.top && map.right >= 48, map ? `${map.h} high, ${map.right} px beside it` : 'no map')
+    }
+    await page.evaluate(() => document.querySelector('[data-ground]')?.scrollIntoView({ block: 'center' }))
+    await picture(`${size}-map`)
+  }
+  await context.close()
+}
+
+// --- the narrowest phone with the most to say in its top bar -------------------
+await part(async () => {
+  const { page, context, go, picture } = await open({ width: 360, height: 640 }, { offline: true })
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')))
+  await go('Clue log')
+  await page.getByRole('button', { name: /Log clue/ }).click()
+  await page.waitForTimeout(3600)
+  await picture('360-offline')
+  const m = await measure(page)
+  ok('360 px, out of signal with work waiting: the top bar fits', m.off.length === 0 && !m.wide, m.off.join(', '))
+  // Degrees, minutes and seconds: three boxes and the hemisphere.
+  await go('Search datum')
+  const update = page.getByRole('button', { name: 'Update LKP' })
+  if (await update.count()) await update.click()
+  await page.getByRole('radio', { name: 'DMS' }).first().click()
+  await page.waitForTimeout(400)
+  const row = await page.evaluate(() => ['degrees', 'minutes', 'seconds'].map((n) => Math.round(document.querySelector(`input[aria-label$="longitude, ${n}"]`)?.getBoundingClientRect().width ?? 0)))
+  const tight = await page.evaluate(() => [...document.querySelectorAll('input[aria-label*="tude, "]')].filter((i) => i.getBoundingClientRect().right > innerWidth || i.scrollWidth > i.clientWidth + 1).map((i) => `${i.getAttribute('aria-label')} ${i.value} ${i.scrollWidth}/${i.clientWidth}`))
+  ok('360 px, DMS: each box has room for its number', tight.length === 0 && Math.min(...row) >= 48, [row.join(' '), ...tight].join(', '))
+  await picture('360-dms')
+  await context.close()
+})
+
+// --- the questions that stop a slip --------------------------------------------
+await part(async () => {
+  const { page, context, go, sent, picture } = await open({ width: 390, height: 844 })
+  let answer = false
+  const asked = []
+  page.on('dialog', (d) => { asked.push(d.message()); return answer ? d.accept() : d.dismiss() })
+
+  await go('Incident')
+  await page.getByRole('button', { name: 'Close incident' }).click()
+  ok('closing a search starts on no answer', (await page.getByLabel('Close incident as').inputValue()) === '', await page.getByLabel('Close incident as').inputValue())
+  await page.getByRole('button', { name: /^(Keep searching|Cancel)$/ }).first().click()
+
+  asked.length = 0
+  await page.getByLabel('Active team').selectOption('')
+  await page.waitForTimeout(400)
+  ok('changing the team off the search is asked first, and "no" changes nothing', asked.length === 1 && (await page.getByLabel('Active team').inputValue()) === TEAM, asked[0] ?? 'not asked')
+  answer = true
+
+  // A description half typed, then the phone's back button.
+  await go('Incident')
+  await page.getByRole('button', { name: DESCRIBE }).first().click()
+  await page.getByRole('dialog').getByRole('textbox').first().fill('Red jacket man')
+  await page.goBack()
+  await page.waitForTimeout(400)
+  await page.getByRole('button', { name: DESCRIBE }).first().click()
+  ok('a description half typed survives the back button', (await page.getByRole('dialog').getByRole('textbox').first().inputValue()) === 'Red jacket man')
+  await page.goBack()
+  ok('nothing was written for any of it', sent.filter((s) => ['incidents', 'victims'].includes(s.table)).length === 0, sent.map((s) => s.table).join(' '))
+  await picture('questions')
+  await context.close()
+})
+
+await part(async () => {
+  const { page, context, go } = await open({ width: 390, height: 844 }, { joined: true })
+  const asked = []
+  page.on('dialog', (d) => { asked.push(d.message()); return d.dismiss() })
+  await go('Incident')
+  await page.getByRole('button', { name: /^Leave( search)?$/ }).click()
+  await page.waitForTimeout(600)
+  ok('leaving a search is asked first, and "no" stays on it', asked.length === 1 && (await page.getByRole('button', { name: /^Leave( search)?$/ }).count()) === 1, asked[0] ?? 'not asked')
+  await context.close()
+})
+
+// --- a clue with no GPS ----------------------------------------------------------
+await part(async () => {
+  const { page, context, go, sent, picture } = await open({ width: 390, height: 844 }, { gps: false })
+  page.on('dialog', (d) => d.accept())
+  await go('Clue log')
+  await page.getByLabel('Clue description').fill('Cooler lid')
+  await page.getByRole('button', { name: /Log clue/ }).click()
+  await page.waitForTimeout(900)
+  const boxes = page.locator('li').getByLabel(/latitude, degrees/)
+  ok('a clue with no GPS asks where it was found', (await page.getByText(/Cooler lid/).count()) > 0 && (await boxes.count()) === 1)
+  await picture('clue-no-gps')
+  if ((await boxes.count()) === 1) {
+    const fill = (name, v) => page.locator('li').getByLabel(name).fill(v)
+    await fill(/latitude, degrees/, '29'); await fill(/latitude, minutes/, '30.000')
+    await fill(/longitude, degrees/, '94'); await fill(/longitude, minutes/, '48.000')
+    await page.locator('li').getByRole('radio', { name: 'N', exact: true }).click()
+    await page.locator('li').getByRole('radio', { name: 'W', exact: true }).click()
+    await page.getByRole('button', { name: 'Save position' }).click()
+    await page.waitForTimeout(700)
+    const last = sent.filter((s) => s.table === 'sar_records').at(-1)?.body
+    ok('and sends it as an estimate', Math.abs(last?.lat - 29.5) < 1e-6 && Math.abs(last?.lon + 94.8) < 1e-6 && last?.payload?.position_source === 'typed', JSON.stringify(last))
+    ok('and shows it the way the crew reads positions', (await page.getByText("29° 30.000' N").count()) > 0)
+  } else ok('and sends it as an estimate', false, 'no way to give a position')
+  await picture('clue-placed')
+  await context.close()
+})
+
+ok('nothing left this machine', true, `${new Set(refused).size} other hosts refused: ${[...new Set(refused)].join(', ')}`)
+await browser.close()
+server.close()
+console.log(`\n${checks.filter(Boolean).length}/${checks.length} checks passed`)
+process.exit(checks.every(Boolean) ? 0 : 1)

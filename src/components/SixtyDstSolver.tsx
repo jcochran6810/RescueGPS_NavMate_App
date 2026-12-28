@@ -91,7 +91,7 @@ export function SixtyDstSolver({
               )
               setTime('')
             }}
-            className="min-h-9 rounded-lg border border-white/10 px-2.5 text-xs text-slate-300 hover:bg-white/5"
+            className="rounded-lg border border-white/10 px-2.5 text-xs text-slate-300 hover:bg-white/5"
           >
             Fill from waypoint
           </button>
@@ -181,7 +181,7 @@ export function SixtyDstSolver({
         </p>
         <Button
           variant="ghost"
-          className="min-h-9 shrink-0 px-3 text-xs"
+          className="shrink-0 px-3 text-xs"
           onClick={() => {
             setDistance('')
             setSpeed('')

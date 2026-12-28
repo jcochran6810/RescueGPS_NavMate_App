@@ -197,7 +197,7 @@ export function Segmented<T extends string>({
           title={o.hint}
           onClick={() => onChange(o.id)}
           className={
-            'min-h-9 flex-1 rounded-lg border px-2 py-1.5 text-xs font-semibold ' +
+            'flex-1 rounded-lg border px-2 py-1.5 text-xs font-semibold ' +
             'transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 ' +
             'focus-visible:outline-sky-400 ' +
             (value === o.id

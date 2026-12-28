@@ -152,9 +152,9 @@ export function StampWaypoint() {
         onClick={() => void stamp()}
         disabled={stamping}
         aria-label="Stamp my position"
-        className="group flex h-full w-full flex-col items-center justify-end gap-0.5 pb-1 text-[11px] font-semibold text-sky-300 disabled:opacity-60 focus-visible:outline-none"
+        className="group flex h-full w-full flex-col items-center justify-end gap-0.5 pb-1 text-[11px] short:flex-row short:justify-center short:gap-2 short:pb-0 font-semibold text-sky-300 disabled:opacity-60 focus-visible:outline-none"
       >
-        <span className="-mt-6 grid size-14 place-items-center rounded-full border-4 border-navy-950 bg-sky-500 text-navy-950 shadow-lg shadow-black/40 group-hover:bg-sky-400 group-active:bg-sky-600 group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-sky-400">
+        <span className="-mt-6 grid size-14 short:mt-0 short:size-11 place-items-center rounded-full border-4 border-navy-950 bg-sky-500 text-navy-950 shadow-lg shadow-black/40 group-hover:bg-sky-400 group-active:bg-sky-600 group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-sky-400">
           {stamping ? <Spinner /> : <Crosshair className="size-7" aria-hidden />}
         </span>
         Stamp

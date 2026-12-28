@@ -89,7 +89,7 @@ export function PatternSteerBanner() {
     <button
       type="button"
       onClick={() => goTo('search')}
-      className="mx-auto mt-1.5 mb-3 flex min-h-11 w-[calc(100%-1.5rem)] max-w-3xl items-center justify-between gap-2 rounded-xl border border-sky-400/40 bg-sky-500/10 px-3 py-1.5 text-left text-slate-50"
+      className="mx-auto mt-1.5 flex min-h-11 w-[calc(100%-1.5rem)] max-w-3xl items-center justify-between gap-2 rounded-xl border border-sky-400/40 bg-sky-500/10 px-3 py-1.5 text-left text-slate-50"
     >
       <span className="min-w-0">
         <span className="block truncate text-xs">{PATTERN_NAMES[run.plan.code]}</span>

@@ -119,7 +119,7 @@ export function CompassTab() {
           <p>{error}</p>
           <button
             onClick={() => void once()}
-            className="mt-1.5 min-h-9 rounded-lg border border-red-400/30 px-2.5 text-xs hover:bg-red-500/10"
+            className="mt-1.5 rounded-lg border border-red-400/30 px-2.5 text-xs hover:bg-red-500/10"
           >
             Try again
           </button>
@@ -263,7 +263,7 @@ function CompassMapControls({
         <Label>Map under the dial</Label>
         <button
           onClick={() => onShow(false)}
-          className="mb-1.5 flex min-h-9 items-center rounded-lg border border-white/10 px-2.5 text-xs text-slate-300 hover:bg-white/5"
+          className="mb-1.5 flex items-center rounded-lg border border-white/10 px-2.5 text-xs text-slate-300 hover:bg-white/5"
         >
           Hide map
         </button>
