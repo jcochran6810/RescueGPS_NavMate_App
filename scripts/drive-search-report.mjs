@@ -95,7 +95,7 @@ for (const [name,width,height] of [['phone',390,844],['tablet',820,1180],['deskt
   await page.waitForTimeout(200); await shot('2-form')
   const small=await page.locator('li',{hasText:'Jetty to channel marker 5'}).first().locator('button').evaluateAll(bs=>bs.map(b=>[b.textContent,Math.round(b.getBoundingClientRect().height)]).filter(([,h])=>h<44))
   ok('every button is at least 44 px high', small.length===0, JSON.stringify(small))
-  const send=await page.getByRole('button',{name:'Send to command'}).boundingBox()
+  const send=await page.getByRole('button',{name:/Send to command|Choose how much/}).boundingBox()
   ok('Send is on screen without scrolling', !!send&&send.y+send.height<height-90, `bottom at ${Math.round(send?.y+send?.height)} of ${height}`)
   await tap(page.getByRole('button',{name:'75%'}))
   await tap(page.getByLabel('The crew was very tired'))
@@ -117,7 +117,7 @@ for (const [name,width,height] of [['phone',390,844],['tablet',820,1180],['deskt
   ok('found goes as critical with the position', f?.body.event_type==='subject_found'&&f.body.severity==='critical'&&Math.abs(f.body.lat-29.311)<1e-6, JSON.stringify([f?.body.lat,f?.body.lng]))
   // A river segment: the search before the mark.
   await card('R2').getByRole('button',{name:'Searched, nothing found'}).click()
-  await page.getByRole('button',{name:'Send to command'}).click(); await page.waitForTimeout(1500)
+  await page.getByRole('button',{name:'All of it'}).click(); await page.getByRole('button',{name:'Send to command'}).click(); await page.waitForTimeout(1500)
   await card('R2').scrollIntoViewIfNeeded(); await shot('6-segment')
   const order=got.map((g,i)=>[g.table,i,g.body]); const seg=order.findLast(([t,,b])=>t==='search_efforts'&&b.kind==='river_segment'); const mark=order.findLast(([t])=>t==='search_areas')
   ok('the segment search is filed before its mark', !!seg&&!!mark&&seg[1]<mark[1]&&mark[2].status==='negative')

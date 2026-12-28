@@ -17,8 +17,9 @@ const FRESH_FIX_MS = 30_000
 /**
  * The two buttons a crew ends a search with, and the short form behind them.
  *
- * Two taps when everything was searched: the result, then Send. How much was
- * done is on screen before it goes, because command multiplies by it. "Found"
+ * How much was searched has to be said before it goes: command multiplies by
+ * it, so it is never filled in for the crew. A crew that will not say taps
+ * Complete on the task instead, which claims nothing. "Found"
  * takes the boat's position with it, and says so when there is none.
  */
 export function SearchReportButtons({
@@ -58,7 +59,7 @@ export function SearchReportButtons({
 
 const DONE_CHOICES = [100, 75, 50, 25]
 
-function SearchReportForm({
+export function SearchReportForm({
   result,
   task,
   segment,
@@ -72,7 +73,7 @@ function SearchReportForm({
   const { incidentId, unitId } = useFieldIdentity()
   const unitName = useAuth((s) => s.profile?.call_sign?.trim() || s.profile?.full_name?.trim() || null)
   const report = useSearchReports((s) => s.report)
-  const [percent, setPercent] = useState(100)
+  const [percent, setPercent] = useState<number | null>(null)
   const [tired, setTired] = useState(false)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -177,8 +178,8 @@ function SearchReportForm({
         />
       </label>
       <div className="flex gap-2">
-        <Button variant="primary" className="flex-1" disabled={busy} onClick={() => void send()}>
-          {busy ? 'Sending' : 'Send to command'}
+        <Button variant="primary" className="flex-1" disabled={busy || (!found && percent === null)} onClick={() => void send()}>
+          {busy ? 'Sending' : !found && percent === null ? 'Choose how much first' : 'Send to command'}
         </Button>
         <Button variant="ghost" disabled={busy} onClick={onDone}>
           Cancel
