@@ -1,3 +1,5 @@
+import { chartForHeight } from './overhead'
+import { chartIndexesOf, type ChartIndex } from './routeGeometry'
 import { planAlternatives, planRoute, type ChartFeatures, type RoutePlan, type RouteRequest } from './routing'
 
 /**
@@ -24,7 +26,8 @@ export interface JobMessage {
 export type JobAnswer =
   /** Sent once, when the worker's code has loaded. */
   | { ready: true }
-  | { id: number; result: unknown }
+  /** With any index of the chart built for it, for the checks made on every fix. */
+  | { id: number; result: unknown; indexes: ChartIndex[] }
   | { id: number; error: string }
 
 export function runJob(job: RouteJob, features: ChartFeatures) {
@@ -40,13 +43,17 @@ export function runJob(job: RouteJob, features: ChartFeatures) {
  */
 export function routeJobs(answer: (a: JobAnswer) => void): (m: JobMessage) => void {
   const charts = new Map<number, ChartFeatures>()
+  const given = new WeakSet<ChartIndex>()
   return ({ id, chart, features, keep, job }) => {
     if (features) charts.set(chart, features)
     for (const held of [...charts.keys()]) if (!keep.includes(held)) charts.delete(held)
     try {
       const on = charts.get(chart)
       if (!on) throw new Error('The chart for this route was not there.')
-      answer({ id, result: runJob(job, on) })
+      const result = runJob(job, on)
+      const indexes = chartIndexesOf(chartForHeight(on, job.ask.heightM)).filter((ix) => !given.has(ix))
+      indexes.forEach((ix) => given.add(ix))
+      answer({ id, result, indexes })
     } catch (e) {
       answer({ id, error: e instanceof Error ? e.message : String(e) })
     }

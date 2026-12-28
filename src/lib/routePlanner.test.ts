@@ -9,7 +9,9 @@ import {
   WORKER_START_MS,
   type WorkerLike,
 } from './routePlanner'
-import { planAlternatives, planRoute, type RouteRequest } from './routing'
+import { chartForHeight, type OverheadSpan } from './overhead'
+import { chartIndexesOf, chartIndexFor, stateAt, toXY } from './routeGeometry'
+import { liveChartNear, planAlternatives, planRoute, type RouteRequest } from './routing'
 
 /**
  * A worker standing in for the browser's: the same handler, everything copied
@@ -92,6 +94,42 @@ describe('planning in the worker', () => {
     for (let i = 0; i < 30; i++) await Promise.resolve()
     expect(got).toBe(false)
     expect(workers[0].sent).toHaveLength(1)
+  })
+
+  it('brings back the index the checks on every fix look in, so none is built here', async () => {
+    // A bridge the boat goes under is read as closed to it or not, on a copy of
+    // the chart: that copy's index is the one looked in.
+    const low: OverheadSpan = {
+      kind: 'bridge',
+      clearanceM: 2,
+      openM: null,
+      opens: false,
+      paths: [[[-94.83, 29.35], [-94.82, 29.35]]],
+    }
+    for (const features of [{ ...chart }, { ...chart, overhead: [low] }]) {
+      const p = planner()
+      const w = workers.length
+      const ask = request({ features, heightM: 5 })
+      const asked = p.findRoute(ask)
+      workers[w].work()
+      const plan = await asked
+      const read = chartForHeight(features, 5)
+      const [ix] = chartIndexesOf(read)
+      expect(ix).toBeDefined()
+      expect(liveChartNear(ask, plan.points[1], 5)).not.toBeNull()
+      expect(chartIndexesOf(read)).toEqual([ix])
+      expect(chartIndexesOf(read)[0]).toBe(ix)
+      // It reads as one built here does.
+      const own = chartIndexFor({ ...read }, ix.bounds)
+      for (const at of plan.points) {
+        const q = toXY(own.proj, at)
+        expect(stateAt(ix, q.x, q.y)).toEqual(stateAt(own, q.x, q.y))
+      }
+      // And is not sent, and put in its place, a second time.
+      void p.findAlternatives(ask, plan)
+      workers[w].work()
+      expect(chartIndexesOf(read)[0]).toBe(ix)
+    }
   })
 
   it('sends a chart once, and lets go of all but the last two', async () => {

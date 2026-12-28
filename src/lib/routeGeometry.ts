@@ -1952,6 +1952,17 @@ export function peekChartIndex(features: ChartFeatures, bounds: Bounds): ChartIn
   return cache.get(features)?.find((ix) => containsBox(ix.bounds, bounds)) ?? null
 }
 
+/** The indexes held for this chart, newest first. */
+export function chartIndexesOf(features: ChartFeatures): readonly ChartIndex[] {
+  return cache.get(features) ?? []
+}
+
+/** Takes in an index of this chart built elsewhere (the planning worker's). */
+export function adoptChartIndex(features: ChartFeatures, ix: ChartIndex): void {
+  const others = (cache.get(features) ?? []).filter((had) => !containsBox(ix.bounds, had.bounds))
+  cache.set(features, [ix, ...others].slice(0, 2))
+}
+
 /**
  * The index for this chart over (at least) this box, reusing one already
  * built for a box that contains it.

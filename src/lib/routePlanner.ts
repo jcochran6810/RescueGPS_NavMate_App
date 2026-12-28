@@ -1,3 +1,5 @@
+import { chartForHeight } from './overhead'
+import { adoptChartIndex } from './routeGeometry'
 import { runJob, type JobAnswer, type JobMessage, type RouteJob } from './routeJobs'
 import type { Alternatives, ChartFeatures, RoutePlan, RouteRequest } from './routing'
 
@@ -19,8 +21,10 @@ import type { Alternatives, ChartFeatures, RoutePlan, RouteRequest } from './rou
  *   goes quiet (a phone short of memory can end it without a word) is given up
  *   on, and says so, rather than leaving "Re-routing" up for good.
  *
- * The live checks on every fix stay on the screen's thread with an index of
- * their own: they are a lookup, and must not wait for a plan.
+ * The live checks on every fix stay on the screen's thread: they are a lookup,
+ * and must not wait for a plan. The index they look in comes back with the
+ * route, because building it here stopped the screen for longer than anything
+ * else that was left, and copying it is nothing.
  */
 
 export class Superseded extends Error {
@@ -52,6 +56,8 @@ interface Running {
   id: number
   resolve: (r: unknown) => void
   reject: (e: Error) => void
+  /** The chart as this boat reads it, which the index is of. */
+  chart: () => ChartFeatures
   /** The same job on this thread. */
   here: () => unknown
   limit: ReturnType<typeof setTimeout>
@@ -110,7 +116,11 @@ export function createRoutePlanner(spawn: (() => WorkerLike) | null) {
       if ('ready' in a || a.id !== running?.id) return
       const job = finish()!
       if ('error' in a) job.reject(new Error(a.error))
-      else job.resolve(a.result)
+      else {
+        // Oldest first, so the newest ends up the first looked in.
+        for (const ix of [...a.indexes].reverse()) adoptChartIndex(job.chart(), ix)
+        job.resolve(a.result)
+      }
     }
     const dead = () => {
       if (w === worker) failed()
@@ -137,7 +147,7 @@ export function createRoutePlanner(spawn: (() => WorkerLike) | null) {
         finish()
         reject(new Error(TOO_LONG))
       }, JOB_MAX_MS)
-      running = { id, resolve, reject, here, limit }
+      running = { id, resolve, reject, chart: () => chartForHeight(features, job.ask.heightM), here, limit }
       try {
         worker ??= start()
         let chart = chartIds.get(features)
