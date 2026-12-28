@@ -12,6 +12,9 @@ import {
   INTOXICATION,
   VICTIM_STATUS,
   draftOf,
+  foundOf,
+  readFound,
+  statusLabel,
   victimChanges,
 } from './victim'
 import { jacketColumns } from './survival'
@@ -174,5 +177,44 @@ describe('victimUpdatePatch (the row is shared with the command wizard)', () => 
 
   it('an untouched form changes nothing', () => {
     expect(victimUpdatePatch(EMPTY_VICTIM, 'inc-1')).toEqual({})
+  })
+})
+
+describe('a person found', () => {
+  const NOW = new Date(2026, 11, 28, 14, 0).getTime()
+  const HERE = { lat: 29.3127, lon: -94.7852 }
+
+  it('writes when and where, both or the place not known', () => {
+    const at = new Date(2026, 11, 28, 13, 45).toISOString()
+    expect(readFound({ status: 'rescued', at: '2026-12-28T13:45', where: HERE }, NOW)).toEqual({
+      patch: { status: 'rescued', located_at: at, located_lat: 29.3127, located_lng: -94.7852 },
+    })
+    // Not known is null, never 0.
+    expect(readFound({ status: 'recovered', at: '2026-12-28T13:45', where: null }, NOW)).toEqual({
+      patch: { status: 'recovered', located_at: at, located_lat: null, located_lng: null },
+    })
+  })
+
+  it('taking it back clears all three', () => {
+    expect(readFound({ status: 'missing', at: '', where: HERE }, NOW)).toEqual({
+      patch: { status: 'missing', located_at: null, located_lat: null, located_lng: null },
+    })
+  })
+
+  it('says what is missing and never guesses it', () => {
+    const problem = (over: object) => (readFound({ status: 'rescued', at: '2026-12-28T13:45', where: HERE, ...over }, NOW) as { problem: string }).problem
+    expect(problem({ status: '' })).toBe('Choose what happened.')
+    expect(problem({ at: '' })).toBe('Type the time.')
+    expect(problem({ at: '2026-12-28T14:02' })).toBe('That time is in the future.')
+    expect(problem({ where: { lat: 29.3, lon: NaN } })).toMatch(/Type the position/)
+  })
+
+  it('reads it back, also a row that has the status only', () => {
+    expect(foundOf({ status: 'missing', located_at: 'x' })).toBeNull()
+    expect(foundOf({ status: 'rescued', located_at: null, located_lat: null, located_lng: null })).toEqual({ at: null, position: null })
+    // The database sends these numbers as text or as numbers.
+    expect(foundOf({ status: 'located', located_at: 'T', located_lat: '29.3127000', located_lng: -94.7852 })).toEqual({ at: 'T', position: HERE })
+    expect(statusLabel('located')).toBe('Seen, not picked up yet')
+    expect(statusLabel(null)).toBe('Missing')
   })
 })

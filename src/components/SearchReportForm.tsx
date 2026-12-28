@@ -134,7 +134,8 @@ function SearchReportForm({
     <div ref={box} className="mt-2 space-y-3 rounded-xl border border-white/10 bg-navy-950/40 p-3">
       {found ? (
         <p className="text-xs text-slate-300">
-          Command is told at once. Your position now goes with it.
+          Command is told at once. Your position now goes with it. Then tap Found beside the person under &quot;Who we are
+          looking for&quot;: that stops their survival clock.
         </p>
       ) : (
         <>

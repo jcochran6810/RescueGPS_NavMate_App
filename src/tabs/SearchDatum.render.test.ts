@@ -402,3 +402,24 @@ describe('one survival clock', () => {
     expect(patternScreen()).toContain('3 h or more')
   })
 })
+
+describe('the people on the incident screen', () => {
+  it('each has a Found button, and one already found says when and where', () => {
+    put([], incident())
+    const one = (id: string, name: string, over: object = {}) => ({ id, incident_id: 'inc', created_at: `2026-12-28T10:00:0${id}Z`, name, status: 'missing', ...over })
+    useVictims.setState({
+      people: {
+        inc: [
+          one('1', 'Ana'),
+          one('2', 'Ben', { status: 'rescued', located_at: '2026-12-28T12:00:00Z', located_lat: 29.3127, located_lng: -94.7852 }),
+          one('3', 'Cho', { status: 'located' }),
+        ],
+      },
+    })
+    const page = html(DatumTab as never, { section: 'incident' })
+    expect(page).toContain('aria-label="Found: Ana"')
+    expect(page).toContain('aria-label="Change: Ben"')
+    expect(page).toMatch(/Picked up alive, [^<]*, at [^<]*94/)
+    expect(page).toContain('Seen, not picked up yet, time not known, position not known')
+  })
+})

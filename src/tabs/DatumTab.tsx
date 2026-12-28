@@ -59,6 +59,7 @@ import { CatchPointsCard } from '@/components/CatchPointsCard'
 import { MessagesCard } from '@/components/MessagesCard'
 import { HazardsCard } from '@/components/HazardsCard'
 import { VictimCard } from '@/components/VictimCard'
+import { clockOf, isoOrNull, toLocalInput } from '@/lib/localTime'
 import { WaypointPhoto } from '@/components/WaypointPhoto'
 import type {
   CluePayload,
@@ -500,20 +501,6 @@ const SOURCES: { id: LkpSource; label: string }[] = [
   { id: 'witness', label: 'Witness' },
   { id: 'estimated', label: 'Estimated' },
 ]
-
-/** A `datetime-local` value as ISO, or null when the box is empty or unparsable. */
-function isoOrNull(local: string): string | null {
-  if (!local.trim()) return null
-  const d = new Date(local)
-  return Number.isNaN(d.getTime()) ? null : d.toISOString()
-}
-
-function toLocalInput(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
-
-const clockOf = (atMs: number) => new Date(atMs).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })
 
 /** "Command LKP, last seen 14:05". */
 const describeLkp = (l: SearchLkp) =>

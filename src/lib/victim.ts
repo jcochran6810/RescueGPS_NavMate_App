@@ -27,6 +27,7 @@
  * one column being empty.
  */
 
+import { isoOrNull } from './localTime'
 import { jacketOf, pfdOf, type JacketCode } from './survival'
 
 export interface VictimOption {
@@ -75,13 +76,16 @@ export const INTOXICATION: VictimOption[] = [
   { value: 'unknown', label: 'Unknown' },
 ]
 
+/** In the command system's words (its utils/subjects.js), so both screens say the same. */
 export const VICTIM_STATUS: VictimOption[] = [
   { value: 'missing', label: 'Missing' },
-  { value: 'located', label: 'Located' },
-  { value: 'rescued', label: 'Rescued' },
-  { value: 'recovered', label: 'Recovered' },
-  { value: 'self_rescued', label: 'Self-rescued' },
+  { value: 'located', label: 'Seen, not picked up yet' },
+  { value: 'rescued', label: 'Picked up alive' },
+  { value: 'self_rescued', label: 'Got out on their own' },
+  { value: 'recovered', label: 'Found dead' },
 ]
+export const statusLabel = (status: unknown): string =>
+  VICTIM_STATUS.find((s) => s.value === (status || 'missing'))?.label ?? 'Missing'
 
 export const LIFE_JACKET: VictimOption[] = [
   { value: 'unknown', label: 'Not known' },
@@ -149,7 +153,9 @@ export const EMPTY_VICTIM: VictimDraft = {
  * detail this app has no screen for, and what is read stays on a phone that
  * may be handed round a boat.
  */
-export const VICTIM_COLUMNS = ['id', 'incident_id', 'created_at', ...Object.keys(EMPTY_VICTIM)] as const
+export const VICTIM_COLUMNS = [
+  'id', 'incident_id', 'created_at', ...Object.keys(EMPTY_VICTIM), 'located_at', 'located_lat', 'located_lng',
+] as const
 
 /** One person as the database has them. */
 export interface VictimRow {
@@ -174,6 +180,49 @@ export function draftOf(row: Record<string, unknown>): VictimDraft {
 export function victimChanges(before: VictimDraft, after: VictimDraft): Record<string, unknown> {
   const [a, b] = [victimRow(before, ''), victimRow(after, '')]
   return Object.fromEntries(Object.entries(b).filter(([k, v]) => v !== a[k]))
+}
+
+/** When and where a person was found. Position null: not known, which is not a place. */
+export interface FoundAt {
+  at: string
+  position: { lat: number; lon: number } | null
+}
+
+/** The columns for "found" (or, with `missing`, for taking that back). */
+export function foundPatch(status: string, found: FoundAt | null): Record<string, unknown> {
+  const f = status === 'missing' ? null : found
+  return {
+    status,
+    located_at: f?.at ?? null,
+    located_lat: f?.position?.lat ?? null,
+    located_lng: f?.position?.lon ?? null,
+  }
+}
+
+/** When and where a person was found, from their row; null while they are missing. */
+export function foundOf(row: Record<string, unknown>): { at: string | null; position: { lat: number; lon: number } | null } | null {
+  if (!row.status || row.status === 'missing') return null
+  const has = row.located_lat != null && row.located_lng != null
+  const position = has ? { lat: Number(row.located_lat), lon: Number(row.located_lng) } : null
+  return { at: row.located_at ? String(row.located_at) : null, position }
+}
+
+/** The found form, read: the columns to write, or what is wrong with it in words. */
+export function readFound(
+  form: { status: string; at: string; where: { lat: number; lon: number } | null },
+  nowMs: number,
+): { patch: Record<string, unknown> } | { problem: string } {
+  if (!form.status) return { problem: 'Choose what happened.' }
+  if (form.status === 'missing') return { patch: foundPatch('missing', null) }
+  const at = isoOrNull(form.at)
+  if (!at) return { problem: 'Type the time.' }
+  // A minute for a clock that is a little off.
+  if (Date.parse(at) > nowMs + 60_000) return { problem: 'That time is in the future.' }
+  const { where } = form
+  if (where && !(Number.isFinite(where.lat) && Number.isFinite(where.lon))) {
+    return { problem: 'Type the position, tap "Use my location", or choose "Not known".' }
+  }
+  return { patch: foundPatch(form.status, { at, position: where }) }
 }
 
 /** What to call one of several people. */

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/supabase', async () => (await import('@/test/fakeServer')).supabaseModule())
 
 import { ME, server, type Asked } from '@/test/fakeServer'
-import { draftOf, EMPTY_VICTIM, leastTime, victimChanges, victimRow, type VictimRow } from '@/lib/victim'
+import { draftOf, EMPTY_VICTIM, foundOf, foundPatch, leastTime, victimChanges, victimRow, type VictimRow } from '@/lib/victim'
 import { incidentHandoff } from '@/lib/incident'
 import { useAuth } from './useAuth'
 import { peopleOf, takeOldWizardQueue, useVictims } from './useVictims'
@@ -91,6 +91,25 @@ describe('several people on one search', () => {
     await load()
     expect(table.map((r) => [r.name, r.injuries])).toEqual([['Ana', null], ['Ben', 'cut hand']])
     expect(names()).toEqual(['Ana', 'Ben'])
+  })
+
+  it('found works for any of them, with when and where, and waits when there is no signal', async () => {
+    table = [row('1', 'Ana'), row('2', 'Ben'), row('3', 'Cho')]
+    await load()
+    signal(false)
+    await useVictims.getState().edit(people()[1], foundPatch('rescued', { at: '2026-08-01T12:00:00.000Z', position: { lat: 29.3, lon: -94.7 } }))
+    // Out of the water on this phone at once: the clock runs for the others.
+    expect(leastTime(people())).toMatchObject({ who: '2 of 3 people' })
+    expect(table[1].status).toBe('missing')
+    signal(true)
+    await load()
+    expect(server.sent('victims', 'PATCH')).toEqual([
+      { status: 'rescued', located_at: '2026-08-01T12:00:00.000Z', located_lat: 29.3, located_lng: -94.7 },
+    ])
+    expect(table.map((r) => r.status)).toEqual(['missing', 'rescued', 'missing'])
+    expect(foundOf(people()[1])).toEqual({ at: '2026-08-01T12:00:00.000Z', position: { lat: 29.3, lon: -94.7 } })
+    // The next phone reads it too.
+    expect(server.asked.find((a) => a.table === 'victims' && a.method === 'GET')!.query).toMatch(/located_at.*located_lat.*located_lng/)
   })
 
   it('a correction the server does not make is said, not lost', async () => {

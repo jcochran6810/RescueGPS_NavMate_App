@@ -1,8 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Button, Card, Field, Label } from '@/components/ui'
+import { FoundSheet } from '@/components/FoundSheet'
 import { Sheet } from '@/components/Sheet'
 import { NotAccepted } from '@/components/NotAccepted'
 import { usePeople } from '@/hooks/usePeople'
+import { useCoordFormat } from '@/store/useCoordFormat'
+import { formatPosition } from '@/lib/coords'
+import { clockOf } from '@/lib/localTime'
 import { useVictims } from '@/store/useVictims'
 import { toast } from '@/store/useToast'
 import {
@@ -13,9 +17,10 @@ import {
   INTOXICATION,
   LIFE_JACKET,
   SWIMMING_ABILITY,
-  VICTIM_STATUS,
   draftOf,
+  foundOf,
   personName,
+  statusLabel,
   victimChanges,
   victimIsEmpty,
   victimRow,
@@ -45,6 +50,9 @@ export function VictimCard({ incidentId }: { incidentId: string }) {
   const load = useVictims((s) => s.load)
   /** The person whose form is open, or 'new'. */
   const [open, setOpen] = useState<VictimRow | 'new' | null>(null)
+  /** The person whose "found" form is open. */
+  const [finding, setFinding] = useState<VictimRow | null>(null)
+  const format = useCoordFormat((s) => s.format)
 
   useEffect(() => {
     void load(incidentId)
@@ -61,9 +69,19 @@ export function VictimCard({ incidentId }: { incidentId: string }) {
     } else if (open) {
       await edit(open, victimChanges(draftOf(open), draft))
     }
-    const refused = useVictims.getState().failed.slice(failed.length)
-    if (refused.length > 0) toast(refused[0].reason, 'error')
-    else toast('Saved', 'success')
+    sayKept(failed.length)
+  }
+
+  function sayKept(failedBefore: number) {
+    const { failed, pending } = useVictims.getState()
+    if (failed.length > failedBefore) toast(failed[failedBefore].reason, 'error')
+    else toast(pending.length > 0 ? 'Kept on this phone, sends when there is signal' : 'Saved', 'success')
+  }
+
+  async function saveFound(person: VictimRow, patch: Record<string, unknown>) {
+    const { edit, failed } = useVictims.getState()
+    await edit(person, patch)
+    sayKept(failed.length)
   }
 
   return (
@@ -77,23 +95,30 @@ export function VictimCard({ incidentId }: { incidentId: string }) {
         <ul className="space-y-2">
           {people.map((p, i) => {
             const v = draftOf(p)
-            const status = VICTIM_STATUS.find((s) => s.value === v.status)
+            const found = foundOf(p)
+            const button = 'min-h-11 shrink-0 rounded-lg border border-white/10 px-3 text-xs text-slate-300 hover:bg-white/5'
             return (
               <li key={p.id} className="flex items-start justify-between gap-2">
                 <div className="min-w-0 text-sm text-slate-100">
                   {people.length > 1 && <span className="font-semibold">{i + 1} of {people.length}. </span>}
                   {victimIsEmpty(v) ? 'No description yet' : victimSummary(v)}
-                  {status && status.value !== 'missing' && (
-                    <span className="ml-1 font-semibold text-emerald-300">{status.label}</span>
+                  {found && (
+                    <span className="block text-xs font-semibold text-emerald-300">
+                      {statusLabel(p.status)}, {found.at ? clockOf(Date.parse(found.at)) : 'time not known'},{' '}
+                      {found.position
+                        ? `at ${formatPosition(found.position.lat, found.position.lon, format)}`
+                        : 'position not known'}
+                    </span>
                   )}
                 </div>
-                <button
-                  onClick={() => setOpen(p)}
-                  aria-label={`Edit ${personName(p, i)}`}
-                  className="min-h-11 shrink-0 rounded-lg border border-white/10 px-3 text-xs text-slate-300 hover:bg-white/5"
-                >
-                  Edit
-                </button>
+                <div className="flex shrink-0 gap-2">
+                  <button onClick={() => setFinding(p)} aria-label={`${found ? 'Change' : 'Found'}: ${personName(p, i)}`} className={button}>
+                    {found ? 'Change' : 'Found'}
+                  </button>
+                  <button onClick={() => setOpen(p)} aria-label={`Edit ${personName(p, i)}`} className={button}>
+                    Edit
+                  </button>
+                </div>
               </li>
             )
           })}
@@ -118,6 +143,14 @@ export function VictimCard({ incidentId }: { incidentId: string }) {
           initial={open === 'new' ? EMPTY_VICTIM : draftOf(open)}
           onSave={save}
           onDismiss={() => setOpen(null)}
+        />
+      )}
+      {finding && (
+        <FoundSheet
+          person={finding}
+          name={personName(finding, people.findIndex((p) => p.id === finding.id))}
+          onSave={(patch) => saveFound(finding, patch)}
+          onDismiss={() => setFinding(null)}
         />
       )}
     </Card>
@@ -317,12 +350,6 @@ export function VictimSheet({
           onChange={(e) => set('injuries', e.target.value)}
           placeholder="Anything that changes how they will cope"
           maxLength={400}
-        />
-        <Choice
-          label="Status"
-          value={v.status}
-          options={VICTIM_STATUS}
-          onChange={(x) => set('status', x)}
         />
       </div>
 

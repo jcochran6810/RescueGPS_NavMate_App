@@ -203,3 +203,9 @@ The rules every session needs stayed in CLAUDE.md.
   column starts at false. A false on its own is a question nobody answered.
   `jacketOf` and `jacketColumns` (`src/lib/survival.ts`) are the only reader and
   writer; the wizard's camelCase answers go through the same two.
+- **A person found is a status, a time and a place.** `readFound` and
+  `foundPatch` (`src/lib/victim.ts`) write `victims.status` with `located_at`,
+  `located_lat` and `located_lng` together, for any person on the search, and
+  clear the three when it is taken back. A place that is not known stays null.
+  The status words are the command system's own (its `utils/subjects.js`).
+  "Seen, not picked up yet" leaves the survival clock running.

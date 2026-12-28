@@ -10,6 +10,8 @@ import {
   VICTIM_COLUMNS,
   draftOf,
   EMPTY_VICTIM,
+  foundOf,
+  foundPatch,
   victimRow,
   victimUpdatePatch,
   type VictimDraft,
@@ -127,7 +129,10 @@ async function send(op: PendingOp) {
       others.find((r) => name !== '' && nameOf(r) === name) ??
       (others.length === 1 && (name === '' || nameOf(others[0]) === '') ? others[0] : undefined)
     if (same) {
-      const patch = victimUpdatePatch(draftOf(row), row.incident_id)
+      const patch = {
+        ...victimUpdatePatch(draftOf(row), row.incident_id),
+        ...(row.located_at ? foundPatch(String(row.status), { at: String(row.located_at), position: foundOf(row)?.position ?? null }) : {}),
+      }
       const answer = await update(same.id, patch)
       if (!answer.error) {
         became.set(row.id, same.id)
