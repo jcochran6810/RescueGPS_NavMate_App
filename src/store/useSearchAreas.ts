@@ -117,7 +117,10 @@ function upsertArea(list: SearchArea[], row: SearchArea): SearchArea[] {
 }
 
 /** Made by the person signed in, not by whoever used the phone before. */
-export const isMyMark = (m: PendingMark): boolean => !m.ownerId || m.ownerId === (useAuth.getState().user?.id ?? null)
+export const isMyMark = (m: PendingMark): boolean => {
+  const me = useAuth.getState().user?.id
+  return !m.ownerId || !me || m.ownerId === me
+}
 
 /**
  * Command's areas with this crew's own marks on top, for as long as those are

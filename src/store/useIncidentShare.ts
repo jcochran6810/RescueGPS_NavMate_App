@@ -185,7 +185,10 @@ export const ownUnitId = (
   s: Pick<ShareState, 'unitIds' | 'unitOwner'>,
   incidentId: string | null,
   userId: string | null,
-): string | null => (incidentId && userId && s.unitOwner === userId ? (s.unitIds[incidentId] ?? null) : null)
+): string | null => {
+  const anothers = s.unitOwner !== null && userId !== null && s.unitOwner !== userId
+  return incidentId && !anothers ? (s.unitIds[incidentId] ?? null) : null
+}
 
 export const useIncidentShare = create<ShareState>()(
   persist(
