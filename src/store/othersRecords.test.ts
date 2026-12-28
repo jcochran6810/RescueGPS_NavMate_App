@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/supabase', async () => (await import('@/test/fakeServer')).supabaseModule())
 
 import { ME, server } from '@/test/fakeServer'
-import { adoptOwn, untaggedFor } from '@/lib/adopt'
+import { adoptLkp, adoptOwn, untaggedFor } from '@/lib/adopt'
 import { currentMarkers, ownMarkerRow } from '@/lib/markers'
 import { mayChange } from '@/lib/mayChange'
 import type { DriftMarkerPayload, SarRecord } from '@/lib/types'
@@ -106,6 +106,23 @@ describe('a search opened after something was logged', () => {
     const tagged = useSarRecords.getState().visible().filter((r) => r.incident_id === 'inc')
     expect(tagged.map((r) => r.id)).toEqual(['mine'])
     expect(useSarRecords.getState().failed).toEqual([])
+  })
+
+  it('the time in the water is kept, whichever of the two was told it', async () => {
+    const said = '2026-08-01T10:30:00.000Z'
+    const water = () => (useSarRecords.getState().visible()[0].payload as { time_in_water?: string }).time_in_water
+    // Typed with the position; the wizard was told neither.
+    const typed = record('typed', ME, { payload: { source: 'gps', time_in_water: said } })
+    expect(await adoptLkp({ lkp_lat: null, incident_time: null }, typed)).toEqual({
+      lkp_lat: 1, lkp_lng: 2, lkp_time: at, lkp_source: 'field_gps', incident_time: said,
+    })
+    // Told to the wizard only: last seen on deck at 10:00, in the water at 10:30.
+    const blank = record('blank', ME)
+    useSarRecords.setState({ cache: [blank] })
+    expect(await adoptLkp({ lkp_lat: null, incident_time: said }, blank)).toMatchObject({ incident_time: said })
+    expect(water()).toBe(said)
+    // The wizard gave a position of its own: the record does not replace it.
+    expect(await adoptLkp({ lkp_lat: 5, incident_time: null }, blank)).toBeNull()
   })
 
   it('what belonged to a search command removed, a test for example, never goes on the next one', async () => {

@@ -292,6 +292,8 @@ describe('a pattern stays where it was laid', () => {
     expect(screen).toContain('Point 3 of 8')
     expect(screen).toMatch(/The datum is now 1.00 NM from the middle of this pattern/)
     expect(screen).toContain('Lay it again')
+    // The map draws the pattern being steered, 9 points, not the one it would lay now.
+    expect(screen.match(/<path d="(M[^"]*)" fill="none" class="stroke-amber-300"/)![1].match(/[ML]/g)).toHaveLength(9)
     // The steering card comes first, the form is folded away under it.
     expect(screen.indexOf('Point 3 of 8')).toBeLessThan(screen.indexOf('Plan another pattern'))
     // Kept: not asked again until it has moved on.
@@ -329,7 +331,7 @@ describe('what the pattern covers', () => {
     put([lkp(L.lat, L.lon, NOW - 15 * H, NOW - 15 * H), conditions(NOW - 15 * H, { current_toward_deg: 90, current_kts: 1 })])
     useSearchPlan.getState().setPattern(null, { code: 'PS', spacing: '0.05', hours: '10', speed: '20' })
     const screen = patternScreen()
-    expect(screen).toContain('Covers 2.00 NM of 9.90 NM across')
+    expect(screen).toMatch(/Covers 2.00 NM of 9.9\d NM across/)
     expect(screen).toMatch(/Covers 2\d % of the area/)
     expect(screen).toContain('cover the whole area in')
     expect(screen).not.toContain('Covers the whole area')

@@ -18,8 +18,7 @@ import { useSarRecords } from '@/store/useSarRecords'
 import { useOnline } from '@/hooks/useOnline'
 import { useNow } from '@/hooks/useNow'
 import { toast } from '@/store/useToast'
-import { adoptOwn, untaggedFor } from '@/lib/adopt'
-import { mayChange } from '@/lib/mayChange'
+import { adoptLkp, adoptOwn, untaggedFor } from '@/lib/adopt'
 import { download } from '@/lib/transfer'
 import {
   canUpdateIncident,
@@ -30,7 +29,6 @@ import {
   closePatch,
   incidentHandoff,
 } from '@/lib/incident'
-import type { LkpPayload, SarRecord } from '@/lib/types'
 import { currentLkp } from '@/lib/searchDatum'
 import { useSearchPicture } from '@/hooks/useSearchDatum'
 import { Button, Card, Label } from '@/components/ui'
@@ -118,23 +116,8 @@ export function IncidentCard() {
       const orphans = untaggedFor(created, sar.visible())
       const attached = await adoptOwn(created)
       const lkp = currentLkp(orphans)
-      const typedWater = lkp && (lkp.payload as LkpPayload).time_in_water
-      // The wizard says when they went in and the LKP does not: it does now.
-      if (lkp && created.incident_time && !typedWater && mayChange(lkp)) {
-        await sar.updateRecord(lkp.id, {
-          payload: { ...(lkp.payload as LkpPayload), time_in_water: created.incident_time },
-        })
-      }
-      // A logged LKP fills the position only when the wizard gave none.
-      if (lkp && created.lkp_lat == null) {
-        await incidents.updateIncident(created.id, {
-          lkp_lat: lkp.lat,
-          lkp_lng: lkp.lon,
-          lkp_time: lkp.recorded_at,
-          lkp_source: lkpSourceOf(lkp),
-          incident_time: created.incident_time ?? typedWater ?? lkp.recorded_at,
-        })
-      }
+      const patch = lkp && (await adoptLkp(created, lkp))
+      if (patch) await incidents.updateIncident(created.id, patch)
 
       if (rows.victims.length > 0) {
         await useVictims.getState().add(created.id, rows.victims, true)
@@ -359,11 +342,4 @@ export function IncidentCard() {
       )}
     </Card>
   )
-}
-
-function lkpSourceOf(lkp: SarRecord): string {
-  const source = (lkp.payload as LkpPayload).source
-  // RescueGPS marks field-originated GPS fixes as field_gps; the other two
-  // source names it takes as-is.
-  return source === 'gps' ? 'field_gps' : source
 }
