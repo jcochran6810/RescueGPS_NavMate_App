@@ -1209,7 +1209,9 @@ export function SatelliteMap({
                     return `${i === 0 ? 'M' : 'L'}${v.x.toFixed(1)},${v.y.toFixed(1)}`
                   })
                   .join(' ') + ' Z'
-              const first = project(a.ring[0].lat, a.ring[0].lon)
+              // A drift area's name goes at its northern end, clear of the names of the tasks inside it.
+              const corner = a.kind === 'drift' ? a.ring.reduce((n, p) => (p.lat > n.lat ? p : n)) : a.ring[0]
+              const first = project(corner.lat, corner.lon)
               const tone =
                 a.kind === 'drift'
                   ? 'stroke-orange-300 fill-orange-400/10'
