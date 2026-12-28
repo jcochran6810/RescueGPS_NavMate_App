@@ -190,3 +190,16 @@ The rules every session needs stayed in CLAUDE.md.
   `searchingNow` in `src/store/useIncidentShare.ts` stamps every shared fix with
   whether this crew had tapped Searching. Command counts only that part of the
   track, so a crew that never taps it has no as-searched track.
+- **A typed coordinate is read whole or refused.** `parseCoord`
+  (`src/lib/coords.ts`) matches the complete text, so nothing in it can be
+  skipped: a second letter, a sign behind the number, a comma ("29,42" is 29.42
+  or 29 degrees 42 minutes) or a word beside it is a refusal. `readBoxes` takes
+  one number a box, none left out in the middle, and asks for the minutes when
+  only whole degrees are in. The incident wizard's rows (`src/lib/wizard/rows.ts`)
+  read their positions through the same two functions, as the command system's
+  own strict reader does on its side.
+- **"Wearing a life jacket" has three answers.** No is `has_life_jacket: false`
+  with `life_jacket_type: 'none'`; not known is null, and is written, because the
+  column starts at false. A false on its own is a question nobody answered.
+  `jacketOf` and `jacketColumns` (`src/lib/survival.ts`) are the only reader and
+  writer; the wizard's camelCase answers go through the same two.

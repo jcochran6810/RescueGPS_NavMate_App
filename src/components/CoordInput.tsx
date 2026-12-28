@@ -4,8 +4,8 @@ import {
   explodeCoord,
   hasText,
   hemispheresAt,
-  needsHemisphere,
   readBoxes,
+  whyNotRead,
   type Boxes,
 } from '@/lib/coordBoxes'
 import { oddPosition } from '@/lib/positionCheck'
@@ -324,9 +324,7 @@ function AxisRow({
       </div>
       {invalid ? (
         <p className="mt-1 text-xs text-red-300">
-          {needsHemisphere(b, format)
-            ? `Press ${axis === 'lat' ? 'N or S' : 'E or W'} to finish the ${name.toLowerCase()}.`
-            : `This is not a ${name.toLowerCase()}. Check the ${format === 'dd' ? 'number' : 'degrees and minutes'}.`}
+          {whyNotRead(b, axis, format)}
         </p>
       ) : null}
     </div>

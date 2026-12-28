@@ -105,16 +105,19 @@ export function jacketOf(row: object): JacketCode {
   return has === true ? 'worn' : 'unknown'
 }
 
-/** The columns an answer is kept in, together. */
+/**
+ * The columns an answer is kept in, together. "Not known" is null, never left
+ * out: the column starts at false.
+ */
 export function jacketColumns(
   answer: PfdStatus,
   before: object = {},
-): { has_life_jacket: boolean; life_jacket_type: string } {
+): { has_life_jacket: boolean | null; life_jacket_type: string } {
   if (answer === 'no') return { has_life_jacket: false, life_jacket_type: 'none' }
   const type = String((before as { life_jacket_type?: unknown }).life_jacket_type ?? '')
   return answer === 'yes'
     ? { has_life_jacket: true, life_jacket_type: type === 'none' ? '' : type }
-    : { has_life_jacket: false, life_jacket_type: '' }
+    : { has_life_jacket: null, life_jacket_type: '' }
 }
 
 export type ImmersionPhase =

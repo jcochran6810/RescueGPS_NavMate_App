@@ -106,8 +106,9 @@ export interface VictimDraft {
   lower_clothing: string
   lower_clothing_color: string
   clothing_type: string
-  has_life_jacket: boolean
-  /** With the box above: 'none' is a confirmed "not wearing one" (lib/survival `jacketOf`). */
+  /** Null: nobody has said. */
+  has_life_jacket: boolean | null
+  /** With the answer above: 'none' is a confirmed "not wearing one" (lib/survival `jacketOf`). */
   life_jacket_type: string
   life_jacket_color: string
   life_jacket_has_reflective: boolean
@@ -133,7 +134,7 @@ export const EMPTY_VICTIM: VictimDraft = {
   lower_clothing: '',
   lower_clothing_color: '',
   clothing_type: '',
-  has_life_jacket: false,
+  has_life_jacket: null,
   life_jacket_type: '',
   life_jacket_color: '',
   life_jacket_has_reflective: false,
@@ -161,7 +162,10 @@ export interface VictimRow {
 /** A person as the form shows them. */
 export function draftOf(row: Record<string, unknown>): VictimDraft {
   const draft = Object.fromEntries(
-    Object.entries(EMPTY_VICTIM).map(([k, empty]) => [k, typeof empty === 'boolean' ? row[k] === true : String(row[k] ?? '')]),
+    Object.entries(EMPTY_VICTIM).map(([k, empty]) => [
+      k,
+      empty === null ? (row[k] ?? null) : typeof empty === 'boolean' ? row[k] === true : String(row[k] ?? ''),
+    ]),
   ) as unknown as VictimDraft
   return { ...draft, status: draft.status || 'missing' }
 }

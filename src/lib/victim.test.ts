@@ -11,7 +11,10 @@ import {
   SWIMMING_ABILITY,
   INTOXICATION,
   VICTIM_STATUS,
+  draftOf,
+  victimChanges,
 } from './victim'
+import { jacketColumns } from './survival'
 
 describe('victimRow', () => {
   /*
@@ -34,7 +37,8 @@ describe('victimRow', () => {
     }
     expect(row.incident_id).toBe('inc-1')
     expect(row.status).toBe('missing')
-    expect(row.has_life_jacket).toBe(false)
+    // Not "no": nobody has said. Written, because the column starts at false.
+    expect(row.has_life_jacket).toBeNull()
   })
 
   it('never invents a number from an empty or unreadable box', () => {
@@ -155,6 +159,17 @@ describe('victimUpdatePatch (the row is shared with the command wizard)', () => 
       weight_lbs: 180,
       weight_estimated: true,
     })
+  })
+
+  it('a life jacket: "not known" takes nothing away, a confirmed "no" goes as the two columns together', () => {
+    const said = (answer: 'yes' | 'no' | 'unknown') => ({ ...EMPTY_VICTIM, name: 'J. Doe', ...jacketColumns(answer) })
+    expect(victimUpdatePatch(said('unknown'), 'i')).toEqual({ name: 'J. Doe' })
+    expect(victimUpdatePatch(said('no'), 'i')).toEqual({ name: 'J. Doe', has_life_jacket: false, life_jacket_type: 'none' })
+    // The crew takes back a "yes" command has: that is a change.
+    expect(victimChanges(said('yes'), said('unknown'))).toEqual({ has_life_jacket: null })
+    // A row nobody was asked about, opened and saved, is left as it is.
+    const row = { has_life_jacket: false, life_jacket_type: null, name: 'J. Doe' }
+    expect(victimChanges(draftOf(row), { ...draftOf(row), age: '34' })).toEqual({ age: 34 })
   })
 
   it('an untouched form changes nothing', () => {

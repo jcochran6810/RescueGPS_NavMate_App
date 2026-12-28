@@ -56,10 +56,37 @@ export function needsHemisphere(b: Boxes, format: CoordFormat): boolean {
   return format !== 'dd' && b.hemi === '' && hasText(b, format)
 }
 
-/** Decimal degrees, or NaN when the boxes do not say one position. */
+/** The numbers in the boxes, one a box. A comma there can only be the decimal mark: some phones have no point on their number keys. */
+const numbers = (b: Boxes, format: CoordFormat) =>
+  (format === 'ddm' ? [b.a, b.b] : [b.a, b.b, b.c]).map((p) => p.trim().replace(',', '.'))
+
+/** Degrees with nothing after them are half a position, not one 48 NM away. */
+const missing = (parts: string[]): string[] => {
+  const last = parts.length - 1 - [...parts].reverse().findIndex((p) => p !== '')
+  const whole = !/\.\d/.test(parts[last] ?? '')
+  return ['degrees', 'minutes', 'seconds'].filter((_, i) => i < parts.length && parts[i] === '' && (i < last || whole))
+}
+
+/**
+ * Decimal degrees, or NaN when the boxes do not say one position. Seconds with
+ * the minutes left out would be read as minutes, and two numbers in one box as
+ * the next box's.
+ */
 export function readBoxes(b: Boxes, axis: Axis, format: CoordFormat): number {
   if (format === 'dd') return parseCoord(b.a.trim(), axis)
-  if (b.a.trim() === '' || b.hemi === '') return NaN
-  const parts = format === 'ddm' ? [b.a, b.b] : [b.a, b.b, b.c]
-  return parseCoord(parts.map((p) => p.trim()).filter((p) => p !== '').join(' ') + ' ' + b.hemi, axis)
+  const parts = numbers(b, format)
+  if (b.hemi === '' || missing(parts).length > 0) return NaN
+  const used = parts.filter((p) => p !== '')
+  if (!used.every((p) => /^\d+(\.\d*)?$/.test(p))) return NaN
+  return parseCoord(used.join(' ') + ' ' + b.hemi, axis)
+}
+
+/** Why what is typed on this axis is not a position yet, in plain words. */
+export function whyNotRead(b: Boxes, axis: Axis, format: CoordFormat): string {
+  const name = axis === 'lat' ? 'latitude' : 'longitude'
+  if (needsHemisphere(b, format)) return `Press ${axis === 'lat' ? 'N or S' : 'E or W'} to finish the ${name}.`
+  if (format === 'dd' && b.a.includes(',')) return 'Use a point, not a comma, for the decimals.'
+  const left = format === 'dd' ? [] : missing(numbers(b, format))
+  if (left.length > 0) return `Type the ${left.join(' and the ')} too, 0 if there are none.`
+  return `This is not a ${name}. Check the ${format === 'dd' ? 'number' : 'degrees and minutes'}.`
 }

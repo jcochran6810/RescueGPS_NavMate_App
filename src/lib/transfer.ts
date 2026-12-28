@@ -150,26 +150,17 @@ export function download(filename: string, body: string, mime: string): void {
 }
 
 /**
- * Number(), minus the coercions that would invent a coordinate: `''`, `null`,
- * `[]` and whitespace all become 0 otherwise, which reads as a real position
- * off the west coast of Africa instead of as missing data.
- */
-function toNumber(v: unknown): number {
-  if (typeof v === 'number') return v
-  if (typeof v !== 'string') return Number.NaN
-  const s = v.trim()
-  return s === '' ? Number.NaN : Number(s)
-}
-
-/**
- * A coordinate cell from an import: a plain number, or any text the strict
- * coordinate parser accepts — so a file carrying `27° 59' 16.3" N` imports
- * instead of being dropped row by row.
+ * A coordinate cell from an import: a number, or any text the strict
+ * coordinate parser accepts, so a file carrying `27° 59' 16.3" N` imports
+ * instead of being dropped row by row. Nothing is coerced: `''`, `null` and
+ * `[]` would become 0, which reads as a real position off the west coast of
+ * Africa instead of as missing data. The one form of its own is how a computer
+ * writes a number next to 0 ("-9e-7").
  */
 function toCoord(v: unknown, axis: Axis): number {
-  const n = toNumber(v)
-  if (Number.isFinite(n)) return n
-  return typeof v === 'string' ? parseCoord(v, axis) : Number.NaN
+  if (typeof v === 'number') return v
+  if (typeof v !== 'string') return Number.NaN
+  return /^\s*-?\d(\.\d+)?e-\d+\s*$/i.test(v) ? Number(v) : parseCoord(v, axis)
 }
 
 function isValidLatLon(lat: number, lon: number): boolean {

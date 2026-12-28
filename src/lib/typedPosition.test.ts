@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { EMPTY_BOXES, explodeCoord, hasText, hemispheresAt, needsHemisphere, readBoxes, type Boxes } from './coordBoxes'
+import { EMPTY_BOXES, explodeCoord, hasText, hemispheresAt, needsHemisphere, readBoxes, whyNotRead, type Boxes } from './coordBoxes'
 import { accuracyNote, farAwayNM, fixErrorNM, fixQuality, oddPosition, withAccuracy } from './positionCheck'
 import type { CoordFormat } from '@/store/useCoordFormat'
 import type { Axis } from './coords'
@@ -46,6 +46,33 @@ describe('typing a position', () => {
     for (const f of ['dd', 'ddm', 'dms'] as const) expect(explodeCoord(NaN, 'lon', f)).toEqual(EMPTY_BOXES)
     expect(hasText(EMPTY_BOXES, 'ddm')).toBe(false)
     expect(hasText({ ...EMPTY_BOXES, hemi: 'W' }, 'ddm')).toBe(false)
+  })
+
+  it('one number a box, none left out in the middle, and never half a position', () => {
+    const b = (a: string, m: string, c = '', hemi = 'W'): Boxes => ({ a, b: m, c, hemi })
+    // 94 + 48/60 + 42/3600 = 94.811667.
+    expect(readBoxes(b('94', '48', '42'), 'lon', 'dms')).toBeCloseTo(-94.811667, 6)
+    // Seconds with no minutes would be read as 42 minutes, 47 NM away.
+    expect(readBoxes(b('94', '', '42'), 'lon', 'dms')).toBeNaN()
+    expect(readBoxes(b('94 48', '42'), 'lon', 'ddm')).toBeNaN()
+    expect(readBoxes(b('94', ''), 'lon', 'ddm')).toBeNaN()
+    expect(readBoxes(b('94', '48'), 'lon', 'dms')).toBeNaN()
+    // Decimals say there is nothing smaller to come.
+    expect(readBoxes(b('94.8117', ''), 'lon', 'ddm')).toBeCloseTo(-94.8117, 9)
+    expect(readBoxes(b('94', '48.7'), 'lon', 'dms')).toBeCloseTo(-94.811667, 6)
+    // A phone whose number keys have only a comma.
+    expect(readBoxes(b('94', '48,7'), 'lon', 'ddm')).toBeCloseTo(-94.811667, 6)
+    expect(readBoxes(b('94', '48,7,1'), 'lon', 'ddm')).toBeNaN()
+  })
+
+  it('says what is wrong with it', () => {
+    const b = (a: string, m = '', c = '', hemi = 'W'): Boxes => ({ a, b: m, c, hemi })
+    expect(whyNotRead(b('94'), 'lon', 'ddm')).toBe('Type the minutes too, 0 if there are none.')
+    expect(whyNotRead(b('94', '', '42'), 'lon', 'dms')).toBe('Type the minutes too, 0 if there are none.')
+    expect(whyNotRead(b('94'), 'lon', 'dms')).toBe('Type the minutes and the seconds too, 0 if there are none.')
+    expect(whyNotRead(b('94', '48.7', '', ''), 'lon', 'ddm')).toBe('Press E or W to finish the longitude.')
+    expect(whyNotRead(b('-94,81', '', '', ''), 'lon', 'dd')).toBe('Use a point, not a comma, for the decimals.')
+    expect(whyNotRead(b('94', '75'), 'lon', 'ddm')).toBe('This is not a longitude. Check the degrees and minutes.')
   })
 
   it('still refuses what the strict parser refuses', () => {

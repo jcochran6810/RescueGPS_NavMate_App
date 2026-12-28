@@ -11,15 +11,19 @@ import { toast } from '@/store/useToast'
 import type { Answers } from '@/lib/wizard/rows'
 import {
   INCIDENT_TYPE_CHOICES,
+  LIFE_JACKET_ANSWERS,
   VICTIM_FIELDS,
   emptyVictim,
   fieldShown,
   fieldsFor,
+  lifeJacketAnswer,
   missingAnswers,
   optionsFor,
   stepsFor,
   typedPosition,
+  withConditions,
   withFixNote,
+  withLifeJacket,
   withTypedPosition,
   type MissingAnswer,
   type WizardField,
@@ -215,27 +219,34 @@ function FieldInput({
   const set = (patch: Answers) => onChange({ ...answers, ...patch })
   const k = field.key
   switch (field.kind) {
-    case 'yesno':
+    case 'yesno': {
+      const jacket = k === 'hasLifeJacket'
+      const choices = jacket
+        ? LIFE_JACKET_ANSWERS
+        : [{ value: true, label: field.yes ?? 'Yes' }, { value: false, label: field.no ?? 'No' }]
+      const said = jacket ? lifeJacketAnswer(answers) : answers[k]
       return (
-        <Labelled label={field.label}>
-          <div className="flex gap-2">
-            {[true, false].map((v) => (
+        <div className="space-y-1">
+          <span className="block text-xs font-semibold text-slate-300">{field.label}</span>
+          <div className="flex gap-2" role="group" aria-label={field.label}>
+            {choices.map(({ value, label }) => (
               <button
-                key={String(v)}
+                key={label}
                 type="button"
-                aria-pressed={answers[k] === v}
-                onClick={() => set({ [k]: v })}
+                aria-pressed={said === value}
+                onClick={() => onChange(jacket ? withLifeJacket(answers, value) : { ...answers, [k]: value })}
                 className={
                   'min-h-11 flex-1 rounded-xl border px-3 text-sm font-semibold ' +
-                  (answers[k] === v ? 'border-sky-400/60 bg-sky-500/15 text-sky-200' : 'border-white/10 text-slate-300')
+                  (said === value ? 'border-sky-400/60 bg-sky-500/15 text-sky-200' : 'border-white/10 text-slate-300')
                 }
               >
-                {v ? field.yes ?? 'Yes' : field.no ?? 'No'}
+                {label}
               </button>
             ))}
           </div>
-        </Labelled>
+        </div>
       )
+    }
     case 'position':
       return <PositionInput field={field} answers={answers} onChange={onChange} onUnfinished={onUnfinished} />
     case 'select':
@@ -339,10 +350,7 @@ function FieldInput({
                   type="button"
                   aria-pressed={on}
                   onClick={() => {
-                    const codes = on ? picked.filter((c) => c !== o.value) : [...picked, o.value]
-                    // RescueGPS keeps the names as text beside the codes.
-                    const names = opts.filter((x) => codes.includes(x.value)).map((x) => x.label).join('; ')
-                    set({ [k]: codes, medicalConditions: names })
+                    onChange(withConditions(answers, on ? picked.filter((c) => c !== o.value) : [...picked, o.value]))
                   }}
                   className={
                     'rounded-lg border px-2 py-1 text-xs ' +

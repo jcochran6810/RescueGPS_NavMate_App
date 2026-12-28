@@ -12,8 +12,8 @@ process.env.TZ = 'UTC'
 import { describe, expect, it } from 'vitest'
 import fixtures from './wizardContract.fixtures.json'
 import schema from './wizardSchema.json'
-import { wizardRowsFromAnswers, type Answers } from './rows'
-import { initialAnswers, missingAnswers, stepsFor, withPosition, withFixNote, withTypedPosition, typedPosition, fieldsFor } from './answers'
+import { areaBoundsFromFormData, getCoordinatesFromFormData, wizardRowsFromAnswers, type Answers } from './rows'
+import { emptyVictim, initialAnswers, lifeJacketAnswer, withConditions, withLifeJacket, missingAnswers, stepsFor, withPosition, withFixNote, withTypedPosition, typedPosition, fieldsFor } from './answers'
 import { EMPTY_BOXES, readBoxes } from '@/lib/coordBoxes'
 
 type Case = (typeof fixtures.cases)[number]
@@ -114,5 +114,80 @@ describe('the wizard on this phone', () => {
     expect(missingAnswers(a).map((m) => m.key)).toEqual(
       expect.arrayContaining(['positionKnown', 'positionSource', 'activity', 'incidentTime', 'lastSeenTime']),
     )
+  })
+})
+
+describe('a position in the answers is read the strict way', () => {
+  const at = (over: Answers) => getCoordinatesFromFormData({ ...initialAnswers(), ...over })
+  const nowhere = { lat: null, lng: null }
+
+  it('the same place in all three formats, by hand', () => {
+    // 42.245 min = 42 min 14.7 s; 0.957 min = 57.42 s. 29 + 42.245/60 = 29.7040833; 95 + 0.957/60 = 95.01595.
+    for (const p of [
+      at({ lkpLatDeg: '29.7040833', lkpLngDeg: '95.01595' }),
+      at({ coordinateFormat: 'DDM', lkpLatDegDDM: '29', lkpLatMin: '42.245', lkpLngDegDDM: '95', lkpLngMin: '0.957' }),
+      at({ coordinateFormat: 'DMS', lkpLatDegDMS: '29', lkpLatMinDMS: '42', lkpLatSec: '14.7', lkpLngDegDMS: '95', lkpLngMinDMS: '0', lkpLngSec: '57.42' }),
+    ]) {
+      expect(p.lat).toBeCloseTo(29.7040833, 6)
+      expect(p.lng).toBeCloseTo(-95.01595, 6)
+    }
+  })
+
+  it('a minus sign beside W is west, not back to east; beside E it is not a position', () => {
+    expect(at({ lkpLatDeg: '29.7', lkpLngDeg: '-95.3' })).toEqual({ lat: 29.7, lng: -95.3 })
+    expect(at({ lkpLatDeg: '29.7', lkpLngDeg: '-95.3', lkpLngDir: 'E' })).toEqual(nowhere)
+    expect(at({ lkpLatDeg: '29.7', lkpLngDeg: '95.3 W', lkpLngDir: '' })).toEqual({ lat: 29.7, lng: -95.3 })
+    expect(at({ lkpLatDeg: '29.7', lkpLngDeg: '95.3', lkpLngDir: '' })).toEqual(nowhere)
+  })
+
+  it('what cannot be read gives no position: never its first digits, never an older one', () => {
+    for (const bad of ['29.3o', '29,35', '29.3.5', '291', '29 75']) {
+      expect(at({ lkpLatDeg: bad, lkpLngDeg: '95.1', lkpLat: 29, lkpLng: -95 }), bad).toEqual(nowhere)
+    }
+    // One half only.
+    expect(at({ lkpLatDeg: '29.5', lkpLngDeg: '' })).toEqual(nowhere)
+    // Minutes left out are asked for, not taken as 0.
+    expect(at({ coordinateFormat: 'DDM', lkpLatDegDDM: '29', lkpLatMin: '', lkpLngDegDDM: '95', lkpLngMin: '1.5' })).toEqual(nowhere)
+  })
+
+  it('the equator and Greenwich are places too', () => {
+    expect(at({ lkpLatDeg: '0', lkpLngDeg: '0', lkpLat: 5, lkpLng: 5 })).toEqual({ lat: 0, lng: 0 })
+  })
+
+  it('an area: four sides the right way round, and its middle also across the date line', () => {
+    const area = { ...initialAnswers(), areaNorthLat: '29.5', areaNorthLatDir: 'N', areaSouthLat: '29.2', areaSouthLatDir: 'N', areaWestLng: '94.75', areaWestLngDir: 'W', areaEastLng: '94.5', areaEastLngDir: 'W' }
+    expect(areaBoundsFromFormData(area)).toEqual({ north: 29.5, south: 29.2, west: -94.75, east: -94.5 })
+    expect(areaBoundsFromFormData({ ...area, areaNorthLat: '29.2', areaSouthLat: '29.5' })).toBeNull()
+    expect(areaBoundsFromFormData({ ...area, areaWestLng: '94.5', areaEastLng: '94.75' })).toBeNull()
+    expect(areaBoundsFromFormData({ ...area, areaEastLng: '' })).toBeNull()
+    const across = { ...area, areaNorthLat: '17', areaNorthLatDir: 'S', areaSouthLat: '19', areaSouthLatDir: 'S', areaWestLng: '178', areaWestLngDir: 'E', areaEastLng: '179', areaEastLngDir: 'W' }
+    // From 178 E over 180 to 179 W is 3 degrees; the middle is 179.5 E.
+    expect(wizardRowsFromAnswers({ ...across, incidentType: 'missing_vessel' }).incident).toMatchObject({ lkp_lat: -18, lkp_lng: 179.5 })
+  })
+})
+
+describe('wearing a life jacket: yes, no, not known', () => {
+  const saved = (v: Answers) => {
+    const { victims } = wizardRowsFromAnswers({ ...initialAnswers(), incidentType: 'missing_person_piw', victims: [{ ...v, name: 'One' }] })
+    return [victims[0].has_life_jacket, victims[0].life_jacket_type]
+  }
+  it('starts at not known, and is saved as not known, never as "no"', () => {
+    expect(lifeJacketAnswer(emptyVictim())).toBeNull()
+    expect(saved(emptyVictim())).toEqual([null, null])
+    // A form begun on an older version of this app, which started at "no".
+    expect(lifeJacketAnswer({ ...emptyVictim(), hasLifeJacket: false })).toBeNull()
+    expect(saved({ ...emptyVictim(), hasLifeJacket: false })).toEqual([null, null])
+  })
+  it('"no" is false with the type none, "yes" keeps its type, and taking it back clears both', () => {
+    const no = withLifeJacket(emptyVictim(), false)
+    expect(saved(no)).toEqual([false, 'none'])
+    expect(lifeJacketAnswer(no)).toBe(false)
+    const yes = { ...withLifeJacket(no, true), lifeJacketType: 'type_ii', lifeJacketColor: 'orange' }
+    expect(saved(yes)).toEqual([true, 'type_ii'])
+    expect(withLifeJacket(yes, null)).toMatchObject({ hasLifeJacket: null, lifeJacketType: '', lifeJacketColor: '' })
+  })
+  it('"no personal flotation device" on the conditions list answers it, unless somebody has', () => {
+    expect(saved(withConditions(emptyVictim(), ['no_pfd']))).toEqual([false, 'none'])
+    expect(lifeJacketAnswer(withConditions(withLifeJacket(emptyVictim(), true), ['no_pfd']))).toBe(true)
   })
 })

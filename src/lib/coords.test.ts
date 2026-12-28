@@ -28,8 +28,41 @@ describe('parseCoord', () => {
     expect(parseCoord(`82° 26.827' W`, 'lon')).toBeCloseTo(-82.447117, 5)
   })
 
-  it('accepts a decimal comma', () => {
-    expect(parseCoord('27,98785', 'lat')).toBeCloseTo(27.98785, 6)
+  it('reads the ways a position is written down, and nothing is lost', () => {
+    // 27 + 59/60 + 16.3/3600 = 27.987861; 82 + 26.827/60 = 82.447117.
+    for (const t of [`27\u00ba59\u203216.3\u2033N`, '27:59:16.3 N', '27-59-16.3 N', 'N 27 59 16.3', `27° 59' 16.3'' north`, '27 59 16.3']) {
+      expect(parseCoord(t, 'lat'), t).toBeCloseTo(27.987861, 6)
+    }
+    for (const t of ['82 26.827 W', 'W82°26.827', '-82 26.827', '\u221282 26.827', '\u201382 26.827', '82 26.827 west']) {
+      expect(parseCoord(t, 'lon'), t).toBeCloseTo(-82.447117, 6)
+    }
+    expect(parseCoord('.5', 'lat')).toBe(0.5)
+    expect(parseCoord('27.', 'lat')).toBe(27)
+    expect(Object.is(parseCoord('0 S', 'lat'), 0)).toBe(true)
+  })
+
+  it.each([
+    ['a comma is a decimal mark to one reader and a separator to another', '29,42', 'lat'],
+    ['a comma with many decimals too', '27,98785', 'lat'],
+    ['two letters that disagree', '27 30 N S', 'lat'],
+    ['seconds written with an s, which is also South', '27d30m16s N', 'lat'],
+    ['a letter of the other axis after the right one', '95 0.96 W N', 'lon'],
+    ['a whole position in one box', '29.7 N 95.0 W', 'lon'],
+    ['a letter in the middle', '27 N 30', 'lat'],
+    ['a plus or minus beside a letter', '+27 N', 'lat'],
+    ['two signs', '-27 -30', 'lat'],
+    ['a sign behind the number', '27.5-', 'lat'],
+    ['a dash with spaces round it', '27 - 30', 'lat'],
+    ['minutes without degrees', `42'`, 'lat'],
+    ['words beside it', '27.5 ft', 'lat'],
+    ['a number of a computer', '1e1', 'lon'],
+    ['degrees and minutes run together', '2942.245', 'lat'],
+    ['degrees and minutes run together, short', '0942.2', 'lon'],
+    ['two decimal points', '29.3.5', 'lat'],
+    ['decimals before the seconds', '29 42.2 14', 'lat'],
+    ['a sentence with one number in it', 'about 27', 'lat'],
+  ] as const)('refuses %s: "%s"', (_, text, axis) => {
+    expect(parseCoord(text, axis)).toBeNaN()
   })
 
   it('rejects a hemisphere from the wrong axis', () => {

@@ -8,64 +8,80 @@
 
 export type Axis = 'lat' | 'lon'
 
-const NUMBER_TOKEN = /\d+(?:[.,]\d+)?/g
-
 function hemisphereFor(dd: number, axis: Axis): string {
   if (axis === 'lat') return dd >= 0 ? 'N' : 'S'
   return dd >= 0 ? 'E' : 'W'
 }
 
+/** Every dash, degree mark and prime people and devices write, as one of each. */
+const plain = (raw: string) =>
+  raw
+    .replace(/[\s\u200b\ufeff]+/g, ' ')
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/[\u00ba\u02da]/g, '\u00b0')
+    .replace(/[\u2033\u201c\u201d]|''|\u2032\u2032|\u2019\u2019/g, '"')
+    .replace(/[\u2032\u2018\u2019]/g, "'")
+    .toUpperCase()
+    .replace(/\bNORTH\b/g, 'N')
+    .replace(/\bSOUTH\b/g, 'S')
+    .replace(/\bEAST\b/g, 'E')
+    .replace(/\bWEST\b/g, 'W')
+    .trim()
+
+// Without its sign and letter. Only the last number may have decimals.
+const NUM = String.raw`(\d{1,3})`
+const LAST = String.raw`(\d{1,2}(?:\.\d*)?)`
+const DEG_SEP = String.raw`(?:\s?°\s?|\s?:\s?|-|\s)`
+const MIN_SEP = String.raw`(?:\s?'\s?|\s?:\s?|-|\s)`
+const SHAPES = [
+  /^(\d{1,3}(?:\.\d*)?|\.\d+)\s?°?$/,
+  new RegExp(`^${NUM}${DEG_SEP}${LAST}\\s?'?$`),
+  new RegExp(`^${NUM}${DEG_SEP}(\\d{1,2})${MIN_SEP}${LAST}\\s?"?$`),
+]
+
 /**
  * Parse a coordinate written in DD, DMS or DDM. Returns decimal degrees, or
  * NaN if the text is not a coordinate on this axis.
  *
+ * The whole text has to read as one coordinate: nothing in it is skipped.
  * Deliberately strict about things that are ambiguous rather than merely
- * unusual: "-27 N" contradicts itself, "27 75.0" has impossible minutes, and
- * "27.5 30" mixes a fractional degree with a minutes field. All are rejected
- * instead of being silently reinterpreted — a wrong coordinate that looks
- * plausible is the worst outcome for a rescue crew.
+ * unusual: "-27 N" contradicts itself, "27 30 16 S N" has two letters, "27 75.0"
+ * has impossible minutes, "27.5 30" mixes a fractional degree with a minutes
+ * field, and "29,42" is 29.42 to one reader and 29 degrees 42 minutes to
+ * another. All are rejected instead of being silently reinterpreted: a wrong
+ * coordinate that looks plausible is the worst outcome for a rescue crew.
  */
 export function parseCoord(raw: string | null | undefined, axis: Axis): number {
   if (raw == null) return NaN
-  let s = String(raw).trim()
-  if (s === '') return NaN
+  let s = plain(String(raw))
 
-  let sign = 1
-
-  const hemi = s.match(/[NSEW]/i)
-  if (hemi) {
-    const h = hemi[0].toUpperCase()
-    if (axis === 'lat' && (h === 'E' || h === 'W')) return NaN
-    if (axis === 'lon' && (h === 'N' || h === 'S')) return NaN
-    if (h === 'S' || h === 'W') sign = -1
-    s = s.replace(/[NSEW]/gi, ' ')
+  const letters = s.match(/[A-Z]/g) ?? []
+  const [plus, minus] = axis === 'lat' ? ['N', 'S'] : ['E', 'W']
+  let negative = false
+  if (letters.length > 0) {
+    // One letter, of this axis, in front or behind.
+    if (letters.length > 1 || (letters[0] !== plus && letters[0] !== minus)) return NaN
+    negative = letters[0] === minus
+    if (s.startsWith(letters[0])) s = s.slice(1).trim()
+    else if (s.endsWith(letters[0])) s = s.slice(0, -1).trim()
+    else return NaN
+  }
+  if (/^[-+]/.test(s)) {
+    // A sign alongside an explicit hemisphere says it twice, or contradicts it.
+    if (letters.length > 0) return NaN
+    negative = s[0] === '-'
+    s = s.slice(1).trim()
   }
 
-  if (/^\s*[-−]/.test(s)) {
-    // A leading minus alongside an explicit hemisphere is contradictory.
-    if (hemi) return NaN
-    sign = -1
-  }
-  s = s.replace(/[-−+]/g, ' ')
+  const m = SHAPES.map((shape) => shape.exec(s)).find((x) => x !== null)
+  if (!m) return NaN
+  const [deg, min = 0, sec = 0] = m.slice(1).map(Number)
+  if (min >= 60 || sec >= 60) return NaN
 
-  const tokens = s.match(NUMBER_TOKEN)
-  if (!tokens || tokens.length === 0 || tokens.length > 3) return NaN
-
-  const nums = tokens.map((t) => Number(t.replace(',', '.')))
-  if (nums.some((n) => !Number.isFinite(n))) return NaN
-
-  const [deg, min = 0, sec = 0] = nums
-
-  // Only the last field present may be fractional.
-  if (tokens.length > 1 && !Number.isInteger(deg)) return NaN
-  if (tokens.length > 2 && !Number.isInteger(min)) return NaN
-  if (min < 0 || min >= 60) return NaN
-  if (sec < 0 || sec >= 60) return NaN
-
-  const dd = sign * (deg + min / 60 + sec / 3600)
-  const limit = axis === 'lat' ? 90 : 180
-  if (!Number.isFinite(dd) || Math.abs(dd) > limit) return NaN
-  return dd
+  const size = deg + min / 60 + sec / 3600
+  if (!Number.isFinite(size) || size > (axis === 'lat' ? 90 : 180)) return NaN
+  // Never -0, which would print with the wrong letter.
+  return negative && size !== 0 ? -size : size
 }
 
 /** Decimal degrees, e.g. `27.987850`. */

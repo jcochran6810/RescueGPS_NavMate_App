@@ -17,6 +17,9 @@
  * The answers are RescueGPS's wizard form fields (camelCase), not NavMate's
  * own types, so the two apps share one answer format end to end.
  */
+import { readBoxes } from '@/lib/coordBoxes'
+import { parseCoord, type Axis } from '@/lib/coords'
+import { jacketOf, pfdOf } from '@/lib/survival'
 import schema from './wizardSchema.json'
 
 export type Answers = Record<string, unknown> & { victims?: Answers[] }
@@ -89,77 +92,64 @@ const normalizeIncidentType = (v: unknown): string => {
 }
 
 const s = (v: unknown): string => (v === null || v === undefined ? '' : String(v))
-const truthy = (v: unknown): boolean => !!v
 
-/** Approximate-area boundaries in decimal degrees (DD / DDM / DMS), or null. */
-export function areaBoundsFromFormData(fd: Answers) {
-  const format = s(fd.coordinateFormat) || 'DD'
-  const num = (x: unknown) => {
-    const n = parseFloat(s(x))
-    return Number.isFinite(n) ? Math.abs(n) : null
-  }
-  const v = (prefix: string) => {
-    let deg: number | null
-    if (format === 'DDM') {
-      const d = num(fd[`${prefix}Deg`])
-      const m = num(fd[`${prefix}Min`])
-      deg = d == null ? null : d + (m ?? 0) / 60
-    } else if (format === 'DMS') {
-      const d = num(fd[`${prefix}Deg`])
-      const m = num(fd[`${prefix}Min`])
-      const sec = num(fd[`${prefix}Sec`])
-      deg = d == null ? null : d + (m ?? 0) / 60 + (sec ?? 0) / 3600
-    } else {
-      deg = num(fd[prefix])
-    }
-    if (deg == null) return null
-    const dir = fd[`${prefix}Dir`]
-    return dir === 'S' || dir === 'W' ? -deg : deg
-  }
-  const north = v('areaNorthLat')
-  const south = v('areaSouthLat')
-  const east = v('areaEastLng')
-  const west = v('areaWestLng')
-  return north != null && south != null && east != null && west != null ? { north, south, east, west } : null
+/** The boxes one latitude or longitude is typed in, by the format they are in. */
+function axisBoxes(fd: Answers, prefix: string, format: string): unknown[] {
+  const lkp = prefix === 'lkpLat' || prefix === 'lkpLng'
+  const names =
+    format === 'DDM' ? (lkp ? ['DegDDM', 'Min'] : ['Deg', 'Min'])
+      : format === 'DMS' ? (lkp ? ['DegDMS', 'MinDMS', 'Sec'] : ['Deg', 'Min', 'Sec'])
+        : [lkp ? 'Deg' : '']
+  return names.map((n) => fd[prefix + n])
 }
 
-/** The LKP from the format-specific fields, else the direct lkpLat/lkpLng. */
-export function getCoordinatesFromFormData(fd: Answers): { lat: number | null; lng: number | null } {
-  const format = s(fd.coordinateFormat) || 'DD'
-  const pf = (x: unknown) => parseFloat(s(x))
-  let lat: number | null = null
-  let lng: number | null = null
-  if (format === 'DD') {
-    if (truthy(fd.lkpLatDeg)) {
-      lat = pf(fd.lkpLatDeg)
-      if (fd.lkpLatDir === 'S') lat = -lat
-    }
-    if (truthy(fd.lkpLngDeg)) {
-      lng = pf(fd.lkpLngDeg)
-      if (fd.lkpLngDir === 'W') lng = -lng
-    }
-  } else if (format === 'DDM') {
-    if (truthy(fd.lkpLatDegDDM) && truthy(fd.lkpLatMin)) {
-      lat = pf(fd.lkpLatDegDDM) + pf(fd.lkpLatMin) / 60
-      if (fd.lkpLatDir === 'S') lat = -lat
-    }
-    if (truthy(fd.lkpLngDegDDM) && truthy(fd.lkpLngMin)) {
-      lng = pf(fd.lkpLngDegDDM) + pf(fd.lkpLngMin) / 60
-      if (fd.lkpLngDir === 'W') lng = -lng
-    }
-  } else if (format === 'DMS') {
-    if (truthy(fd.lkpLatDegDMS) && truthy(fd.lkpLatMinDMS) && truthy(fd.lkpLatSec)) {
-      lat = pf(fd.lkpLatDegDMS) + pf(fd.lkpLatMinDMS) / 60 + pf(fd.lkpLatSec) / 3600
-      if (fd.lkpLatDir === 'S') lat = -lat
-    }
-    if (truthy(fd.lkpLngDegDMS) && truthy(fd.lkpLngMinDMS) && truthy(fd.lkpLngSec)) {
-      lng = pf(fd.lkpLngDegDMS) + pf(fd.lkpLngMinDMS) / 60 + pf(fd.lkpLngSec) / 3600
-      if (fd.lkpLngDir === 'W') lng = -lng
-    }
+/**
+ * One latitude or longitude of the answers, read by this app's one strict
+ * reader (lib/coords): decimal degrees, null when nothing is typed, NaN when
+ * what is typed cannot be read. The letter beside the boxes counts unless the
+ * text has a sign or letter of its own; when the two disagree it is not a
+ * position.
+ */
+function typedAxis(fd: Answers, prefix: string, axis: Axis): number | null {
+  const boxes = axisBoxes(fd, prefix, s(fd.coordinateFormat) || 'DD').map((v) => s(v).trim())
+  if (boxes.every((b) => b === '')) return null
+  const dir = s(fd[`${prefix}Dir`])
+  if (boxes.length > 1) {
+    return readBoxes({ a: boxes[0], b: boxes[1], c: boxes[2] ?? '', hemi: dir }, axis, boxes.length === 2 ? 'ddm' : 'dms')
   }
-  if (!lat && truthy(fd.lkpLat)) lat = pf(fd.lkpLat)
-  if (!lng && truthy(fd.lkpLng)) lng = pf(fd.lkpLng)
-  return { lat, lng }
+  const [text] = boxes
+  // It takes a letter behind it: it has no sign and no letter of its own.
+  if (Number.isFinite(parseCoord(`${text} ${axis === 'lat' ? 'N' : 'E'}`, axis))) return dir === '' ? NaN : parseCoord(`${text} ${dir}`, axis)
+  const own = parseCoord(text, axis)
+  return dir !== '' && own !== 0 && own < 0 !== (dir === 'S' || dir === 'W') ? NaN : own
+}
+
+/** Does an area reach across the 180 degree line (west side 179 E, east side 179 W)? */
+const crossesDateLine = (b: { east: number; west: number }) => b.east < b.west && b.east + 360 - b.west < 180
+
+/** Approximate-area boundaries in decimal degrees, or null: all four sides, the right way round, or none. */
+export function areaBoundsFromFormData(fd: Answers) {
+  const north = typedAxis(fd, 'areaNorthLat', 'lat')
+  const south = typedAxis(fd, 'areaSouthLat', 'lat')
+  const east = typedAxis(fd, 'areaEastLng', 'lon')
+  const west = typedAxis(fd, 'areaWestLng', 'lon')
+  if (north === null || south === null || east === null || west === null) return null
+  const bounds = { north, south, east, west }
+  if (!Object.values(bounds).every(Number.isFinite)) return null
+  return north > south && (east > west || crossesDateLine(bounds)) ? bounds : null
+}
+
+/** The LKP from the format-specific fields, else the direct lkpLat/lkpLng; nulls when it cannot be read. */
+export function getCoordinatesFromFormData(fd: Answers): { lat: number | null; lng: number | null } {
+  let lat = typedAxis(fd, 'lkpLat', 'lat')
+  let lng = typedAxis(fd, 'lkpLng', 'lon')
+  if (lat === null && lng === null) {
+    // Nothing in the boxes: the direct pair (map, GPS).
+    const direct = (v: unknown, axis: Axis) => (typeof v === 'number' ? v : parseCoord(s(v), axis))
+    lat = direct(fd.lkpLat, 'lat')
+    lng = direct(fd.lkpLng, 'lon')
+  }
+  return lat !== null && lng !== null && Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : { lat: null, lng: null }
 }
 
 /** The wizard's date + hour + minute fields (device clock) as an ISO time, or null. */
@@ -185,6 +175,7 @@ export function wizardIncidentFromAnswers(
   if ((lat == null || lng == null) && bounds) {
     lat = (bounds.north + bounds.south) / 2
     lng = (bounds.east + bounds.west) / 2
+    if (crossesDateLine(bounds)) lng += lng > 0 ? -180 : 180
   }
   // A number no place on earth has is not sent: the incident would be refused
   // whole, or filed in the wrong place.
@@ -346,6 +337,30 @@ export function victimHasData(v: Answers = {}): boolean {
   })
 }
 
+/** What a list of conditions says besides them: a note of either app, not a condition. */
+const AGE_ESTIMATED = 'age is an estimate'
+
+/** The medical text besides the picked codes: it holds their names or codes next to whatever was typed. */
+function medicalTextBesidesCodes(text: unknown, codes: unknown[]): string {
+  let rest = s(text)
+  for (const c of schema.options.MEDICAL_CONDITIONS) {
+    if (!codes.includes(c.value)) continue
+    for (const known of [c.label, c.value]) rest = rest.split(known).join('')
+  }
+  return rest.split(/[;,]/).map((x) => x.trim()).filter(Boolean).join(', ')
+}
+
+/** The life jacket answer of a person: true, false, or null for "not known" (lib/survival `jacketOf`). */
+const jacketAnswer = (v: Answers) => pfdOf(jacketOf({ has_life_jacket: v.hasLifeJacket, life_jacket_type: v.lifeJacketType }))
+
+/** The column for it. Always written, as null when not known: the column starts at "no". */
+function lifeJacketColumn(v: Answers): boolean | null {
+  const said = jacketAnswer(v)
+  if (said !== 'unknown') return said === 'yes'
+  // Two answers that disagree are kept as they are, so nothing is rewritten.
+  return v.lifeJacketType && typeof v.hasLifeJacket === 'boolean' ? v.hasLifeJacket : null
+}
+
 /** RescueGPS toDbVictim: the victims row for a person (no id / incident_id). */
 export function toDbVictim(victim: Answers): Row {
   const heightFt = victim.heightFt ?? victim.heightFeet
@@ -378,7 +393,7 @@ export function toDbVictim(victim: Answers): Row {
     upper_clothing_color: victim.upperClothingColor || null,
     lower_clothing: victim.lowerClothing || null,
     lower_clothing_color: victim.lowerClothingColor || null,
-    has_life_jacket: victim.hasLifeJacket || false,
+    has_life_jacket: lifeJacketColumn(victim),
     life_jacket_color: victim.lifeJacketColor || null,
     life_jacket_type: victim.lifeJacketType || null,
     victim_state: victim.victimState || null,
@@ -394,8 +409,12 @@ export function toDbVictim(victim: Answers): Row {
     life_jacket_has_reflective: typeof reflective === 'boolean' ? reflective : null,
     medical_condition_codes: ontologyMedicalCodes(victim.medicalConditionCodes),
     medical_conditions: (() => {
-      const arr: unknown[] = codes.length > 0 ? [...codes] : victim.medicalConditions ? [victim.medicalConditions] : []
+      const arr: unknown[] =
+        codes.length > 0
+          ? [...codes, medicalTextBesidesCodes(victim.medicalConditions, codes)].filter(Boolean)
+          : victim.medicalConditions ? [victim.medicalConditions] : []
       if (victim.medicalNotes) arr.push(`notes: ${s(victim.medicalNotes)}`)
+      if (victim.ageEstimate === true) arr.push(AGE_ESTIMATED)
       return arr
     })(),
   }

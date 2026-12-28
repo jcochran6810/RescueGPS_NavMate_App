@@ -8,6 +8,7 @@
  * blocks: what is missing is shown, the incident opens anyway, and command
  * reopens the same wizard in RescueGPS to fill it in.
  */
+import { jacketOf, pfdOf } from '@/lib/survival'
 import { WIZARD_SCHEMA as schema, type Answers } from './rows'
 
 export type FieldKind =
@@ -69,11 +70,47 @@ export function emptyVictim(): Answers {
     name: '', age: '', ageEstimate: false, gender: '', weight: '', weightEstimate: false,
     heightFeet: '', heightInches: '', heightEstimate: false,
     upperClothing: '', upperClothingColor: '', lowerClothing: '', lowerClothingColor: '',
-    hasLifeJacket: false, lifeJacketType: '', lifeJacketColor: '', lifeJacketReflective: false,
+    hasLifeJacket: null, lifeJacketType: '', lifeJacketColor: '', lifeJacketReflective: false,
     victimState: '', waterActivity: '', seaState: '',
     medicalConditions: '', medicalConditionCodes: [], medicalNotes: '', injuries: '',
     hypothermiaRisk: '', fatigue: '', fitnessStatus: '', swimmingAbility: '',
   }
+}
+
+/** The three answers to "Wearing a life jacket?" (RescueGPS LifeJacketAnswer.jsx). */
+export const LIFE_JACKET_ANSWERS = [
+  { value: true, label: 'Yes' },
+  { value: false, label: 'No' },
+  { value: null, label: 'Not known' },
+]
+
+/**
+ * Which of the three a person's answers say. A "no" without the type 'none' is
+ * a question nobody answered: older versions of this form started at "no".
+ */
+export function lifeJacketAnswer(v: Answers): boolean | null {
+  const said = pfdOf(jacketOf({ has_life_jacket: v.hasLifeJacket, life_jacket_type: v.lifeJacketType }))
+  if (said !== 'unknown') return said === 'yes'
+  return v.hasLifeJacket === true || v.lifeJacketType === 'type_iv' ? true : null
+}
+
+/** An answer as the fields it is saved in, all together: "No" carries the type 'none' (RescueGPS lifeJacketFields). */
+export function withLifeJacket(v: Answers, answer: boolean | null): Answers {
+  if (answer === true) return { ...v, hasLifeJacket: true, lifeJacketType: v.lifeJacketType === 'none' ? '' : (v.lifeJacketType || '') }
+  return { ...v, hasLifeJacket: answer, lifeJacketType: answer === false ? 'none' : '', lifeJacketColor: '', lifeJacketReflective: false }
+}
+
+/**
+ * The medical conditions picked for a person: codes, with their names as text
+ * beside them. "No personal flotation device" is on that list too: it answers
+ * the life jacket question if nobody has yet.
+ */
+export function withConditions(v: Answers, codes: string[]): Answers {
+  const names = optionsFor('MEDICAL_CONDITIONS').filter((o) => codes.includes(o.value)).map((o) => o.label).join('; ')
+  const before = Array.isArray(v.medicalConditionCodes) ? v.medicalConditionCodes : []
+  const next = { ...v, medicalConditionCodes: codes, medicalConditions: names }
+  const saysNone = codes.includes('no_pfd') && !before.includes('no_pfd') && lifeJacketAnswer(v) === null
+  return saysNone ? withLifeJacket(next, false) : next
 }
 
 /** The answers a new wizard starts with (RescueGPS getInitialFormData, the parts asked here). */
