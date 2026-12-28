@@ -736,6 +736,78 @@ describe('onFix — off course and re-routing', () => {
     expect(planRouteMock).not.toHaveBeenCalled()
   })
 
+  /** A plan that takes its time, as one worked out off the screen's thread does. */
+  function slowPlan() {
+    let done: (p: RoutePlan) => void = () => {}
+    planRouteMock.mockImplementationOnce(
+      () => new Promise<RoutePlan>((resolve) => (done = resolve)) as unknown as RoutePlan,
+    )
+    return (p: RoutePlan) => done(p)
+  }
+
+  it('goes on steering the old route, fix by fix, while the new one is worked out', async () => {
+    await navigating()
+    const old = useNavigation.getState().plan
+    const ready = slowPlan()
+    const at = (p: LatLon, s: number) => {
+      vi.setSystemTime(T0 + s * 1000)
+      const fix = fixAt(p)
+      useTracker.setState({ fix })
+      useNavigation.getState().onFix(fix)
+    }
+    at(off(), 0)
+    at(off(), 10)
+    await settle()
+    expect(useNavigation.getState()).toMatchObject({ status: 'navigating', rerouting: true, targetIdx: 1 })
+    expect(useNavigation.getState().plan).toBe(old)
+
+    // The boat reaches the first turn and rounds it before the answer comes.
+    at(B, 12)
+    at(go(B, 90, 0.05), 14)
+    expect(useNavigation.getState()).toMatchObject({ status: 'navigating', rerouting: true, targetIdx: 2 })
+    expect(useNavigation.getState().plan).toBe(old)
+
+    // The new route starts where the boat was. It is joined where the boat is
+    // now, on its second leg, and not at the turn already behind it.
+    ready(mkPlan([off(), B, C]))
+    await settle()
+    expect(useNavigation.getState()).toMatchObject({ status: 'navigating', rerouting: false, targetIdx: 2 })
+    expect(useNavigation.getState().plan).not.toBe(old)
+  })
+
+  it('never turns back for the start of a route the boat has already left', async () => {
+    await navigating()
+    const ready = slowPlan()
+    const at = (p: LatLon, s: number) => {
+      vi.setSystemTime(T0 + s * 1000)
+      const fix = fixAt(p)
+      useTracker.setState({ fix })
+      useNavigation.getState().onFix(fix)
+    }
+    at(off(), 0)
+    at(off(), 10)
+    await settle()
+    // Well off the new route by the time it is in.
+    at(go(off(), 270, 0.4), 60)
+    ready(mkPlan([off(), B, C]))
+    await settle()
+    expect(useNavigation.getState()).toMatchObject({ status: 'navigating', rerouting: false, targetIdx: 1 })
+  })
+
+  it('drops a route that comes in after the crew stopped, or arrived', async () => {
+    await navigating()
+    const ready = slowPlan()
+    useNavigation.getState().onFix(fixAt(off()))
+    vi.setSystemTime(T0 + OFF_COURSE_HOLD_MS)
+    useNavigation.getState().onFix(fixAt(off()))
+    await settle()
+    expect(useNavigation.getState().rerouting).toBe(true)
+    useNavigation.getState().clear()
+    ready(mkPlan([off(), B, C]))
+    await settle()
+    expect(useNavigation.getState()).toMatchObject({ status: 'idle', plan: null })
+  })
+
   it('keeps steering the current route when a re-route finds nothing', async () => {
     await navigating()
     const before = useNavigation.getState().plan

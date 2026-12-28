@@ -17,8 +17,6 @@ import {
   crossesDateLine,
   DATE_LINE_TEXT,
   planningBounds,
-  planAlternatives,
-  planRoute,
   recheckPlan,
   type AltReason,
   widePlanningBounds,
@@ -26,8 +24,10 @@ import {
   type ChartFeatures,
   type LiveChartRequest,
   type RoutePlan,
+  type RouteRequest,
   type ShortcutVerdict,
 } from '@/lib/routing'
+import { findAlternatives, findRoute } from '@/lib/routePlanner'
 import {
   bandsForSpan,
   boundsSpanNM,
@@ -547,6 +547,13 @@ function samePlannedFor(a: PlannedFor | null, b: PlannedFor): boolean {
     Math.abs(marginOf(a) - marginOf(b)) < 1e-9 &&
     a.speedKn === b.speedKn
   )
+}
+
+/** The one that arrived last, of the fix a job was given and the tracker's own. */
+function newerFix(a: Fix | null | undefined, b: Fix | null): Fix | null {
+  if (!a || !b) return a ?? b
+  const heard = (f: Fix) => f.receivedAt ?? f.timestamp
+  return heard(b) > heard(a) ? b : a
 }
 
 /**
@@ -1697,13 +1704,13 @@ export const useNavigation = create<NavigationState>()(
        */
       async function findAlternates(
         my: number,
-        req: Parameters<typeof planAlternatives>[0],
+        req: RouteRequest,
         main: RoutePlan,
       ): Promise<void> {
         try {
           await yieldToPaint()
           if (seq !== my || get().plan !== main) return
-          const alts = planAlternatives(req, main)
+          const alts = await findAlternatives(req, main)
           if (seq !== my || get().plan !== main) return
           let base = main
           if (alts.betterMain && get().status === 'preview') {
@@ -1857,7 +1864,11 @@ export const useNavigation = create<NavigationState>()(
           // Paint "Re-routing…" / "Finding a safe route…" before the search.
           await yieldToPaint()
           if (seq !== my) return
-          let plan = planRoute(request(features))
+          // Worked out off this thread (lib/routePlanner), so the boat goes on
+          // being steered along the old route: every answer is checked against
+          // `seq` when it comes, as after any wait.
+          let plan = await findRoute(request(features))
+          if (seq !== my) return
           // The chart the plan in hand was made on — the alternatives are
           // worked out on the same one.
           let planFeatures = features
@@ -1880,7 +1891,8 @@ export const useNavigation = create<NavigationState>()(
               if (more.coverage !== 'none') {
                 await yieldToPaint()
                 if (seq !== my) return
-                const second = planRoute(request(more))
+                const second = await findRoute(request(more))
+                if (seq !== my) return
                 const rank = (p: RoutePlan) =>
                   p.source === 'charted' ? 2 : steerable(p) ? 1 : 0
                 if (rank(second) >= rank(plan)) {
@@ -1893,6 +1905,7 @@ export const useNavigation = create<NavigationState>()(
               // The first plan stands; the chart it was made on is what the
               // crew is told about in its warnings.
             }
+            if (seq !== my) return
           }
           // A live re-route whose own box came back coarse (the boat far from
           // the loaded corridor) gets one fresh read when there is a signal.
@@ -1915,7 +1928,8 @@ export const useNavigation = create<NavigationState>()(
               )
               if (seq !== my) return
               if (more.coverage !== 'none') {
-                const second = planRoute(request(more))
+                const second = await findRoute(request(more))
+                if (seq !== my) return
                 if (second.source === 'charted' || (steerable(second) && !steerable(plan))) {
                   plan = second
                   planFeatures = more
@@ -1950,7 +1964,8 @@ export const useNavigation = create<NavigationState>()(
               if (more.coverage !== 'none') {
                 await yieldToPaint()
                 if (seq !== my) return
-                const second = planRoute(request(more))
+                const second = await findRoute(request(more))
+                if (seq !== my) return
                 if (second.source === 'charted' || (steerable(second) && !steerable(plan))) {
                   plan = second
                   planFeatures = more
@@ -2043,13 +2058,18 @@ export const useNavigation = create<NavigationState>()(
               })
               return
             }
-            const fixNow = liveFix ?? useTracker.getState().fix
+            // The boat has gone on while the route was worked out. Join it from
+            // where the boat is now; where that is off the new route, from
+            // where it was planned, never back to its start.
+            const fixNow = newerFix(liveFix, useTracker.getState().fix)
+            const target =
+              startTarget(plan, fixNow, arrivalOpts()) || startTarget(plan, liveFix ?? fixNow, arrivalOpts())
             set({
               plan,
               plannedFor: forBoat,
               chartLoads: capLoads(loads),
               origin: null,
-              targetIdx: startTarget(plan, fixNow, arrivalOpts()),
+              targetIdx: target,
               roundIdx: null,
               roundAim: null,
               roundTurning: false,
