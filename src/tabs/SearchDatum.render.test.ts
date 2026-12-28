@@ -150,6 +150,40 @@ describe('time in the water', () => {
   })
 })
 
+describe('a corrected last known position keeps the time in the water', () => {
+  const L = { lat: 29.5, lon: -94.8 }
+  // 55 °F: up to 6 hours in the table.
+  const warm = conditions(NOW - 5 * MIN, { water_temp_c: 12.7778 }, { incident_id: 'inc' })
+
+  it('corrected to an earlier time: the survival clock goes back with it', () => {
+    // The first try said 1 h ago and became the incident's time. It was 3 h.
+    put(
+      [
+        lkp(L.lat, L.lon, NOW - H, NOW - 50 * MIN, {}, { incident_id: 'inc' }),
+        lkp(L.lat, L.lon, NOW - 3 * H, NOW - 10 * MIN, {}, { incident_id: 'inc' }),
+        warm,
+      ],
+      incident({ incident_time: iso(NOW - H) }),
+    )
+    expect(html(SurvivalBanner as never)).toContain('up to 3 h left')
+    expect(patternScreen()).toContain('Up to 3 h left')
+  })
+  it('says when they went in, whoever said it, so it is seen and can be put right', () => {
+    const wentIn = new Date(NOW - 2 * H).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })
+    put([], incident({ lkp_lat: L.lat, lkp_lng: L.lon, lkp_time: iso(NOW - H), incident_time: iso(NOW - 2 * H) }))
+    expect(datumScreen()).toContain(`In the water since ${wentIn}`)
+    put([lkp(L.lat, L.lon, NOW - H, NOW - H, {}, { incident_id: 'inc' })], incident({ incident_time: iso(NOW - 2 * H) }))
+    expect(datumScreen()).toContain(`In the water since ${wentIn}`)
+  })
+  it('the form for the first position starts from what the incident says', () => {
+    const at = new Date(NOW - 2 * H)
+    const p2 = (v: number) => String(v).padStart(2, '0')
+    const local = `${at.getFullYear()}-${p2(at.getMonth() + 1)}-${p2(at.getDate())}T${p2(at.getHours())}:${p2(at.getMinutes())}`
+    put([], incident({ incident_time: iso(NOW - 2 * H) }))
+    expect(datumScreen()).toMatch(new RegExp(`aria-label="Time the victim entered the water"[^>]*value="${local}"`))
+  })
+})
+
 describe('the incident\'s own last known position', () => {
   const W = { lat: 29.55, lon: -94.75 }
   const BOAT = { lat: 29.1, lon: -94.1 }
@@ -193,6 +227,28 @@ describe('wind and current', () => {
       expect(screen).not.toContain('Datum is tight')
     }
     expect(datumScreen()).not.toMatch(/0\.16/)
+  })
+})
+
+describe('two sides too far apart for one search', () => {
+  it('the worksheet sends the crew to a side, never to the middle between them', () => {
+    // 10 kn from the north and 0.18 kn of current straight against its push, for
+    // 10 h. By hand: no way made north or south, 0.7 NM to the east and to the
+    // west. Going downwind, south, the left hand is east.
+    const L = { lat: 29.5, lon: -94.8 }
+    put([
+      lkp(L.lat, L.lon, NOW - 10 * H, NOW - 10 * H),
+      conditions(NOW - 10 * H, { wind_from_deg: 0, wind_kts: 10, current_toward_deg: 0, current_kts: 0.18 }),
+    ])
+    const screen = datumScreen()
+    const dLon = 0.7 / 60 / Math.cos((L.lat * Math.PI) / 180)
+    const shown = [...screen.matchAll(/(Left|Right) side: search around here<\/div><div[^>]*>[\d.-]+, (-[\d.]+)</g)]
+    expect(shown.map((m) => m[1])).toEqual(['Left', 'Right'])
+    expect(Number(shown[0][2])).toBeCloseTo(L.lon + dLon, 4)
+    expect(Number(shown[1][2])).toBeCloseTo(L.lon - dLon, 4)
+    expect(screen).toContain('Two places to search')
+    expect(screen).not.toContain('Datum: search around here')
+    expect(screen.match(/Take me there/g)).toHaveLength(2)
   })
 })
 
@@ -250,6 +306,20 @@ describe('a pattern stays where it was laid', () => {
     useSection.setState({ tab: 'search' } as never)
     expect(html(PatternSteerBanner as never)).toBe('')
   })
+
+  it('says when the GPS is lost, on the card and on the other screens', () => {
+    steer(L.lat, L.lon)
+    const fixAge = (s: number) =>
+      useTracker.setState({ fix: { lat: 29.49, lon: -94.8, accuracy: 5, heading: null, speed: 8, altitude: null, timestamp: Date.now() - s * 1000 } } as never)
+    fixAge(1)
+    expect(patternScreen()).not.toContain('GPS signal lost')
+    fixAge(60)
+    expect(patternScreen()).toMatch(/GPS signal lost, last position 6\d s ago. These numbers are not live/)
+    useSection.setState({ tab: 'clues' } as never)
+    expect(html(PatternSteerBanner as never)).toMatch(/GPS signal lost/)
+    expect(html(PatternSteerBanner as never)).not.toMatch(/°T/)
+    useSection.setState({ tab: 'search' } as never)
+  })
 })
 
 describe('what the pattern covers', () => {
@@ -267,6 +337,9 @@ describe('what the pattern covers', () => {
   it('a plan longer than the crew has is said to be', () => {
     put([lkp(L.lat, L.lon, NOW - 3 * H, NOW - 3 * H), conditions(NOW - 3 * H, { current_toward_deg: 90, current_kts: 1 })])
     useSearchPlan.getState().setPattern(null, { code: 'PS', spacing: '0.05', speed: '6' })
+    // Nobody said how long they have: 2 hours is the usual, and is said to be.
+    expect(patternScreen()).toMatch(/This takes \d+ h \d+ min. A boat usually searches for about 2 hours/)
+    useSearchPlan.getState().setPattern(null, { hours: '2' })
     expect(patternScreen()).toMatch(/This takes \d+ h \d+ min. You have 2 h 0 min/)
   })
 })
@@ -304,6 +377,11 @@ describe('one survival clock', () => {
     expect(strip()).toBe('')
     expect(patternScreen()).toMatch(/aria-label="Water temperature"[^>]*>.*?Save/)
     expect(patternScreen()).toContain('Needs the water temperature')
+  })
+
+  it('a mistyped water temperature can be typed again right there', () => {
+    put(warm())
+    expect(patternScreen()).toMatch(/placeholder="New water temperature[^>]*>.*?Save/)
   })
 
   it('a position recorded since the clock last ticked counts from now, not half a minute later', () => {

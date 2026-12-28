@@ -7,6 +7,7 @@ import { useFormat } from '@/hooks/useFormat'
 import { useFieldIdentity, useIncidentAssignments } from '@/hooks/useIncidentFeeds'
 import { useIncidentOverlay } from '@/hooks/useIncidentOverlay'
 import { useIncidentUnits } from '@/hooks/useIncidentUnits'
+import { useLiveFix } from '@/hooks/useLiveFix'
 import { navigateTo } from '@/store/navigateTo'
 import { goTo, useSection } from '@/store/useSection'
 import { useTracker } from '@/store/useTracker'
@@ -159,7 +160,7 @@ export function TaskSteerBanner() {
   const fmt = useFormat()
   const tab = useSection((s) => s.tab)
   const run = useTaskSteer((s) => s.run)
-  const fix = useTracker((s) => s.fix)
+  const { fix, lost } = useLiveFix()
   if (!run || tab === 'search') return null
   const to = fix ? runTo(fix, run.points[run.target]) : null
   return (
@@ -172,7 +173,7 @@ export function TaskSteerBanner() {
         <span className="block truncate text-xs">{run.title}</span>
         <span className="tnum block text-sm font-semibold">
           {run.target === 0 ? 'Start point' : `Point ${run.target} of ${run.points.length - 1}`}
-          {to ? ` · ${formatBearing(to.deg)} · ${fmt.length(to.nm)}` : ' · no GPS position'}
+          {lost ? ' · GPS signal lost' : to ? ` · ${formatBearing(to.deg)} · ${fmt.length(to.nm)}` : ' · no GPS position'}
         </span>
       </span>
       <ChevronRight className="size-5 shrink-0 opacity-70" aria-hidden />

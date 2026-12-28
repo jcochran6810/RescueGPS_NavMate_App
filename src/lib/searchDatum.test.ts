@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { haversineNM } from './geo'
 import {
-  currentLkp, latestConditions, lkpName, MARKER_NOTE, readConditions, searchDatum, searchLkp, type SearchLkpInput,
+  currentLkp, incidentTimeAfter, latestConditions, lkpName, MARKER_NOTE, NOT_WATER, readConditions, searchDatum, searchLkp,
+  wentInMs, type SearchLkpInput,
 } from './searchDatum'
 import type { EnvironmentPayload, Incident, LkpPayload, SarRecord } from './types'
 
@@ -131,6 +132,36 @@ describe('what the crew typed as conditions', () => {
     expect(typed({ windKts: '-3', windFrom: '10' })).toEqual({ problem: 'A speed cannot be below zero' })
     expect(typed({ windKts: 'x' })).toEqual({ problem: 'Use numbers only' })
     expect(typed({})).toEqual({ problem: 'Type what you read first' })
+  })
+  it('refuses a water temperature no water has: the wrong unit, or a slip', () => {
+    // 28 °F is sea ice, 550 °F a missed point. 32 and 90 °F are real.
+    expect(typed({ waterTemp: '550' })).toEqual({ problem: NOT_WATER })
+    expect(typed({ waterTemp: '20' })).toEqual({ problem: NOT_WATER })
+    expect(typed({ waterTemp: '32' })).toEqual({ payload: { water_temp_c: 0 } })
+    expect(typed({ waterTemp: '90' })).not.toHaveProperty('problem')
+  })
+})
+
+describe('when they went into the water', () => {
+  const on = (records: SarRecord[], incident_time: string | null) =>
+    wentInMs(searchLkp({ records, incident: null }).lkp, incident_time)
+
+  it('the time typed with the position comes first, then the incident\'s', () => {
+    expect(on([lkp('a', T0, T0, {}, T0, { time_in_water: iso(T0 - H) })], iso(T0 - 2 * H))).toBe(T0 - H)
+    expect(on([lkp('a', T0, T0)], iso(T0 - 2 * H))).toBe(T0 - 2 * H)
+    expect(on([], iso(T0))).toBe(T0)
+    expect(on([lkp('a', T0, T0)], null)).toBeNull()
+  })
+  it('a position corrected to an earlier time takes the clock back with it', () => {
+    // First typed as 06:00, which became the incident's time. It was 04:00.
+    const fixed = [lkp('first', T0, T0 + H), lkp('fixed', T0 - 2 * H, T0 + 2 * H)]
+    expect(on(fixed, iso(T0))).toBe(T0 - 2 * H)
+    expect(incidentTimeAfter(iso(T0), { recorded_at: iso(T0 - 2 * H) })).toBe(iso(T0 - 2 * H))
+  })
+  it('a later sighting does not start the clock again, and a typed time always counts', () => {
+    expect(incidentTimeAfter(iso(T0), { recorded_at: iso(T0 + H) })).toBe(iso(T0))
+    expect(incidentTimeAfter(null, { recorded_at: iso(T0) })).toBe(iso(T0))
+    expect(incidentTimeAfter(iso(T0), { recorded_at: iso(T0 - H), time_in_water: iso(T0 + H) })).toBe(iso(T0 + H))
   })
 })
 

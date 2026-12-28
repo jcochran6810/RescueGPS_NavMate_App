@@ -10,6 +10,7 @@ import {
   type PfdStatus,
   type SurvivalEstimate,
 } from '@/lib/survival'
+import { wentInMs } from '@/lib/searchDatum'
 import { inTheWater, leastTime, type VictimRow } from '@/lib/victim'
 import { isFor, useSearchPlan } from '@/store/useSearchPlan'
 import { useVictims } from '@/store/useVictims'
@@ -62,7 +63,7 @@ export function useSurvival(nowMs: number): SurvivalPicture {
     // What the crew said it is looking for also answers it, for one person.
     else if (jacket === 'unknown' && inWater.length <= 1 && lkp?.objectKey === 'person_with_pfd') jacket = 'worn'
 
-    const wentIn = lkp?.timeInWaterMs ?? ms(incident?.incident_time)
+    const wentIn = wentInMs(lkp, incident?.incident_time)
     const seen = lkp?.timeMs ?? ms(incident?.lkp_time)
     const since: SurvivalPicture['since'] =
       wentIn !== null ? { ms: wentIn, from: 'went_in' } : seen !== null ? { ms: seen, from: 'last_seen' } : null

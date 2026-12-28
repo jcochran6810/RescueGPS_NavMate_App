@@ -214,6 +214,32 @@ export function searchLkp(input: SearchLkpInput): SearchLkpAnswer {
     : { lkp: moved, other: crew, incidentMoved: false }
 }
 
+/**
+ * When the person went into the water, as far as anybody has said; null when
+ * nobody has. A crew that leaves "Time in water" blank says it is the time of
+ * its position. So once that position is corrected to an earlier time, the
+ * incident's later one, which came from the first try, no longer holds.
+ */
+export function wentInMs(lkp: SearchLkp | null, incidentTime: string | null | undefined): number | null {
+  if (lkp?.timeInWaterMs != null) return lkp.timeInWaterMs
+  const told = ms(incidentTime)
+  return told !== null && lkp?.owner === 'crew' && lkp.timeMs !== null ? Math.min(told, lkp.timeMs) : told
+}
+
+/**
+ * The incident's time in the water after the crew records an LKP. The time
+ * typed; else what the incident has, unless the person was already here
+ * before that. A later position never moves it: they went in when they did.
+ */
+export function incidentTimeAfter(
+  has: string | null | undefined,
+  lkp: { recorded_at: string; time_in_water?: string | null },
+): string {
+  if (lkp.time_in_water) return lkp.time_in_water
+  const told = ms(has)
+  return told === null || Date.parse(lkp.recorded_at) < told ? lkp.recorded_at : has!
+}
+
 /** "Your LKP", "LKP on the incident", "Command LKP". */
 export function lkpName(l: Pick<SearchLkp, 'owner'>): string {
   if (l.owner === 'crew') return 'Your LKP'
@@ -296,6 +322,10 @@ export function latestConditions(records: SarRecord[]): Conditions {
   }
 }
 
+/** Colder than any water, or hotter than any sea: the wrong unit, or a slip. */
+export const notWater = (c: number): boolean => c < -2.5 || c > 45
+export const NOT_WATER = 'That is not a water temperature. Check the number and the unit'
+
 /** What the boxes of the conditions card hold, as typed. */
 export interface TypedConditions {
   windFrom: string
@@ -325,6 +355,7 @@ export function readConditions(
   if ((windKts ?? 0) < 0 || (currentKts ?? 0) < 0) return { problem: 'A speed cannot be below zero' }
   if ((windKts ?? 0) > 0 && windFrom === null) return { problem: 'Say where the wind blows from' }
   if ((currentKts ?? 0) > 0 && toward === null) return { problem: 'Say where the current flows to' }
+  if (temp !== null && notWater(toCelsius(temp))) return { problem: NOT_WATER }
   const deg = (n: number | null) => (n === null ? null : ((n % 360) + 360) % 360)
   return {
     payload: {

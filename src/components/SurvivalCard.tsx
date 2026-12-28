@@ -13,6 +13,7 @@ import { toast } from '@/store/useToast'
 import { useTracker } from '@/store/useTracker'
 import { useUnits } from '@/store/useUnits'
 import { observationPosition } from '@/lib/sar'
+import { NOT_WATER, notWater } from '@/lib/searchDatum'
 
 const JACKET_CHOICES: { id: PfdStatus; label: string }[] = [
   { id: 'yes', label: 'Yes' },
@@ -78,7 +79,7 @@ export function SurvivalCard() {
         </EmptyState>
       )}
 
-      {waterTemp ? (
+      {waterTemp && (
         <p className="tnum mt-2 text-xs text-slate-300">
           Water {fmt.temp(waterTemp.c)}, read {clock(waterTemp.atMs)}.
           {since && s.elapsedMin !== null
@@ -87,9 +88,9 @@ export function SurvivalCard() {
               : ` Counted from when they were last seen, ${formatDuration(s.elapsedMin / 60)} ago.`
             : ''}
         </p>
-      ) : (
-        <WaterTempBox incidentId={s.picture.incident?.id ?? null} />
       )}
+      {/* Always here: a mistyped one is put right where it is read. */}
+      <WaterTempBox incidentId={s.picture.incident?.id ?? null} again={waterTemp !== null} />
 
       {s.count > 1 ? (
         <Button className="mt-2 w-full" onClick={() => goTo('incident')}>
@@ -137,7 +138,7 @@ export function SurvivalCard() {
 }
 
 /** The water temperature, typed here and kept like every other reading. */
-function WaterTempBox({ incidentId }: { incidentId: string | null }) {
+function WaterTempBox({ incidentId, again }: { incidentId: string | null; again: boolean }) {
   const unit = useUnits((s) => s.temp)
   const teamId = useTeams((s) => s.activeTeamId)
   const [text, setText] = useState('')
@@ -146,6 +147,10 @@ function WaterTempBox({ incidentId }: { incidentId: string | null }) {
     const typed = text.trim() === '' ? Number.NaN : Number(text.trim().replace(',', '.'))
     if (!Number.isFinite(typed)) {
       toast('Type the water temperature first', 'error')
+      return
+    }
+    if (notWater(tempToCelsius(typed, unit))) {
+      toast(NOT_WATER, 'error')
       return
     }
     const at = observationPosition({ fix: useTracker.getState().fix, nowMs: Date.now() })
@@ -160,6 +165,7 @@ function WaterTempBox({ incidentId }: { incidentId: string | null }) {
       team_id: teamId,
       incident_id: incidentId,
     })
+    if (made) setText('')
     toast(made ? 'Water temperature recorded' : 'Not saved. Sign in again first.', made ? 'success' : 'error')
   }
 
@@ -174,12 +180,12 @@ function WaterTempBox({ incidentId }: { incidentId: string | null }) {
       <Input
         value={text}
         onChange={(e) => setText(e.target.value)}
-        placeholder={`Water temperature (${TEMP_SUFFIX[unit]})`}
+        placeholder={`${again ? 'New water' : 'Water'} temperature (${TEMP_SUFFIX[unit]})`}
         inputMode="decimal"
         aria-label="Water temperature"
         className="min-w-0 flex-1"
       />
-      <Button type="submit" variant="primary">
+      <Button type="submit" variant={again ? 'ghost' : 'primary'}>
         Save
       </Button>
     </form>

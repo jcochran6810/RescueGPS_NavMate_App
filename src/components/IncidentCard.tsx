@@ -19,6 +19,7 @@ import { useOnline } from '@/hooks/useOnline'
 import { useNow } from '@/hooks/useNow'
 import { toast } from '@/store/useToast'
 import { adoptOwn, untaggedFor } from '@/lib/adopt'
+import { mayChange } from '@/lib/mayChange'
 import { download } from '@/lib/transfer'
 import {
   canUpdateIncident,
@@ -116,15 +117,22 @@ export function IncidentCard() {
       // phones put theirs on it themselves; the position counts at once.
       const orphans = untaggedFor(created, sar.visible())
       const attached = await adoptOwn(created)
-      // A logged LKP fills the position only when the wizard gave none.
       const lkp = currentLkp(orphans)
+      const typedWater = lkp && (lkp.payload as LkpPayload).time_in_water
+      // The wizard says when they went in and the LKP does not: it does now.
+      if (lkp && created.incident_time && !typedWater && mayChange(lkp)) {
+        await sar.updateRecord(lkp.id, {
+          payload: { ...(lkp.payload as LkpPayload), time_in_water: created.incident_time },
+        })
+      }
+      // A logged LKP fills the position only when the wizard gave none.
       if (lkp && created.lkp_lat == null) {
         await incidents.updateIncident(created.id, {
           lkp_lat: lkp.lat,
           lkp_lng: lkp.lon,
           lkp_time: lkp.recorded_at,
           lkp_source: lkpSourceOf(lkp),
-          incident_time: created.incident_time ?? lkp.recorded_at,
+          incident_time: created.incident_time ?? typedWater ?? lkp.recorded_at,
         })
       }
 

@@ -2,6 +2,7 @@ import { ChevronRight } from 'lucide-react'
 import { SteerCard } from '@/components/SteerCard'
 import { Button, Card, Label } from '@/components/ui'
 import { useFormat } from '@/hooks/useFormat'
+import { useLiveFix } from '@/hooks/useLiveFix'
 import { useSteeringOwnPattern } from '@/hooks/useOwnPattern'
 import { bearingDeg, formatBearing, haversineNM } from '@/lib/geo'
 import { PATTERN_NAMES, type LatLon } from '@/lib/search'
@@ -81,7 +82,7 @@ export function PatternSteerBanner() {
   const tab = useSection((s) => s.tab)
   const steering = useSteeringOwnPattern()
   const run = useSearchPlan((s) => s.run)
-  const fix = useTracker((s) => s.fix)
+  const { fix, lost } = useLiveFix()
   if (!run || !steering || tab === 'search') return null
   const to = run.plan.points[run.target]
   return (
@@ -94,9 +95,11 @@ export function PatternSteerBanner() {
         <span className="block truncate text-xs">{PATTERN_NAMES[run.plan.code]}</span>
         <span className="tnum block text-sm font-semibold">
           {run.target === 0 ? 'Start point' : `Point ${run.target} of ${run.plan.points.length - 1}`}
-          {fix
-            ? ` · ${formatBearing(bearingDeg(fix.lat, fix.lon, to.lat, to.lon))} · ${fmt.length(haversineNM(fix.lat, fix.lon, to.lat, to.lon))}`
-            : ' · no GPS position'}
+          {lost
+            ? ' · GPS signal lost'
+            : fix
+              ? ` · ${formatBearing(bearingDeg(fix.lat, fix.lon, to.lat, to.lon))} · ${fmt.length(haversineNM(fix.lat, fix.lon, to.lat, to.lon))}`
+              : ' · no GPS position'}
         </span>
       </span>
       <ChevronRight className="size-5 shrink-0 opacity-70" aria-hidden />

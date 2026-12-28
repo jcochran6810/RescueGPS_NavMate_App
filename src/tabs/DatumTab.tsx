@@ -16,9 +16,11 @@ import { useSearchDatum, useSearchPicture, type SearchPicture } from '@/hooks/us
 import { useSearchPlan } from '@/store/useSearchPlan'
 import {
   currentLkp,
+  incidentTimeAfter,
   lkpName,
   MARKER_NOTE,
   readConditions,
+  wentInMs,
   type Conditions,
   type LkpChoice,
   type SearchLkp,
@@ -207,9 +209,7 @@ export function DatumTab({
                 incident_id: incident?.id ?? null,
               })
               // The incident carries the LKP in RescueGPS's own columns, so the
-              // handoff row is always current. incident_time is only set once —
-              // it means "went into the water", and a corrected LKP later must
-              // not restart the drift clock.
+              // handoff row is always current.
               //
               // Only on an incident this crew may change: on a search they joined
               // the row is command's, the write would be refused as "0 rows" and
@@ -232,16 +232,11 @@ export function DatumTab({
                   ...(input.payload.last_seen_alive
                     ? { time_last_alive: input.payload.last_seen_alive }
                     : {}),
-                  // `incident_time` means "went into the water" on their side too,
-                  // so an entered time-in-water is the authoritative value and
-                  // overwrites the one derived from the first LKP. Without one the
-                  // old rule stands: seed it once, and never let a corrected LKP
-                  // restart the drift clock.
-                  ...(input.payload.time_in_water
-                    ? { incident_time: input.payload.time_in_water }
-                    : incident.incident_time
-                      ? {}
-                      : { incident_time: input.recorded_at }),
+                  // Means "went into the water" on their side too.
+                  incident_time: incidentTimeAfter(incident.incident_time, {
+                    recorded_at: input.recorded_at,
+                    time_in_water: input.payload.time_in_water,
+                  }),
                 })
               }
               toast(
@@ -543,10 +538,14 @@ function LkpCard({
   const [picking, setPicking] = useState(false)
   const liveFix = useTracker((st) => st.fix)
   const [time, setTime] = useState(() => toLocalInput(new Date()))
-  /** When they went in — the drift clock. Blank means "same as the LKP". */
-  const [inWater, setInWater] = useState('')
+  /**
+   * When they went in: the survival clock. Blank means "same as the LKP". Null
+   * until the crew types here, and then the box shows what is known already: a
+   * new position must not lose the time command or the wizard gave.
+   */
+  const [inWater, setInWater] = useState<string | null>(null)
   /** Last confirmed alive. Recorded and handed on; never moves the maths. */
-  const [lastAlive, setLastAlive] = useState('')
+  const [lastAlive, setLastAlive] = useState<string | null>(null)
   const [source, setSource] = useState<LkpSource>('witness')
   const [objectType, setObjectType] = useState('person_in_water')
   const [errorNM, setErrorNM] = useState(String(LKP_ERROR_NM.witness))
@@ -560,6 +559,11 @@ function LkpCard({
   const payload = record?.payload as LkpPayload | undefined
   const showForm = editing || !lkp
   const fmt = useFormat()
+  const entered = wentInMs(lkp, picture.incident?.incident_time)
+  /** The time in the water already known, where it is not the LKP's own. */
+  const knownWater = entered !== null && entered !== lkp?.timeMs ? new Date(entered) : null
+  const aliveIso = payload?.last_seen_alive ?? picture.incident?.time_last_alive
+  const knownAlive = aliveIso ? new Date(aliveIso) : null
 
   async function save() {
     const pLat = pos.lat
@@ -585,12 +589,14 @@ function LkpCard({
         object_type: objectType,
         position_error_nm:
           Number.isFinite(err) && err >= 0 ? err : LKP_ERROR_NM[source],
-        time_in_water: isoOrNull(inWater),
-        last_seen_alive: isoOrNull(lastAlive),
+        time_in_water: inWater === null ? (knownWater?.toISOString() ?? null) : isoOrNull(inWater),
+        last_seen_alive: lastAlive === null ? (knownAlive?.toISOString() ?? null) : isoOrNull(lastAlive),
       },
       note: note.trim(),
     })
     setEditing(false)
+    setInWater(null)
+    setLastAlive(null)
     setNote('')
   }
 
@@ -603,16 +609,8 @@ function LkpCard({
             onClick={() => {
               setPos({ lat: lkp.lat, lon: lkp.lon })
               if (lkp.timeMs !== null) setTime(toLocalInput(new Date(lkp.timeMs)))
-              setInWater(
-                payload?.time_in_water
-                  ? toLocalInput(new Date(payload.time_in_water))
-                  : '',
-              )
-              setLastAlive(
-                payload?.last_seen_alive
-                  ? toLocalInput(new Date(payload.last_seen_alive))
-                  : '',
-              )
+              setInWater(null)
+              setLastAlive(null)
               setSource(lkp.source)
               setObjectType(lkp.objectKey)
               setErrorNM(String(lkp.errorNM))
@@ -637,15 +635,12 @@ function LkpCard({
           <div className="text-slate-300">
             {lkp.timeMs === null ? 'No time was given with this position' : `Last seen ${clockOf(lkp.timeMs)}`}
           </div>
-          {lkp.timeInWaterMs !== null && lkp.timeInWaterMs !== lkp.timeMs && (
-            <div className="text-slate-300">In the water {clockOf(lkp.timeInWaterMs)}</div>
+          {knownWater && (
+            <div className="text-slate-300">In the water since {clockOf(knownWater.getTime())}</div>
           )}
-          {payload?.last_seen_alive ? (
-            <div className="text-slate-300">
-              Last seen alive{' '}
-              {new Date(payload.last_seen_alive).toLocaleString()}
-            </div>
-          ) : null}
+          {knownAlive && (
+            <div className="text-slate-300">Last seen alive {clockOf(knownAlive.getTime())}</div>
+          )}
           {lkp.owner === 'crew' ? (
             <div className="text-xs text-slate-400">
               {SOURCES.find((s) => s.id === lkp.source)?.label} · ±
@@ -769,7 +764,7 @@ function LkpCard({
               </span>
               <Input
                 type="datetime-local"
-                value={inWater}
+                value={inWater ?? (knownWater ? toLocalInput(knownWater) : '')}
                 onChange={(e) => setInWater(e.target.value)}
                 aria-label="Time the victim entered the water"
               />
@@ -784,7 +779,7 @@ function LkpCard({
               </span>
               <Input
                 type="datetime-local"
-                value={lastAlive}
+                value={lastAlive ?? (knownAlive ? toLocalInput(knownAlive) : '')}
                 onChange={(e) => setLastAlive(e.target.value)}
                 aria-label="Time the victim was last seen alive"
               />
@@ -1321,7 +1316,7 @@ function WorksheetCard({
   const headedToDatum = useGoTo((s) => s.headedToDatum)
   const [email, setEmail] = useState('')
 
-  const { lkp, datum: result, conditions } = useSearchDatum(now)
+  const { incident, lkp, datum: result, conditions } = useSearchDatum(now)
 
   function buildReport(): string | null {
     if (!lkp || !result) return null
@@ -1383,6 +1378,23 @@ function WorksheetCard({
 
   const stats = !result.driftUnknown
   const missing = result.windUnknown ? 'wind' : result.currentUnknown ? 'current' : null
+  // Two datums too far apart for one search are two places, and the middle
+  // between them is neither, so nobody is sent there.
+  const apart = stats && result.twoAreas
+  const places = apart
+    ? ([
+        { side: 'left', title: 'Left side: search around here', label: 'Left datum', wp: 'DATUM LEFT', at: result.datumLeft },
+        { side: 'right', title: 'Right side: search around here', label: 'Right datum', wp: 'DATUM RIGHT', at: result.datumRight },
+      ] as const)
+    : ([
+        {
+          side: null,
+          title: result.driftUnknown ? 'Last known position' : 'Datum: search around here',
+          label: 'Datum',
+          wp: result.driftUnknown ? 'LKP' : 'DATUM',
+          at: result.datum,
+        },
+      ] as const)
 
   return (
     <Card>
@@ -1418,46 +1430,53 @@ function WorksheetCard({
         </p>
       )}
 
-      <div className="rounded-xl border border-sky-400/30 bg-sky-500/5 px-3 py-2.5">
-        <div className="text-[11px] font-semibold tracking-wide text-sky-300 uppercase">
-          {result.driftUnknown ? 'Last known position' : 'Datum: search around here'}
-        </div>
-        <div className="tnum mt-0.5 text-lg font-semibold text-slate-50">
-          {toDD(result.datum.lat)}, {toDD(result.datum.lon)}
-        </div>
-        <div className="tnum text-xs text-slate-300">
-          {toDMS(result.datum.lat, 'lat')} {toDMS(result.datum.lon, 'lon')}
-        </div>
+      {apart && (
+        <p className="tnum mb-2 rounded-xl border border-amber-400/50 bg-amber-500/15 px-3 py-2 text-sm text-amber-100">
+          <strong>Two places to search.</strong> Wind can carry the person to
+          either side, and the two are {fmt.length(result.divergenceNM)} apart:
+          too far for one search.
+        </p>
+      )}
+
+      <div className="space-y-2 rounded-xl border border-sky-400/30 bg-sky-500/5 px-3 py-2.5">
+        {places.map((p) => (
+          <div key={p.wp}>
+            <div className="text-[11px] font-semibold tracking-wide text-sky-300 uppercase">{p.title}</div>
+            <div className="tnum mt-0.5 text-lg font-semibold text-slate-50">
+              {toDD(p.at.lat)}, {toDD(p.at.lon)}
+            </div>
+            <div className="tnum text-xs text-slate-300">
+              {toDMS(p.at.lat, 'lat')} {toDMS(p.at.lon, 'lon')}
+            </div>
+            <Button
+              variant="primary"
+              className="mt-2 w-full"
+              onClick={() => {
+                // The pattern is then planned for the side the crew went to.
+                if (p.side) useSearchPlan.getState().setPattern(incident?.id ?? null, { side: p.side })
+                goTo({ lat: p.at.lat, lon: p.at.lon, label: p.label })
+                onNavigate?.('chart')
+              }}
+            >
+              Take me there
+            </Button>
+          </div>
+        ))}
 
         {/* The two moves that follow a datum, in the order they happen: get
             there, then start sweeping. The pattern button appears only once
             the crew has asked to be taken there, because planning a sweep
             around a datum you are still a mile from is planning the wrong
             sweep — the pattern is steered from where you arrive. */}
-        <div className="mt-2 grid grid-cols-2 gap-2">
-          <Button
-            variant="primary"
-            onClick={() => {
-              goTo({
-                lat: result.datum.lat,
-                lon: result.datum.lon,
-                label: 'Datum',
-              })
-              onNavigate?.('chart')
-            }}
-          >
-            Take me there
+        {headedToDatum ? (
+          <Button className="w-full" onClick={() => onNavigate?.('search')}>
+            Begin search pattern
           </Button>
-          {headedToDatum ? (
-            <Button onClick={() => onNavigate?.('search')}>
-              Begin search pattern
-            </Button>
-          ) : (
-            <span className="self-center text-[11px] text-slate-400">
-              Search pattern appears once you are on your way.
-            </span>
-          )}
-        </div>
+        ) : (
+          <p className="text-[11px] text-slate-400">
+            Search pattern appears once you are on your way.
+          </p>
+        )}
       </div>
 
       {stats && (
@@ -1476,13 +1495,10 @@ function WorksheetCard({
         </div>
       )}
 
-      {stats && result.divergenceNM > 0 && (
-        <p className={'tnum mt-2 text-xs ' + (result.twoAreas ? 'text-amber-200' : 'text-slate-400')}>
-          {result.twoAreas
-            ? `Wind can carry the person to either side, and the two are ${fmt.length(result.divergenceNM)} apart: too far for one search. Search each side.`
-            : 'Wind can carry the person to either side.'}{' '}
-          Left {toDD(result.datumLeft.lat, 4)}, {toDD(result.datumLeft.lon, 4)}. Right{' '}
-          {toDD(result.datumRight.lat, 4)}, {toDD(result.datumRight.lon, 4)}.
+      {stats && !apart && result.divergenceNM > 0 && (
+        <p className="tnum mt-2 text-xs text-slate-400">
+          Wind can carry the person to either side. Left {toDD(result.datumLeft.lat, 4)},{' '}
+          {toDD(result.datumLeft.lon, 4)}. Right {toDD(result.datumRight.lat, 4)}, {toDD(result.datumRight.lon, 4)}.
         </p>
       )}
 
@@ -1495,21 +1511,27 @@ function WorksheetCard({
               hour: '2-digit',
               minute: '2-digit',
             })
-            const saved = await create({
-              name: `${result.driftUnknown ? 'LKP' : 'DATUM'} ${stamp}`,
-              lat: result.datum.lat,
-              lon: result.datum.lon,
-              note:
-                (result.driftUnknown
-                  ? `Last known position, drift not included, ${new Date().toLocaleString()}. `
-                  : `Search datum computed ${new Date().toLocaleString()}. ` +
-                    `Radius ${result.searchRadiusNM.toFixed(2)} NM. `) +
-                `LKP ${toDD(lkp.lat)}, ${toDD(lkp.lon)}, ${lkp.timeMs === null ? 'time not given' : `at ${new Date(lkp.timeMs).toLocaleString()}`}.`,
-              team_id: activeTeamId,
-            })
+            let saved = true
+            for (const p of places) {
+              const made = await create({
+                name: `${p.wp} ${stamp}`,
+                lat: p.at.lat,
+                lon: p.at.lon,
+                note:
+                  (result.driftUnknown
+                    ? `Last known position, drift not included, ${new Date().toLocaleString()}. `
+                    : `Search datum computed ${new Date().toLocaleString()}. ` +
+                      `Radius ${result.searchRadiusNM.toFixed(2)} NM. `) +
+                  `LKP ${toDD(lkp.lat)}, ${toDD(lkp.lon)}, ${lkp.timeMs === null ? 'time not given' : `at ${new Date(lkp.timeMs).toLocaleString()}`}.`,
+                team_id: activeTeamId,
+              })
+              saved = saved && made !== null
+            }
             toast(
               saved
-                ? 'Saved as a waypoint. ETA, Compass and Track can use it now'
+                ? apart
+                  ? 'Both sides saved as waypoints. ETA, Compass and Track can use them now'
+                  : 'Saved as a waypoint. ETA, Compass and Track can use it now'
                 : 'Could not save the waypoint',
               saved ? 'success' : 'error',
             )

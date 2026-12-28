@@ -602,7 +602,10 @@ function PatternForm(props: {
               )}
               {tooLong && (
                 <p className="tnum font-semibold">
-                  This takes {formatDuration(hours)}. You have {formatDuration(haveHours)}.
+                  This takes {formatDuration(hours)}.{' '}
+                  {typedNumber(choices.hours) === null
+                    ? `A boat usually searches for about ${BOAT_SEARCH_HOURS} hours. Say above how long you have.`
+                    : `You have ${formatDuration(haveHours)}.`}
                 </p>
               )}
               {fit ? (

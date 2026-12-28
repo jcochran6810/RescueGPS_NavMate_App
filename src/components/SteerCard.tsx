@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useFormat } from '@/hooks/useFormat'
+import { useLiveFix } from '@/hooks/useLiveFix'
 import { Button, Card, EmptyState, Label } from '@/components/ui'
 import {
   bearingDeg,
@@ -9,6 +10,7 @@ import {
   haversineNM,
   MPS_TO_KNOTS,
 } from '@/lib/geo'
+import { formatAge } from '@/lib/navView'
 import type { SteerFix } from '@/lib/steer'
 import {
   FT_PER_NM,
@@ -49,6 +51,7 @@ export function SteerCard({
 }) {
   const fmt = useFormat()
   const arrivalFt = useTracker((s) => s.arrivalFt)
+  const { lost, ageS } = useLiveFix()
   const target = plan.points[targetIdx]
   const last = targetIdx >= plan.points.length - 1
   const distNM =
@@ -118,7 +121,13 @@ export function SteerCard({
       {!fix ? (
         <EmptyState>Waiting for a GPS fix…</EmptyState>
       ) : (
-        <div className="rounded-xl border border-sky-400/30 bg-sky-500/5 px-3 py-2.5">
+        <>
+        {lost && (
+          <p role="alert" className="mb-2 rounded-lg border border-red-400/50 bg-red-500/15 px-3 py-2 text-sm text-red-100">
+            GPS signal lost{ageS === null ? '' : `, last position ${formatAge(Math.round(ageS))} ago`}. These numbers are not live.
+          </p>
+        )}
+        <div className={'rounded-xl border border-sky-400/30 bg-sky-500/5 px-3 py-2.5' + (lost ? ' opacity-45' : '')}>
           <div className="flex items-baseline justify-between gap-2">
             <span className="tnum text-2xl font-semibold text-slate-50">
               {course !== null ? formatBearing(course) : 'Here'}
@@ -180,6 +189,7 @@ export function SteerCard({
                 : ''}
           </div>
         </div>
+        </>
       )}
 
       <div className="mt-2 grid grid-cols-2 gap-2">
