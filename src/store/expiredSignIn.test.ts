@@ -326,6 +326,43 @@ describe('the crew signs out', () => {
     expect(useAuth.getState().user).toBeNull()
   })
 
+  it('ends the sign-in of this phone only: the same person stays signed in elsewhere', async () => {
+    store(signIn(A, 3600))
+    net.answer = async () => json(200, [])
+    await openApp()
+    const out = useAuth.getState().signOut()
+    await vi.advanceTimersByTimeAsync(10_000)
+    await out
+    const told = net.asked.filter((u) => u.includes('/logout'))
+    expect(told.length).toBeGreaterThan(0)
+    for (const u of told) expect(new URL(u).searchParams.get('scope')).toBe('local')
+  })
+
+  it('on all devices, when asked for: the server ends every sign-in, then this phone is closed too', async () => {
+    store(signIn(A, 3600))
+    net.answer = async () => json(200, [])
+    await openApp()
+    const out = useAuth.getState().signOutEverywhere()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(await out).toEqual({})
+    const told = net.asked.filter((u) => u.includes('/logout')).map((u) => new URL(u).searchParams.get('scope'))
+    expect(told[0]).toBe('global')
+    expect(useAuth.getState().user).toBeNull()
+    expect(net.ls.getItem(SIGN_IN_KEY)).toBeNull()
+  })
+
+  it('on all devices, with no signal: says that nothing was signed out, and this phone stays open', async () => {
+    store(signIn(A, 3600))
+    net.answer = async () => json(200, [])
+    await openApp()
+    net.answer = () => Promise.reject(new TypeError('Failed to fetch'))
+    const out = useAuth.getState().signOutEverywhere()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect((await out).error).toMatch(/no device was signed out/i)
+    expect(useAuth.getState().user?.id).toBe(A)
+    expect(net.ls.getItem(SIGN_IN_KEY)).toContain(A)
+  })
+
   it('on weak signal, with the app closed in the next second: nobody is let in after it', async () => {
     store(signIn(A, 3600))
     net.answer = () => new Promise(() => {})

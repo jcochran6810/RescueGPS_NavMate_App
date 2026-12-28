@@ -11,12 +11,13 @@ import { useBackDismiss } from '@/store/useSection'
  * Opens a panel with the profile (name and callsign, editable) and sign out.
  */
 export function AccountButton() {
-  const { profile, user, updateProfile, signOut } = useAuth()
+  const { profile, user, updateProfile, signOut, signOutEverywhere } = useAuth()
 
   const [open, setOpen] = useState(false)
   const [fullName, setFullName] = useState('')
   const [callsign, setCallsign] = useState('')
   const [saving, setSaving] = useState(false)
+  const [leaving, setLeaving] = useState(false)
 
   useEffect(() => {
     setFullName(profile?.full_name ?? '')
@@ -115,26 +116,36 @@ export function AccountButton() {
               <Button
                 variant="ghost"
                 className="mt-3 w-full"
+                disabled={leaving}
                 onClick={() => {
-                  // Signing out keeps the work on this phone, but nothing is
-                  // sent until this person signs in here again.
-                  const held = unsent()
-                  const left = [
-                    sum(held.waiting) > 0 ? `Not sent yet: ${inWords(held.waiting)}.` : '',
-                    refusedCount(held) > 0 ? `Not accepted by the server: ${refusedCount(held)}.` : '',
-                  ].filter(Boolean)
-                  if (
-                    left.length > 0 &&
-                    !confirm(
-                      `${left.join(' ')} It stays on this phone and goes out when you sign in here again. Sign out anyway?`,
-                    )
-                  )
-                    return
+                  if (!mayLeave('Sign out anyway?')) return
                   setOpen(false)
                   void signOut()
                 }}
               >
                 Sign out
+              </Button>
+              <Button
+                variant="ghost"
+                className="mt-2 w-full"
+                disabled={leaving}
+                onClick={async () => {
+                  if (!mayLeave('Sign out on every device?', 'For a lost phone. You are signed out here, at the command post and on every other device.'))
+                    return
+                  setLeaving(true)
+                  try {
+                    const { error } = await signOutEverywhere()
+                    if (error) {
+                      toast(error, 'error')
+                      return
+                    }
+                    toast('Signed out here. Your other devices follow within the hour.', 'success')
+                  } finally {
+                    setLeaving(false)
+                  }
+                }}
+              >
+                {leaving && <Spinner />} Sign out on all devices
               </Button>
             </div>
           </div>,
@@ -142,6 +153,23 @@ export function AccountButton() {
         )}
     </>
   )
+}
+
+/**
+ * Signing out keeps the work on this phone, but nothing is sent until this
+ * person signs in here again. Asked only when there is something to say.
+ */
+function mayLeave(question: string, first = ''): boolean {
+  const held = unsent()
+  const left = [
+    first,
+    sum(held.waiting) > 0 ? `Not sent yet: ${inWords(held.waiting)}.` : '',
+    refusedCount(held) > 0 ? `Not accepted by the server: ${refusedCount(held)}.` : '',
+    sum(held.waiting) > 0 || refusedCount(held) > 0
+      ? 'It stays on this phone and goes out when you sign in here again.'
+      : '',
+  ].filter(Boolean)
+  return left.length === 0 || confirm(`${left.join(' ')} ${question}`)
 }
 
 /** Two letters for the circle: callsign first, then name, then email. */

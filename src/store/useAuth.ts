@@ -37,7 +37,10 @@ interface AuthState {
     callsign: string,
   ) => Promise<{ error?: string; needsConfirmation?: boolean }>
   signIn: (email: string, password: string) => Promise<{ error?: string }>
+  /** This phone only: the same person stays signed in at the command post and on other devices. */
   signOut: () => Promise<void>
+  /** Every device this person is signed in on, for a phone that was lost. Needs a signal. */
+  signOutEverywhere: () => Promise<{ error?: string }>
   sendReset: (email: string) => Promise<{ error?: string }>
   /** Set a new password for the signed-in (or recovering) user. */
   updatePassword: (password: string) => Promise<{ error?: string }>
@@ -50,6 +53,8 @@ interface AuthState {
 
 /** Longest the "Sign out" button waits for the client to finish. */
 const SIGN_OUT_WAIT_MS = 3_000
+/** Longest "Sign out on all devices" waits for the server's answer. */
+const SIGN_OUT_ALL_WAIT_MS = 20_000
 
 const NOBODY = { session: null, user: null, profile: null, signedOut: false, recovering: false }
 
@@ -184,8 +189,10 @@ export const useAuth = create<AuthState>((set, get) => ({
     clearSignIn()
     set(NOBODY)
     // The server is told with what was in hand. With no signal it is not, and
-    // nobody waits for it: the next person may sign in.
-    if (token) void supabase.auth.admin.signOut(token).catch(() => null)
+    // nobody waits for it: the next person may sign in. "local" is this
+    // sign-in alone; left out, the server ends the person's every sign-in, on
+    // the command screen and on the phone they are searching with.
+    if (token) void supabase.auth.admin.signOut(token, 'local').catch(() => null)
     const ended = supabase.auth.signOut({ scope: 'local' }).catch(() => null)
     leaving = ended
     void ended.finally(() => {
@@ -194,6 +201,28 @@ export const useAuth = create<AuthState>((set, get) => ({
     await atMost(ended, SIGN_OUT_WAIT_MS)
     // A renewal that was on its way.
     if (!get().user) clearSignIn()
+  },
+
+  signOutEverywhere: async () => {
+    set({ busy: true })
+    try {
+      const told = (async () => {
+        // Renewed first if it has run out: the server refuses an old one.
+        const { data } = await supabase.auth.getSession()
+        const token = data.session?.access_token
+        if (!token) return false
+        const { error } = await supabase.auth.admin.signOut(token, 'global')
+        return !error
+      })().catch(() => false)
+      // This phone stays open unless the server has said yes: closing it
+      // without that would look as if the lost one had been closed too.
+      if ((await atMost(told, SIGN_OUT_ALL_WAIT_MS)) !== true)
+        return { error: 'Could not reach the server: no device was signed out. Try again with a signal.' }
+      await get().signOut()
+      return {}
+    } finally {
+      set({ busy: false })
+    }
   },
 
   sendReset: async (email) => {
