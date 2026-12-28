@@ -5,6 +5,22 @@ This repository is public: never write passwords, keys, email addresses or names
 
 ## Session log
 
+### 2026-12-28 (later) — claude/confident-ride-684ez2 (search reports, and the smaller findings of the audit)
+The remaining 72 medium and low findings of the audit, the follow-ups of the first reviewers, and search reports from the crew. Then a second reviewer who had built none of it tested the whole and fixed what they found. 70 commits; the notes behind them are in `ENGINEERING_NOTES.md`.
+- **Search reports.** After a task the crew says how much was searched, how fast, how well they could see and what was found. Nothing is filled in for them. Kept out of signal and sent once.
+- **Tasks.** A task for any crew can be taken. A crew's own new order comes before a task anybody may take. Command's planned areas, drift areas, conditions and waypoints are shown with their source and time once command sends them, and "never asked" is not shown as "none".
+- **Unit.** The crew sees the type, status and battery command has for them and can correct type and status.
+- **Whose work is it.** The next person on a shared phone starts as nobody's unit, and does not see or count the last person's marks. A crew that command takes off a search is told, and picks the next search themselves. Closing, leaving and changing team are asked first.
+- **Person.** Any person can be marked found, with when and where. Life jacket is yes, no or not known. Height and weight cross between the two apps.
+- **Positions.** Coordinates are read whole or refused. Estimated positions are not sent as measured ones. On Android the track is sent by the app itself, so that it keeps reaching command with the phone in a pocket.
+- **Routes and drift.** Planned off the screen's own thread; routes near the 180 degree line; re-route at once when off the line; fog and rain lower the sweep width; an unknown wind or current is left out, never sent as 0.
+- **Files.** KML in and out, GPX routes and tracks in, photos saved with place, time and note. The Android app saves through the phone's own "save as" screen (`SaveFilePlugin.java`).
+- **Screens.** 44 px controls, a usable sideways layout, positions in the chosen format everywhere, a half typed description is kept.
+- 2,588 tests, type check, lint, build. Browser drives on two local databases, with and without the next database update, and an update from the last released version with unsent work: nothing lost, nothing doubled.
+- **Changed for crews:** "Searched, nothing found" takes one more tap; when a search ends the crew picks the next one.
+- **Not checked, needs a real phone:** 15 minutes in a pocket while command watches the boat move; the notification question on Android 13 or later; saving a photo and a KML file; opening a KML from the phone's file picker; photo saving against the live storage.
+- **Carry-over:** `database/integration/s76c_nav_*.sql` and `s76d_nav_take_a_task.sql` run with the next database update (until then the app says to take a task or leave a search by radio); after one phone goes A, B, A, crew A has to join the search again; clear-weather sweep width for a person in the water is still 0.4 NM where Table H-19 gives 0.3 for a small boat; a daylight theme.
+
 ### 2026-12-28 — claude/confident-ride-684ez2 (safety fixes from the full audit)
 Every critical and high finding of a full audit of this app was fixed, then tested again by a second reviewer who had not written the fix. 44 commits; the notes behind them are in `ENGINEERING_NOTES.md`.
 - **Orders and alarms.** Stand Down and emergencies from command cover every screen until confirmed; one SOS is one alarm; holding SOS keeps trying until command has it, and says it reaches nobody while signed out. New tasks, messages, hazards and answers to a join request are told on whatever screen is open.
