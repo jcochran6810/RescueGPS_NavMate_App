@@ -103,6 +103,14 @@ describe('tasks', () => {
     expect(tell({ tasks: [task()] }, { tasks: [open] })[1]).toEqual(['Your task is now for any crew | Box 4. It is no longer yours.'])
   })
 
+  it("the banner leads with this crew's own orders, not with a task anybody may take", () => {
+    const urgent = (tasks: FieldAssignment[], known: Known = {}) => collectAlerts(input({ tasks }), known).alerts.map((x) => x.urgent)
+    const open = task({ id: 't2', asset_id: null })
+    expect(urgent([task(), open])).toEqual([true, false])
+    // Losing a task is news for the crew that had it.
+    expect(urgent([task({ asset_id: null })], collectAlerts(input({ tasks: [task()] }), {}).learned)).toEqual([true])
+  })
+
   it("is quiet about this crew's own steps and other units' tasks", () => {
     expect(
       tell(

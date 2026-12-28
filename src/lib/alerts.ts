@@ -180,7 +180,8 @@ export function collectAlerts(input: AlertInput, known: Known): { alerts: Alert[
       at: a.updated_at,
       title: told.title,
       body: told.body,
-      urgent: true,
+      // The banner leads with what is urgent: this crew's own orders, never one anybody may take.
+      urgent: now.mine || (was?.includes('"mine":true') ?? false),
       section: 'incident',
     })
   }
