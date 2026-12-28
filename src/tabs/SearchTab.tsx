@@ -39,7 +39,7 @@ import {
 } from '@/lib/search'
 import type { SearchLkp } from '@/lib/searchDatum'
 import { sayFixLoaded } from '@/lib/sayFix'
-import { sunEvents } from '@/lib/sun'
+import { isDaylight } from '@/lib/sun'
 import { useIncidents } from '@/store/useIncidents'
 import { useSarRecords } from '@/store/useSarRecords'
 import { isFor, NO_CHOICES, useSearchPlan, type OwnCentre, type PatternChoices } from '@/store/useSearchPlan'
@@ -128,12 +128,7 @@ export function SearchTab() {
   const boatKts = vessel && vessel.cruise_speed_kn > 0 ? vessel.cruise_speed_kn : null
 
   const middle = useMemo(() => middleOf(lkp, datum, own, choices.side), [lkp, datum, own, choices.side])
-  const daylight = useMemo(() => {
-    if (!middle) return true
-    const ev = sunEvents(now, middle.lat, middle.lon)
-    if (!ev.sunrise || !ev.sunset) return true
-    return now >= ev.sunrise && now <= ev.sunset
-  }, [middle, now])
+  const daylight = useMemo(() => !middle || isDaylight(now, middle.lat, middle.lon), [middle, now])
   const night = choices.night ?? !daylight
   const sweepNM = sweepWidthNM(objectType.visibility, { night, sea: choices.sea })
   const driftDeg = datum && !datum.driftUnknown && datum.driftKts > 0 ? Math.round(datum.driftBearingDeg) % 360 : 0

@@ -180,6 +180,24 @@ export function sunEvents(date: Date, lat: number, lon: number): SunEvents {
   }
 }
 
+/**
+ * Whether the sun is up at `now`, at this position: its height above the
+ * horizon at that instant, against the same line as sunrise and sunset.
+ *
+ * Not "between sunrise and sunset", which has no answer where there is
+ * neither: a polar night then read as daylight, and a search in the dark was
+ * spaced for eyes instead of lights. Nor does it depend on the phone's time
+ * zone, which decides whose sunrise `sunEvents` gives.
+ */
+export function isDaylight(now: Date, lat: number, lon: number): boolean {
+  const day = solarDay(now.getTime(), lon)
+  const fromNoon = (toJulian(now.getTime()) - day.noon) * 2 * Math.PI
+  const up =
+    Math.sin(lat * RAD) * Math.sin(day.dec) +
+    Math.cos(lat * RAD) * Math.cos(day.dec) * Math.cos(fromNoon)
+  return up > Math.sin(ALTITUDE_SUNRISE * RAD)
+}
+
 export type SunEventName = 'dawn' | 'sunrise' | 'sunset' | 'dusk'
 
 export const SUN_EVENT_LABELS: Record<SunEventName, string> = {

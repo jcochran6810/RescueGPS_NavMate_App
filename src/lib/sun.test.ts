@@ -11,6 +11,7 @@ import {
   formatSunClock,
   sunClockParts,
   isNextDay,
+  isDaylight,
 } from './sun'
 
 /** Minutes between two instants, for tolerance assertions. */
@@ -116,6 +117,42 @@ describe('sunEvents', () => {
     const e = sunEvents(new Date('2026-08-06T12:00:00+12:00'), -18.14, 178.44)
     expect(e.sunrise!.getTime()).toBeLessThan(e.solarNoon.getTime())
     expect(minutesApart(e.solarNoon, new Date('2026-08-06T12:00:00+12:00'))).toBeLessThan(60)
+  })
+})
+
+describe('isDaylight, which sizes a search for eyes or for lights', () => {
+  // Utqiagvik, Alaska. The sun sets in mid-November and does not rise again
+  // until late January; from May to early August it does not set. (NOAA solar
+  // calculator; by hand, on 21 December the noon sun stands at
+  // 90 - 71.3 - 23.4 = -4.7 degrees.)
+  const LAT = 71.3
+  const LON = -156.8
+
+  it('is night all day on 21 December, and day all night on 21 June', () => {
+    for (const hour of ['00', '06', '12', '18', '23']) {
+      expect(isDaylight(new Date(`2026-12-21T${hour}:00:00Z`), LAT, LON), hour).toBe(false)
+      expect(isDaylight(new Date(`2026-06-21T${hour}:00:00Z`), LAT, LON), hour).toBe(true)
+    }
+  })
+
+  it('is by the rise and set anywhere else', () => {
+    // Houston, 6 August: up 11:41, down 01:10 UTC the next day.
+    expect(isDaylight(new Date('2026-08-06T11:30:00Z'), 30.013, -95.186)).toBe(false)
+    expect(isDaylight(new Date('2026-08-06T12:00:00Z'), 30.013, -95.186)).toBe(true)
+    expect(isDaylight(new Date('2026-08-07T01:00:00Z'), 30.013, -95.186)).toBe(true)
+    expect(isDaylight(new Date('2026-08-07T01:30:00Z'), 30.013, -95.186)).toBe(false)
+  })
+
+  it('does not depend on the time zone the phone is set to', () => {
+    // 20:00 at Houston, still light. A phone kept on UTC has already turned
+    // to the 7th, and must not answer for the next day's sunrise.
+    const zone = process.env.TZ
+    process.env.TZ = 'UTC'
+    try {
+      expect(isDaylight(new Date('2026-08-07T01:00:00Z'), 30.013, -95.186)).toBe(true)
+    } finally {
+      process.env.TZ = zone
+    }
   })
 })
 
