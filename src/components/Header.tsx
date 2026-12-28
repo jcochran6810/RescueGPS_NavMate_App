@@ -5,6 +5,7 @@ import { useOnline } from '@/hooks/useOnline'
 import { useClock } from '@/hooks/useNow'
 import { gpsChip, type GpsChip as GpsChipState } from '@/lib/navView'
 import { AccountButton } from '@/components/AccountButton'
+import { SosButton } from '@/components/Sos'
 import { ArrowLeft } from 'lucide-react'
 import { goBack, goTo, useSection } from '@/store/useSection'
 
@@ -74,7 +75,7 @@ export function Header() {
             </span>
           )}
           <GpsChip />
-
+          <SosButton />
           <AccountButton />
         </div>
       </div>

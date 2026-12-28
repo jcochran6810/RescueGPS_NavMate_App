@@ -12,7 +12,9 @@
  *   - when the signal comes back, and
  *   - when the app comes back to the front.
  *
- * Incidents go first: a waypoint, clue or person for an incident opened out of
+ * An SOS goes before anything and waits for nothing (store/useSos).
+ *
+ * Incidents go first of the rest: a waypoint, clue or person for an incident opened out of
  * signal is refused until the incident itself is on the server.
  */
 import { useIncidents } from '@/store/useIncidents'
@@ -27,6 +29,7 @@ import { useCatchPoints } from '@/store/useCatchPoints'
 import { useVictims } from '@/store/useVictims'
 import { useIncidentShare } from '@/store/useIncidentShare'
 import { useSearchAreas } from '@/store/useSearchAreas'
+import { useSos } from '@/store/useSos'
 import { drainPendingPhotos } from '@/lib/photoStash'
 
 export const SYNC_EVERY_MS = 20_000
@@ -45,6 +48,8 @@ async function quietly(step: () => Promise<unknown> | unknown): Promise<void> {
 export function flushAll(): Promise<void> {
   if (running) return running
   running = (async () => {
+    // First, and waited for by nothing: it has its own quick retry as well.
+    void quietly(() => useSos.getState().flush())
     await quietly(() => useIncidents.getState().flush())
     await Promise.all([
       quietly(() => useWizardVictims.getState().flush()),
@@ -72,6 +77,7 @@ export function flushAll(): Promise<void> {
 /** Everything still waiting on this phone, by kind — for the status line. */
 export function unsentCounts(): Record<string, number> {
   const counts: Record<string, number> = {
+    SOS: useSos.getState().outbox.length,
     incidents: useIncidents.getState().pending.length,
     people: useWizardVictims.getState().pending.length + useVictims.getState().pending.length,
     waypoints: useWaypoints.getState().pending.length,

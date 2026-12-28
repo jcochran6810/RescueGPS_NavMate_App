@@ -153,6 +153,32 @@ async function sendReceipt(r: Receipt, userId: string): Promise<unknown> {
   return null
 }
 
+/** What this person has read on another phone, or before this one was set up. */
+async function loadOwnReads(incidentId: string, userId: string): Promise<void> {
+  const { noReadsTable, ownerId } = useMessages.getState()
+  if (noReadsTable || ownerId !== userId) return
+  const { data, error } = await supabase
+    .from('field_message_reads')
+    .select('message_id, delivered_at, read_at')
+    .eq('incident_id', incidentId)
+    .eq('user_id', userId)
+    .limit(SEEN_KEPT)
+  if (error) {
+    if (isTableMissing(error)) useMessages.setState({ noReadsTable: true })
+    else console.warn('read receipts load failed', errorMessage(error))
+    return
+  }
+  const seen = { ...useMessages.getState().seen }
+  for (const r of (data ?? []) as { message_id: string; delivered_at: string | null; read_at: string | null }[]) {
+    seen[r.message_id] = {
+      ...(r.delivered_at ? { delivered_at: r.delivered_at } : {}),
+      ...(r.read_at ? { read_at: r.read_at } : {}),
+      ...seen[r.message_id],
+    }
+  }
+  useMessages.setState({ seen })
+}
+
 /** A message this phone made that the server has not given an id yet. */
 export const LOCAL_PREFIX = 'local:'
 
@@ -190,24 +216,19 @@ export function visibleMessages(
       list = [o.message, ...list]
     }
   }
-  if (receipts.length > 0 || Object.keys(seen).length > 0) {
-    list = list.map((m) => {
-      let next = m
-      const mine = seen[m.id]
-      if (mine && ((!m.read_at && mine.read_at) || (!m.delivered_at && mine.delivered_at))) {
-        next = {
-          ...m,
-          delivered_at: m.delivered_at ?? mine.delivered_at ?? null,
-          read_at: m.read_at ?? mine.read_at ?? null,
-        }
-      }
-      for (const r of receipts) {
-        if (r.id === m.id && !next[r.field]) next = { ...next, [r.field]: r.at }
-      }
-      return next
-    })
+  const known = new Map<string, Seen>(Object.entries(seen))
+  for (const r of receipts) {
+    known.set(r.id, { ...known.get(r.id), [r.field]: known.get(r.id)?.[r.field] ?? r.at })
   }
-  return list
+  return list.map((m) => {
+    const mine = known.get(m.id)
+    // On a message to a unit, read_at says that somebody on the unit read it.
+    // An emergency is for each of them to answer, so there only mine counts.
+    const theirs = m.priority === 'emergency' && !!m.recipient_asset_id && !m.recipient_id
+    const read_at = (theirs ? null : m.read_at) ?? mine?.read_at ?? null
+    const delivered_at = m.delivered_at ?? mine?.delivered_at ?? null
+    return read_at === m.read_at && delivered_at === m.delivered_at ? m : { ...m, read_at, delivered_at }
+  })
 }
 
 export const useMessages = create<MessageState>()(
@@ -252,6 +273,7 @@ export const useMessages = create<MessageState>()(
         let list = get().byIncident[incidentId] ?? []
         for (const row of (data ?? []) as FieldMessage[]) list = mergeMessage(list, row)
         set({ byIncident: { ...get().byIncident, [incidentId]: list } })
+        if (uid) await loadOwnReads(incidentId, uid)
       },
 
       flush: () => {

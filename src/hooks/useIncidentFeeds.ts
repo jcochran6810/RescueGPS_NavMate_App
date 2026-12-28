@@ -6,6 +6,7 @@ import { useTeams } from '@/store/useTeams'
 import { useIncidentShare } from '@/store/useIncidentShare'
 import { useAssignments, withPendingStatus } from '@/store/useAssignments'
 import { useMessages, visibleMessages } from '@/store/useMessages'
+import { useSos } from '@/store/useSos'
 import { useHazards, visibleHazards } from '@/store/useHazards'
 import { useSearchAreas } from '@/store/useSearchAreas'
 import { useCatchPoints, visibleCatchPoints } from '@/store/useCatchPoints'
@@ -98,9 +99,13 @@ export function useIncidentFeeds(): void {
   useEffect(() => {
     if (!incidentId) return
     let gone = false
-    const loadAll = () => {
+    const loadOrders = () => {
+      void useSos.getState().loadOthers(incidentId)
       void useAssignments.getState().load(incidentId)
       void useMessages.getState().load(incidentId)
+    }
+    const loadAll = () => {
+      loadOrders()
       void useHazards.getState().load(incidentId)
       void useSearchAreas.getState().load(incidentId)
       void useCatchPoints.getState().load(incidentId)
@@ -121,6 +126,8 @@ export function useIncidentFeeds(): void {
       useHazards.getState().subscribe(incidentId),
       useSearchAreas.getState().subscribe(incidentId),
       useCatchPoints.getState().subscribe(incidentId),
+      // Other crews' SOS on this search.
+      useSos.getState().subscribeOthers(incidentId),
       // Closed, suspended, a new IC or a moved LKP, from command.
       useIncidents.getState().subscribeIncident(incidentId),
       // Teammates' waypoints and clues and the subject description, live.
@@ -130,12 +137,20 @@ export function useIncidentFeeds(): void {
       void useIncidents.getState().ensureParticipant(incidentId)
       void useIncidents.getState().refresh(incidentId)
       void useSearchAreas.getState().loadLkp(incidentId)
-      // Anything queued while the socket was quiet goes now.
+      // Orders too: a live link can go quiet without saying so, and a Stand
+      // Down or a changed task must not wait for the crew to reopen the app.
+      loadOrders()
       // (Queued writes go through the app-wide sync loop, lib/syncAll.)
     }, LKP_REFRESH_MS)
+    // A phone taken out of a pocket: the link was asleep with it.
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') loadOrders()
+    }
+    document.addEventListener('visibilitychange', onVisible)
     return () => {
       gone = true
       clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
       for (const f of off) f()
     }
   }, [incidentId])

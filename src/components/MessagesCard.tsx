@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { useMessages, LOCAL_PREFIX } from '@/store/useMessages'
 import { useOnline } from '@/hooks/useOnline'
 import { useFieldIdentity, useIncidentMessages } from '@/hooks/useIncidentFeeds'
@@ -8,8 +7,6 @@ import {
   inbox,
   isIncoming,
   messageAudience,
-  pendingEmergency,
-  type FieldMessage,
   type MessagePriority,
   type MessageTarget,
 } from '@/lib/command'
@@ -66,7 +63,10 @@ export function MessagesCard() {
     }
     setDraft('')
     setPriority('normal')
-    toast(online ? 'Message sent' : 'Message queued — offline, will send', 'success')
+    // Only the database's answer makes it sent; a phone can say it is online
+    // while nothing gets through.
+    const waiting = useMessages.getState().outbox.length > 0
+    toast(waiting ? 'Not sent yet. It goes as soon as there is signal.' : 'Message sent', waiting ? 'info' : 'success')
   }
 
   return (
@@ -205,50 +205,5 @@ export function MessagesCard() {
         </div>
       </div>
     </Card>
-  )
-}
-
-/**
- * An emergency message takes the whole screen until somebody acknowledges it.
- *
- * Everything else on a search can wait for the crew to look at a card; an
- * emergency from command cannot, and the one screen a crew is guaranteed to
- * be looking at is whichever one is open. Acknowledging is what marks it
- * read, so command knows it has been seen and not merely delivered.
- */
-export function EmergencyAlert() {
-  const { incidentId, userId, unitId } = useFieldIdentity()
-  const all = useIncidentMessages(incidentId)
-  const markRead = useMessages((s) => s.markRead)
-  const m: FieldMessage | null = useMemo(
-    () => pendingEmergency(all, userId, unitId),
-    [all, userId, unitId],
-  )
-  if (!m) return null
-
-  return createPortal(
-    <div
-      role="alertdialog"
-      aria-modal="true"
-      aria-label="Emergency message from command"
-      className="fixed inset-0 z-50 grid place-items-center bg-red-950/95 px-6"
-    >
-      <div className="w-full max-w-md text-center">
-        <p className="text-sm font-bold tracking-widest text-red-200 uppercase">
-          Emergency · {time(m.created_at)}
-        </p>
-        <p className="mt-4 text-2xl font-semibold whitespace-pre-wrap text-white">
-          {m.body}
-        </p>
-        <Button
-          variant="danger"
-          className="mt-8 w-full text-base"
-          onClick={() => markRead(m)}
-        >
-          Acknowledge
-        </Button>
-      </div>
-    </div>,
-    document.body,
   )
 }

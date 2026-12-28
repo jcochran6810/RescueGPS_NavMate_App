@@ -424,25 +424,41 @@ export function replyFields(
 }
 
 /**
- * The emergency message the crew has not yet acknowledged, if any — the one
- * the full-screen alert is for. Oldest first: two emergencies are read in the
- * order they were sent.
+ * Emergency messages this person has not answered yet, oldest first: they take
+ * the whole screen, so each needs its own answer.
  */
+export function openEmergencies(
+  list: FieldMessage[],
+  userId: string | null,
+  unitId: string | null,
+): FieldMessage[] {
+  return list
+    .filter(
+      (m) =>
+        (m.priority === 'emergency' || isStandDown(m)) &&
+        !m.read_at &&
+        isIncoming(m, userId, unitId),
+    )
+    .sort((a, b) => ms(a.created_at) - ms(b.created_at))
+}
+
+/** The oldest of them, or null. */
 export function pendingEmergency(
   list: FieldMessage[],
   userId: string | null,
   unitId: string | null,
 ): FieldMessage | null {
-  return (
-    list
-      .filter(
-        (m) =>
-          m.priority === 'emergency' &&
-          !m.read_at &&
-          isIncoming(m, userId, unitId),
-      )
-      .sort((a, b) => ms(a.created_at) - ms(b.created_at))[0] ?? null
-  )
+  return openEmergencies(list, userId, unitId)[0] ?? null
+}
+
+/** Command's order to stop searching: the body starts with STAND DOWN. */
+export function isStandDown(m: Pick<FieldMessage, 'body'>): boolean {
+  return /^stand\s*down\b/i.test(m.body.trim())
+}
+
+/** The order itself, without the two words that mark it. */
+export function standDownText(m: Pick<FieldMessage, 'body'>): string {
+  return m.body.trim().replace(/^stand\s*down\s*[:.,-]*\s*/i, '') || 'Stop searching.'
 }
 
 /* -------------------------------------------------------------------------

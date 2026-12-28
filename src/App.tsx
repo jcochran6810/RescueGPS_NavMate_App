@@ -24,7 +24,9 @@ import { useNavigationEngine } from '@/hooks/useNavigationEngine'
 import { useNavigation } from '@/store/useNavigation'
 import { useNavUi } from '@/store/useNavUi'
 import { initialTab, showNavBanner } from '@/lib/navView'
-import { EmergencyAlert } from '@/components/MessagesCard'
+import { AlarmOverlay } from '@/components/AlarmOverlay'
+import { SosBanner } from '@/components/Sos'
+import { unlockSoundOnTouch } from '@/lib/alarm'
 import { BottomBar } from '@/components/BottomBar'
 import { goTo, startSections, useSection } from '@/store/useSection'
 import { SurvivalBanner } from '@/components/SurvivalBanner'
@@ -87,6 +89,9 @@ export default function App() {
     reconfirm: navReconfirm,
     cardInView,
   })
+
+  // Browsers allow sound only after a touch: the first one opens it.
+  useEffect(() => unlockSoundOnTouch(), [])
 
   // Runtime errors feed the admin dashboard's health numbers.
   useEffect(() => installErrorReporting(), [])
@@ -246,6 +251,8 @@ export default function App() {
           Stamping is the one action that can be urgent, so it sits on every
           screen, in the same place, however far the page has scrolled. */}
       <div className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-navy-950/95 backdrop-blur">
+        {/* This crew's own SOS: whether command has it, on every screen. */}
+        <SosBanner />
         {/* Above the bottom bar, so the clock is read on the way to the one
             control that is on every screen. It renders nothing at all unless
             the search already knows the water temperature and when the person
@@ -267,9 +274,9 @@ export default function App() {
         </div>
       </div>
 
-      {/* An emergency message from command covers whatever screen is open
-          until it is acknowledged. */}
-      <EmergencyAlert />
+      {/* Another crew's SOS, a Stand Down or an emergency message covers
+          whatever screen is open until it is answered. */}
+      <AlarmOverlay />
 
       <Toast />
     </div>

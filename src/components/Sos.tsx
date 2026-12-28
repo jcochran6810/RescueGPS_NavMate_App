@@ -1,0 +1,164 @@
+import { useCallback, useState } from 'react'
+import { ChevronUp } from 'lucide-react'
+import { Sheet } from '@/components/Sheet'
+import { HoldButton } from '@/components/HoldButton'
+import { Button } from '@/components/ui'
+import { useAuth } from '@/store/useAuth'
+import { useIncidents } from '@/store/useIncidents'
+import { useTeams } from '@/store/useTeams'
+import { useTracker } from '@/store/useTracker'
+import { currentSos, useSos } from '@/store/useSos'
+import { useClock } from '@/hooks/useNow'
+import { positionWords, sosStatus, type SosEntry, type SosStatus } from '@/lib/sos'
+
+/** Long enough that a pocket cannot do it, short enough for cold hands. */
+const HOLD_S = 2
+
+const TONE: Record<SosStatus['tone'], string> = {
+  alert: 'border-red-400 bg-red-700 text-white',
+  wait: 'border-amber-300/60 bg-amber-600 text-navy-950',
+  good: 'border-emerald-300/60 bg-emerald-700 text-white',
+}
+
+/** The SOS button in the top bar, on every screen. It opens the sheet; nothing is sent by a tap. */
+export function SosButton() {
+  const [open, setOpen] = useState(false)
+  const close = useCallback(() => setOpen(false), [])
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label="SOS: this crew needs help"
+        className="grid h-11 min-w-12 place-items-center rounded-xl bg-red-600 px-2 text-sm font-bold tracking-wide text-white hover:bg-red-500 active:bg-red-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+      >
+        SOS
+      </button>
+      {open && <SosSheet onDismiss={close} />}
+    </>
+  )
+}
+
+/** The state of this crew's SOS, above the bottom bar on every screen. */
+export function SosBanner() {
+  const [open, setOpen] = useState(false)
+  const close = useCallback(() => setOpen(false), [])
+  const entry = useMySos()
+  const outbox = useSos((s) => s.outbox)
+  if (!entry) return null
+  const status = sosStatus(entry, outbox)
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        role={status.tone === 'alert' ? 'alert' : 'status'}
+        className={'flex w-full items-center gap-2 border-y px-4 py-2 text-left ' + TONE[status.tone]}
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-bold">{status.title}</span>
+          <span className="block text-xs">{status.detail}</span>
+        </span>
+        <ChevronUp className="size-5 shrink-0" aria-hidden />
+      </button>
+      {open && <SosSheet onDismiss={close} />}
+    </>
+  )
+}
+
+function useMySos(): SosEntry | null {
+  const userId = useAuth((s) => s.user?.id ?? null)
+  const entries = useSos((s) => s.entries)
+  return currentSos(entries, userId)
+}
+
+function SosSheet({ onDismiss }: { onDismiss: () => void }) {
+  const entry = useMySos()
+  const outbox = useSos((s) => s.outbox)
+  const { raise, cancel, hide } = useSos.getState()
+  const activeTeamId = useTeams((s) => s.activeTeamId)
+  const incident = useIncidents((s) => s.activeIncident(activeTeamId))
+  const userId = useAuth((s) => s.user?.id ?? null)
+  const fix = useTracker((s) => s.fix)
+  const now = useClock()
+
+  const status = entry ? sosStatus(entry, outbox) : null
+  const nowIso = new Date(now).toISOString()
+  const here = fix
+    ? positionWords(
+        { lat: fix.lat, lon: fix.lon, accuracyM: fix.accuracy, at: new Date(fix.receivedAt ?? fix.timestamp).toISOString() },
+        nowIso,
+      )
+    : null
+
+  return (
+    <Sheet label="SOS" onDismiss={onDismiss}>
+      <h2 className="text-xl font-bold text-white">SOS: this crew needs help</h2>
+      <p className="mt-1 text-sm text-slate-200">
+        Call on the radio first, channel 16, or 911. This button does not replace the radio.
+      </p>
+      <a
+        href="tel:911"
+        className="mt-3 flex min-h-12 items-center justify-center rounded-xl border border-white/20 bg-white/10 text-base font-semibold text-white"
+      >
+        Call 911
+      </a>
+
+      {entry && status ? (
+        <>
+          <div role="status" className={'mt-3 rounded-xl border px-3 py-3 ' + TONE[status.tone]}>
+            <p className="font-bold">{status.title}</p>
+            <p className="text-sm">{status.detail}</p>
+          </div>
+          <p className="mt-2 text-xs text-slate-300">Position with it: {positionWords(entry.position, entry.at)}</p>
+          <div className="mt-3 grid gap-2">
+            {!entry.cancelledAt && (
+              <Button
+                onClick={() => {
+                  if (window.confirm('Tell command that this was a false alarm?')) void cancel(entry.id)
+                }}
+              >
+                It was a false alarm
+              </Button>
+            )}
+            {(entry.sentAt || entry.cancelledAt) && (
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  hide(entry.id)
+                  onDismiss()
+                }}
+              >
+                Put this message away
+              </Button>
+            )}
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="mt-3 space-y-1 text-sm text-slate-200">
+            <p>
+              {incident
+                ? incident.current_ic_id && incident.current_ic_id !== userId
+                  ? `Goes to command on ${incident.incident_number}.`
+                  : `You are running ${incident.incident_number} yourself, so it may be that nobody else sees it.`
+                : 'No search is open, so it may be that nobody sees it.'}
+            </p>
+            <p>
+              Your position goes with it:{' '}
+              {here ?? 'none yet. The phone looks for one for 8 seconds, then the SOS goes without.'}
+            </p>
+          </div>
+          <div className="mt-4">
+            <HoldButton seconds={HOLD_S} onHeld={() => void raise()}>
+              Hold {HOLD_S} seconds to send SOS
+            </HoldButton>
+          </div>
+          <Button variant="ghost" className="mt-3 w-full" onClick={onDismiss}>
+            Close
+          </Button>
+        </>
+      )}
+    </Sheet>
+  )
+}

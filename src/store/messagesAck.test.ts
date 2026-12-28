@@ -40,7 +40,7 @@ vi.mock('@/lib/supabase', () => ({
   },
 }))
 
-import { pendingEmergency, isIncoming } from '@/lib/command'
+import { pendingEmergency, isIncoming, isStandDown, standDownText } from '@/lib/command'
 import { useMessages, visibleMessages } from './useMessages'
 
 const message = (over: Partial<FieldMessage> = {}): FieldMessage => ({
@@ -155,6 +155,25 @@ describe('the queue', () => {
     await useMessages.getState().flush()
     const bodies = writes.filter((w) => w.table === 'field_messages').map((w) => w.row.body)
     expect(bodies).toContain('two')
+  })
+})
+
+describe('who has read it', () => {
+  it('an emergency to a unit is answered by each person on it', () => {
+    const m = message({ recipient_asset_id: 'unit-1', read_at: '2026-12-28T10:01:00Z' })
+    useMessages.setState({ byIncident: { inc: [m] } })
+    expect(alarm()?.id).toBe('m1')
+    useMessages.getState().markRead(shown()[0])
+    expect(alarm()).toBeNull()
+    // Command's own view of the message is not touched: somebody read it at 10:01.
+    expect(useMessages.getState().byIncident.inc[0].read_at).toBe('2026-12-28T10:01:00Z')
+  })
+
+  it('a Stand Down takes the screen whatever its priority says', () => {
+    useMessages.setState({ byIncident: { inc: [message({ priority: 'urgent', body: 'STAND DOWN: Return to harbor.' })] } })
+    expect(alarm()?.id).toBe('m1')
+    expect(standDownText(alarm()!)).toBe('Return to harbor.')
+    expect(isStandDown(message({ body: 'Do not stand down yet' }))).toBe(false)
   })
 })
 
