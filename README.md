@@ -162,8 +162,9 @@ cannot overwrite each other.
   same scope the list beside it is showing.
 - **Teams** — create a team, share the 6-character join code, and everyone on
   it sees the same waypoints. Owner / admin / member roles.
-- **Data** — export JSON, GPX or CSV for the current scope or the whole
-  account; import JSON, GPX or CSV; email a plain-text list.
+- **Data** — export JSON, GPX, KML or CSV for the current scope or the whole
+  account; import the same (routes, tracks and lines become saved routes); save
+  photos with their place, time and note under them; email a plain-text list.
 - **Offline** — installable as a PWA. The app shell and your waypoints are
   cached, and edits made without signal are queued and synced on reconnect.
 - **Platform admin** — a dashboard (visible only to the platform admin)

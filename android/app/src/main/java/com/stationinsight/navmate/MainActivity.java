@@ -9,6 +9,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         // Before super: the bridge is built there, with the plugins known by then.
         registerPlugin(SaveFilePlugin.class);
+        registerPlugin(NoticesPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

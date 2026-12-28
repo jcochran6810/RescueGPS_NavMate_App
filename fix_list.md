@@ -21,13 +21,13 @@ Add new items at the top. Use the format:
 - [ ] **Run the APK on a real Android phone**: background tracking with the
       screen locked for 10+ minutes; the notification shows; positions keep
       reaching command. Never run on a device — built in CI only.
-- [ ] **Uploads after 5 minutes in the background.** Android throttles the
-      WebView's network then (plugin README); fixes are still recorded and
-      buffered, but may only reach command when the app is reopened. Fix if
-      seen: route track uploads through CapacitorHttp.
-- [ ] Android 13+: the tracking notification needs POST_NOTIFICATIONS, which
-      nothing requests yet — tracking still runs, the notification may not
-      show.
+- [x] 2026-12-28 — **Uploads after 5 minutes in the background.** Android
+      throttles the WebView's network then (plugin README). The track and the
+      hourly sign-in renewal now go through CapacitorHttp
+      (`src/lib/pocketFetch.ts`). Still to be seen on a real phone: lock it for
+      15 minutes and watch the boat keep moving on command's map.
+- [x] 2026-12-28 — Android 13+: POST_NOTIFICATIONS is asked for when tracking
+      starts (`NoticesPlugin.java`). Tracking runs without it and says so.
 - [ ] Hosting the APK where crews can reach it: GitHub Releases on a private
       repo need a GitHub login, so for now the APK is passed on by hand.
 - [ ] iPhone: not built (needs a Mac + Apple Developer account).

@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { goesFromAPocket, pocketFetch } from '@/lib/pocketFetch'
 import { SIGN_IN_KEY, SUPABASE_URL } from '@/lib/supabaseUrl'
 
 // NavMate talks to exactly one Supabase project, and both of these values are
@@ -24,13 +25,15 @@ export const GIVE_UP_MS = 60_000
  * given up. Photos take as long as they take.
  */
 const patientFetch: typeof fetch = (input, init) => {
-  if (String(input instanceof Request ? input.url : input).includes('/storage/v1/')) return fetch(input, init)
+  const url = String(input instanceof Request ? input.url : input)
+  if (url.includes('/storage/v1/')) return fetch(input, init)
   const stop = new AbortController()
   const asked = init?.signal
   if (asked?.aborted) stop.abort(asked.reason)
   asked?.addEventListener('abort', () => stop.abort(asked.reason))
   const timer = setTimeout(() => stop.abort(new DOMException('No answer in time', 'TimeoutError')), GIVE_UP_MS)
-  const answer = fetch(input, { ...init, signal: stop.signal })
+  const sent = { ...init, signal: stop.signal }
+  const answer = goesFromAPocket(url) ? pocketFetch(url, sent, GIVE_UP_MS) : fetch(input, sent)
   // A long list may take its time once it is coming in. For a write the clock
   // runs on: its answer is short, and once it is all here this does nothing.
   if ((init?.method ?? 'GET') === 'GET') answer.then(() => clearTimeout(timer), () => clearTimeout(timer))

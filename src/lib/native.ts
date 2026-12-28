@@ -10,10 +10,12 @@
  *   its own, falls back to `VITE_PUBLIC_ORIGIN` (default: the live site).
  * - **Background GPS.** A browser stops a page's geolocation when the screen
  *   locks. The native app uses a foreground service (a "NavMate is using your
- *   location" notification) so the track keeps recording.
+ *   location" notification) so the track keeps recording. What has to be sent
+ *   meanwhile is in lib/pocketFetch.
  */
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import type { BackgroundGeolocationPlugin } from '@capacitor-community/background-geolocation'
+import { toast } from '@/store/useToast'
 
 export const PUBLIC_ORIGIN: string =
   (import.meta.env.VITE_PUBLIC_ORIGIN as string | undefined) ??
@@ -36,6 +38,28 @@ export function appOrigin(): string {
 const BackgroundGeolocation =
   registerPlugin<BackgroundGeolocationPlugin>('BackgroundGeolocation')
 
+/** android/.../NoticesPlugin.java */
+const Notices = registerPlugin<{ ask(): Promise<{ shown: boolean }> }>('Notices')
+
+let toldHidden = false
+
+/**
+ * From Android 13 on, the notification that tracking is on shows only if the
+ * crew allowed notifications, so they are asked, once. Tracking runs either way.
+ */
+async function askForNotices(): Promise<void> {
+  try {
+    if (!Capacitor.isPluginAvailable('Notices')) return
+    // Never what keeps the GPS off, should no answer come.
+    const answer = await Promise.race([Notices.ask(), new Promise<null>((r) => setTimeout(() => r(null), 30_000))])
+    if (!answer || answer.shown || toldHidden) return
+    toldHidden = true
+    toast('Tracking runs, but the phone will not show that it is on. Allow notifications for NavMate in its settings', 'warn')
+  } catch (e) {
+    console.warn('asking for notifications failed', e instanceof Error ? e.message : String(e))
+  }
+}
+
 /**
  * Watch the position through the native foreground service. Delivers
  * browser-shaped positions so the tracker's filter cannot tell the difference.
@@ -48,7 +72,7 @@ export function watchNativePosition(
   let id: string | null = null
   let stopped = false
 
-  void BackgroundGeolocation.addWatcher(
+  const watch = () => BackgroundGeolocation.addWatcher(
     {
       backgroundTitle: 'NavMate is tracking your position',
       backgroundMessage: 'Your track keeps recording with the screen off.',
@@ -88,7 +112,11 @@ export function watchNativePosition(
         timestamp: loc.time ?? Date.now(),
       } as GeolocationPosition)
     },
-  ).then((watcherId) => {
+  )
+
+  // One question at a time: the phone asks for the location next.
+  void askForNotices().then(() => (stopped ? null : watch())).then((watcherId) => {
+    if (watcherId === null) return
     if (stopped) void BackgroundGeolocation.removeWatcher({ id: watcherId })
     else id = watcherId
   }, (e: unknown) => onError(e instanceof Error ? e.message : 'Location error'))
