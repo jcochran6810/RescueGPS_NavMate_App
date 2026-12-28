@@ -21,7 +21,7 @@ export interface SurvivalPicture {
   waterTemp: { atMs: number; c: number } | null
   /** When the person went in, or was last seen when nobody has said. */
   since: { ms: number; from: 'went_in' | 'last_seen' } | null
-  /** Minutes in the water; null while `since` is not known or lies ahead. */
+  /** Minutes in the water; null while `since` is not known or lies more than a minute ahead. */
   elapsedMin: number | null
   jacket: JacketCode
   /** Whose time this is, when there are several people. */
@@ -66,7 +66,9 @@ export function useSurvival(nowMs: number): SurvivalPicture {
     const seen = lkp?.timeMs ?? ms(incident?.lkp_time)
     const since: SurvivalPicture['since'] =
       wentIn !== null ? { ms: wentIn, from: 'went_in' } : seen !== null ? { ms: seen, from: 'last_seen' } : null
-    const elapsedMin = since && since.ms <= nowMs ? (nowMs - since.ms) / 60_000 : null
+    // `nowMs` ticks every half minute, so what was just recorded is newer than
+    // it. Up to a minute ahead is now; further ahead is a wrong time.
+    const elapsedMin = since && since.ms <= nowMs + 60_000 ? Math.max(0, nowMs - since.ms) / 60_000 : null
 
     const waterTemp = conditions.waterTemp
     const estimate =

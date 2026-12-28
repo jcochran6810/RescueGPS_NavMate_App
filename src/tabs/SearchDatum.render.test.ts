@@ -306,6 +306,16 @@ describe('one survival clock', () => {
     expect(patternScreen()).toContain('Needs the water temperature')
   })
 
+  it('a position recorded since the clock last ticked counts from now, not half a minute later', () => {
+    // The strip's clock ticks every 30 seconds; the record is newer than it.
+    put([lkp(L.lat, L.lon, NOW + 25_000, NOW + 25_000), conditions(NOW, { water_temp_c: 12.7778 })])
+    expect(strip()).toContain('up to 6 h left')
+    expect(patternScreen()).toContain('Up to 6 h left')
+    // Hours ahead is a wrong time, and still counts nothing.
+    put([lkp(L.lat, L.lon, NOW + 3 * H, NOW), conditions(NOW, { water_temp_c: 12.7778 })])
+    expect(strip()).toBe('')
+  })
+
   it('75 °F water is "3 h or more", not a countdown from 72 hours', () => {
     put([lkp(L.lat, L.lon, NOW - 4 * H, NOW - 4 * H), conditions(NOW - H, { water_temp_c: 23.8889 })])
     expect(strip()).toContain('no set limit')
