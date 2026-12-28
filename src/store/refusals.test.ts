@@ -5,6 +5,7 @@ vi.mock('@/lib/supabase', async () => (await import('@/test/fakeServer')).supaba
 import { ME, server, type Asked, type Reply } from '@/test/fakeServer'
 import { supabase } from '@/lib/supabase'
 import { flushAll, startSyncLoop } from '@/lib/syncAll'
+import { inWords } from '@/lib/unsent'
 import { useWaypoints } from './useWaypoints'
 import { useSarRecords } from './useSarRecords'
 import { useIncidents } from './useIncidents'
@@ -222,6 +223,18 @@ describe('a refusal', () => {
     await q.flush()
     expect(q.waiting()).toEqual([])
     expect(q.refused()).toEqual([])
+  })
+
+  it('is told in plain words, never in the database\'s own', async () => {
+    const q = kinds.boats
+    q.put('a')
+    server.answer = (a) => (writes(a) ? { status: 400, body: { code: '23514', message: 'new row for relation "vessels" violates check constraint "vessels_draft_m_check"', details: null, hint: null } } : undefined)
+    for (let i = 0; i < 3; i++) await q.flush()
+    expect(q.refused()[0].reason).toBe('The server does not take one of the values in it. Enter it again with other values.')
+  })
+
+  it('what waits is counted in words', () => {
+    expect(inWords({ SOS: 1, people: 1, 'clues & records': 1, photos: 1, boats: 2 })).toBe('1 SOS, 1 person, 1 clue or record, 1 photo, 2 boats')
   })
 
   it('a read receipt command refused is kept too', async () => {

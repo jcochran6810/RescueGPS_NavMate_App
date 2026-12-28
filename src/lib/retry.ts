@@ -179,6 +179,10 @@ export function refusalReason(error: unknown): string {
     return `The server cannot store this yet${table ? ` (${table})` : ''}.`
   }
   if (code === '42703' || code === 'PGRST204') return 'The server cannot store part of this yet.'
+  if (/^(22|23502|23514)/.test(code)) {
+    console.warn('refused', textOf(error))
+    return 'The server does not take one of the values in it. Enter it again with other values.'
+  }
   return describeError(error)
 }
 

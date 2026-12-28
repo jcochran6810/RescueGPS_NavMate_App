@@ -216,10 +216,12 @@ export function unsent(): Unsent {
 export const sum = (counts: Record<string, number>) => Object.values(counts).reduce((a, b) => a + b, 0)
 export const refusedCount = (u: Unsent) => u.refused.reduce((n, g) => n + g.items.length, 0)
 
-/** "3 waypoints, 1 photos": the kinds and how many. */
+const ONE: Record<string, string> = { people: 'person', 'clues & records': 'clue or record' }
+
+/** "3 waypoints, 1 photo": the kinds and how many. */
 export const inWords = (counts: Record<string, number>) =>
   Object.entries(counts)
-    .map(([kind, n]) => `${n} ${kind}`)
+    .map(([kind, n]) => `${n} ${n === 1 ? (ONE[kind] ?? kind.replace(/s$/, '')) : kind}`)
     .join(', ')
 
 /** Send refused work again: the incidents first, what belongs to them after. */
