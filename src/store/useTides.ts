@@ -5,8 +5,10 @@ import {
   fetchPredictions,
   fetchStations,
   nearestStations,
+  TIDE_STATION_MAX_NM,
   type TideExtreme,
   type TideStation,
+  type TideTable,
 } from '@/lib/tides'
 
 /**
@@ -39,14 +41,30 @@ interface TideState {
   /** Set when the last attempt failed. Any cached table is still shown. */
   error: string | null
 
+  /**
+   * The table for the destination of the route, apart from the one above. The
+   * crew's pinned station is for where they are: it says nothing about the
+   * other end of a passage, and the other end must not replace it.
+   */
+  dest: TideTable | null
+  destLoading: boolean
+  destError: string | null
+
   station: () => TideStation | null
   stale: () => boolean
 
   /** Load predictions for the station nearest `lat`/`lon`, or the pinned one. */
   refresh: (lat: number, lon: number, force?: boolean) => Promise<void>
   pin: (stationId: string | null, lat: number, lon: number) => Promise<void>
+  /** Load the table of the station nearest a destination, whatever is pinned. */
+  refreshDest: (lat: number, lon: number) => Promise<void>
+  /** The table for where the boat is, when there is one. */
+  here: () => TideTable | null
   reset: () => void
 }
+
+/** The newest destination asked for: an answer for an older one is dropped. */
+let destAsked = 0
 
 /** The refresh that arrived while another was in flight, if any. */
 let queued: { lat: number; lon: number; force: boolean } | null = null
@@ -61,6 +79,29 @@ function message(err: unknown): string {
   return 'Could not load tide predictions'
 }
 
+const fresh = (t: TideTable | null) => t !== null && Date.now() - t.fetchedAt <= PREDICTIONS_TTL_MS
+
+let listing: Promise<TideStation[]> | null = null
+
+/** The station list, downloaded once a month. The old one is used when that fails. */
+async function stationList(): Promise<TideStation[]> {
+  const { stations, stationsFetchedAt } = useTides.getState()
+  const old = stationsFetchedAt === null || Date.now() - stationsFetchedAt > STATIONS_TTL_MS
+  if (stations.length > 0 && !old) return stations
+  // The boat's tide and the destination's can ask at once: one download.
+  listing ??= fetchStations().finally(() => {
+    listing = null
+  })
+  try {
+    const list = await listing
+    useTides.setState({ stations: list, stationsFetchedAt: Date.now() })
+    return list
+  } catch (err) {
+    if (stations.length > 0) return stations
+    throw err
+  }
+}
+
 export const useTides = create<TideState>()(
   persist(
     (set, get) => ({
@@ -72,6 +113,14 @@ export const useTides = create<TideState>()(
       fetchedAt: null,
       loading: false,
       error: null,
+      dest: null,
+      destLoading: false,
+      destError: null,
+
+      here: () => {
+        const { stationId, extremes, fetchedAt } = get()
+        return stationId !== null && fetchedAt !== null ? { stationId, extremes, fetchedAt } : null
+      },
 
       station: () => {
         const { stations, stationId } = get()
@@ -98,17 +147,7 @@ export const useTides = create<TideState>()(
 
         set({ loading: true, error: null })
         try {
-          let stations = get().stations
-          const stationsAge = get().stationsFetchedAt
-          if (
-            stations.length === 0 ||
-            stationsAge === null ||
-            Date.now() - stationsAge > STATIONS_TTL_MS
-          ) {
-            stations = await fetchStations()
-            set({ stations, stationsFetchedAt: Date.now() })
-          }
-
+          const stations = await stationList()
           const pinned = get().pinnedStationId
           const target =
             (pinned && stations.find((s) => s.id === pinned)) ||
@@ -148,14 +187,41 @@ export const useTides = create<TideState>()(
         await get().refresh(lat, lon, true)
       },
 
-      reset: () =>
+      refreshDest: async (lat, lon) => {
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) return
+        const my = ++destAsked
+        set({ destLoading: true, destError: null })
+        try {
+          const [station] = nearestStations(lat, lon, await stationList(), 1)
+          if (my !== destAsked) return
+          const { here, dest } = get()
+          const known = (t: TideTable | null) => t?.stationId === station?.id && fresh(t)
+          if (!station || station.distanceNM > TIDE_STATION_MAX_NM || known(dest) || known(here())) {
+            set({ destLoading: false })
+            return
+          }
+          const extremes = await fetchPredictions(station.id)
+          if (my !== destAsked) return
+          set({ dest: { stationId: station.id, extremes, fetchedAt: Date.now() }, destLoading: false })
+        } catch (err) {
+          // What is kept says whose table it is, so it is never shown as this one's.
+          if (my === destAsked) set({ destLoading: false, destError: message(err) })
+        }
+      },
+
+      reset: () => {
+        destAsked++
         set({
           pinnedStationId: null,
           stationId: null,
           extremes: [],
           fetchedAt: null,
           error: null,
-        }),
+          dest: null,
+          destLoading: false,
+          destError: null,
+        })
+      },
     }),
     {
       name: 'navmate-tides',
@@ -174,6 +240,7 @@ export const useTides = create<TideState>()(
         stationId: s.stationId,
         extremes: s.extremes,
         fetchedAt: s.fetchedAt,
+        dest: s.dest,
       }),
     },
   ),

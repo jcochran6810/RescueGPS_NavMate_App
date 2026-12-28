@@ -9,6 +9,8 @@ import {
   formatTideClock,
   type TideExtreme,
   tideHeightNow,
+  stationReaches,
+  tideAtPlace,
 } from './tides'
 
 const GALVESTON = {
@@ -260,5 +262,49 @@ describe('tideHeightNow', () => {
     expect(tideHeightNow(at(13), extremes)).toBeNull()
     expect(tideHeightNow(new Date(Date.UTC(2026, 8, 18)), extremes)).toBeNull()
     expect(tideHeightNow(at(3), [])).toBeNull()
+  })
+})
+
+describe('the tide at a place the boat is not at', () => {
+  // On one meridian, a minute of latitude is a nautical mile.
+  const at = (minutes: number) => ({ lat: 29 + minutes / 60, lon: -94 })
+  const station = (id: string, minutes: number) => ({ id, name: id, state: 'TX', ...at(minutes) })
+  const NOW = new Date('2026-09-14T12:00:00Z')
+  const table = (stationId: string, nextInHours: number, fetchedAt = 0): { stationId: string; extremes: TideExtreme[]; fetchedAt: number } => ({
+    stationId, fetchedAt,
+    extremes: [
+      { at: new Date(NOW.getTime() - 3_600_000), heightFt: 0, type: 'L' },
+      { at: new Date(NOW.getTime() + nextInHours * 3_600_000), heightFt: fetchedAt, type: 'H' },
+    ],
+  })
+  const STATIONS = [station('near', 10), station('other', 60)]
+
+  it('is only the table of the station nearest that place', () => {
+    expect(tideAtPlace(at(0), STATIONS, [table('other', 3), null], NOW)).toMatchObject({ state: 'missing', station: { id: 'near' } })
+    const got = tideAtPlace(at(0), STATIONS, [table('other', 3), table('near', 3)], NOW)
+    expect(got).toMatchObject({ state: 'ok', station: { id: 'near' } })
+    if (got.state === 'ok') expect(got.station.distanceNM).toBeCloseTo(10, 1)
+  })
+
+  it('takes the newer of two tables for it', () => {
+    const got = tideAtPlace(at(0), STATIONS, [table('near', 3, 1), table('near', 3, 2)], NOW)
+    expect(got.state === 'ok' && got.extremes[1].heightFt).toBe(2)
+  })
+
+  it('says a table that has run out is not there', () => {
+    expect(tideAtPlace(at(0), STATIONS, [table('near', -0.5)], NOW).state).toBe('missing')
+  })
+
+  it('stops at 25 NM, and says when it knows no stations at all', () => {
+    expect(tideAtPlace(at(-14), STATIONS, [table('near', 3)], NOW).state).toBe('ok')
+    expect(tideAtPlace(at(-16), STATIONS, [table('near', 3)], NOW).state).toBe('far')
+    expect(tideAtPlace(at(0), [], [table('near', 3)], NOW).state).toBe('unknown')
+  })
+
+  it('is not added to a leg that leaves the station behind', () => {
+    const near = station('near', 10)
+    expect(stationReaches(near, [at(0), at(30)])).toBe(true)
+    expect(stationReaches(near, [at(0), at(36)])).toBe(false)
+    expect(stationReaches(near, [at(0), undefined])).toBe(false)
   })
 })

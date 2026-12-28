@@ -168,6 +168,62 @@ export function nearestStations(
 }
 
 /**
+ * How far off a tide station may be and still be read for a place, NM.
+ *
+ * Our own limit, not NOAA's: past it the height is another water's. Even
+ * inside it a station up a bay is not the tide on the open side, so a screen
+ * that shows one says which station it is and how far off.
+ */
+export const TIDE_STATION_MAX_NM = 25
+
+/** Whether every one of these places is near enough to the station to have its tide. */
+export function stationReaches(
+  station: { lat: number; lon: number },
+  places: ({ lat: number; lon: number } | undefined)[],
+): boolean {
+  return places.every((p) => p != null && haversineNM(p.lat, p.lon, station.lat, station.lon) <= TIDE_STATION_MAX_NM)
+}
+
+/** A downloaded table and the station it belongs to. */
+export interface TideTable {
+  stationId: string
+  extremes: TideExtreme[]
+  fetchedAt: number
+}
+
+/**
+ * The tide at a place that is not where the boat is.
+ *
+ * Only ever the table of the station nearest that place: a table pinned or
+ * loaded for somewhere else, or kept from the last destination because the
+ * download failed, is not the tide there however recent it is.
+ *
+ * - `ok`: the table, its station and how far off that is.
+ * - `far`: the nearest station is further than `TIDE_STATION_MAX_NM`.
+ * - `missing`: that station's table is not on the phone, or has run out.
+ * - `unknown`: the station list has never been downloaded.
+ */
+export type TideAtPlace =
+  | { state: 'ok'; station: TideStationDistance; extremes: TideExtreme[] }
+  | { state: 'far' | 'missing'; station: TideStationDistance }
+  | { state: 'unknown' }
+
+export function tideAtPlace(
+  place: { lat: number; lon: number },
+  stations: TideStation[],
+  tables: (TideTable | null)[],
+  now: Date,
+): TideAtPlace {
+  const [station] = nearestStations(place.lat, place.lon, stations, 1)
+  if (!station) return { state: 'unknown' }
+  if (station.distanceNM > TIDE_STATION_MAX_NM) return { state: 'far', station }
+  const table = tables
+    .filter((t): t is TideTable => t?.stationId === station.id && tideNow(now, t.extremes).next !== null)
+    .sort((a, b) => b.fetchedAt - a.fetchedAt)[0]
+  return table ? { state: 'ok', station, extremes: table.extremes } : { state: 'missing', station }
+}
+
+/**
  * Where the tide is now, from the surrounding predictions.
  *
  * The trend comes from the bracketing extremes rather than from a water-level

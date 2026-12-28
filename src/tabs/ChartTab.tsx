@@ -33,8 +33,12 @@ import {
 import {
   formatTideClock,
   formatTideHeight,
+  stationReaches,
+  tideAtPlace,
   tideHeightNow,
   tideNow,
+  TIDE_STATION_MAX_NM,
+  type TideExtreme,
 } from '@/lib/tides'
 import { FEET_TO_M } from '@/lib/units'
 import { ROUTE_ARRIVAL_FT_CHOICES, routeArrivalFt, type ArrivalFt } from '@/lib/steer'
@@ -104,6 +108,8 @@ import { Button, Card, Field, Label, Segmented, Spinner } from '@/components/ui'
  * product, and the note under every route says so.
  */
 
+const NO_TIDE: TideExtreme[] = []
+
 /** Which end of the route a chart tap is filling in. */
 export function ChartTab() {
   const fmt = useFormat()
@@ -126,8 +132,8 @@ export function ChartTab() {
   const createWaypoint = useWaypoints((s) => s.create)
   const allWaypoints = useWaypoints((s) => s.visible())
   const incident = useIncidents((s) => s.activeIncident(activeTeamId))
-  const tideExtremes = useTides((s) => s.extremes)
-  const refreshTides = useTides((s) => s.refresh)
+  const tides = useTides()
+  const refreshTides = tides.refreshDest
   const bearingPref = useHeading((s) => s.reference)
   const format = useCoordFormat((s) => s.format)
 
@@ -183,10 +189,10 @@ export function ChartTab() {
   }, [loadVessels])
 
   // The tide at the destination — information beside the route, never an
-  // input to it. Refreshed whenever the destination moves.
+  // input to it. Read again when the destination moves or the signal is back.
   useEffect(() => {
     if (dest) void refreshTides(dest.lat, dest.lon)
-  }, [dest?.lat, dest?.lon, refreshTides])
+  }, [dest?.lat, dest?.lon, online, refreshTides])
 
   const waypoints = useMemo(
     () =>
@@ -369,6 +375,15 @@ export function ChartTab() {
     else if (a === 'change-start') openPlan('start')
   }
 
+  const destTide = useMemo(
+    () => (dest ? tideAtPlace(dest, tides.stations, [tides.dest, tides.here()], now) : null),
+    [dest, tides, now],
+  )
+  const tideExtremes = destTide?.state === 'ok' ? destTide.extremes : NO_TIDE
+  const destStation =
+    destTide?.state === 'ok'
+      ? `${destTide.station.name}, ${fmt.length(destTide.station.distanceNM)} from the destination`
+      : ''
   const tide = useMemo(() => tideNow(now, tideExtremes), [now, tideExtremes])
 
   /*
@@ -385,6 +400,9 @@ export function ChartTab() {
   const [withTide, setWithTide] = useState(false)
   const tideFt = useMemo(() => tideHeightNow(now, tideExtremes), [now, tideExtremes])
   const tideOffsetM = withTide && tideFt != null ? tideFt * FEET_TO_M : 0
+  /** The tide at the destination says nothing about a leg far from its station. */
+  const tideReaches = (n: number) =>
+    destTide?.state === 'ok' && stationReaches(destTide.station, [plan?.points[n - 1], plan?.points[n]])
 
   /**
    * The passage at each speed the boat has.
@@ -1005,8 +1023,11 @@ export function ChartTab() {
                     <span className="tnum text-right text-xs text-slate-300">
                       {fmt.length(leg.lengthNM)}
                       {src?.minChartedDepthM != null
-                        ? ` · ${fmt.depth(src.minChartedDepthM + tideOffsetM)} least`
+                        ? ` · ${fmt.depth(src.minChartedDepthM + (tideReaches(leg.n) ? tideOffsetM : 0))} least`
                         : ' · not charted'}
+                      {src?.minChartedDepthM != null && tideOffsetM !== 0 && !tideReaches(leg.n) ? (
+                        <span className="text-amber-200"> · tide not added, too far from the station</span>
+                      ) : null}
                       {/* Null means nothing is marked in this area at all,
                           which is not the same as being outside the channel. */}
                       {src?.channelFraction != null && src.channelFraction < 0.5 ? (
@@ -1059,12 +1080,29 @@ export function ChartTab() {
               </div>
             ) : null}
 
+            {destTide?.state === 'far' && (
+              <p className="mt-2 text-xs text-slate-400">
+                No tide station within {fmt.length(TIDE_STATION_MAX_NM)} of the destination. The nearest,{' '}
+                {destTide.station.name}, is {fmt.length(destTide.station.distanceNM)} away, too far to give the
+                tide there.
+              </p>
+            )}
+            {(destTide?.state === 'missing' || destTide?.state === 'unknown') && (
+              <p className="mt-2 text-xs text-slate-400">
+                {tides.destLoading
+                  ? 'Loading the tide at the destination…'
+                  : destTide.state === 'missing'
+                    ? `The tide table for ${destTide.station.name} is not on this phone. ${tides.destError ?? 'It loads when there is a signal.'}`
+                    : `No tide at the destination yet. ${tides.destError ?? 'It loads when there is a signal.'}`}
+              </p>
+            )}
+
             {tideFt != null && (
               <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-white/10 px-3 py-2">
                 <span className="text-xs text-slate-300">
                   Add the tide to these depths
                   <span className="tnum block text-[11px] text-slate-400">
-                    {formatTideHeight(tideFt)} over chart datum now, near the destination
+                    {formatTideHeight(tideFt)} over chart datum now at {destStation}
                   </span>
                 </span>
                 <button
@@ -1087,7 +1125,7 @@ export function ChartTab() {
 
             {tide.next && (
               <p className="mt-2 text-xs text-slate-400">
-                Tide at the destination {tide.trend} · next{' '}
+                Tide at {destStation}: {tide.trend} · next{' '}
                 {tide.next.type === 'H' ? 'high' : 'low'} {formatTideClock(tide.next.at)} at{' '}
                 {formatTideHeight(tide.next.heightFt)}.{' '}
                 {withTide ? (

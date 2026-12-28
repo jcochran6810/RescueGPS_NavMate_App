@@ -47,6 +47,7 @@ import { renderToString } from 'react-dom/server'
 import { projectPosition } from '@/lib/sar'
 import type { RoutePlan } from '@/lib/routing'
 import { useNavigation, type NavStatus } from '@/store/useNavigation'
+import { useTides } from '@/store/useTides'
 import { useTracker } from '@/store/useTracker'
 import { useVessels } from '@/store/useVessels'
 import { ChartTab } from '@/tabs/ChartTab'
@@ -398,5 +399,53 @@ describe('Chart tab, by navigation state', () => {
     } finally {
       useTracker.setState({ fix: { ...useTracker.getState().fix!, accuracy: 5 } as never })
     }
+  })
+})
+
+describe('the tide on the route card', () => {
+  // The destination is 0.5 NM from Pier 21, and 750 NM from Key West.
+  const PIER_21 = { id: '8771450', name: 'Galveston Pier 21, TX', state: 'TX', lat: 29.31, lon: -94.7933 }
+  const KEY_WEST = { id: '8724580', name: 'Key West, FL', state: 'FL', lat: 24.5508, lon: -81.8081 }
+  const H = 3_600_000
+  /** Low 0.0 ft three hours ago, high `ft` in three: half way up now, by the cosine rule. */
+  const table = (ft: number) => [
+    { at: new Date(Date.now() - 3 * H), heightFt: 0, type: 'L' as const },
+    { at: new Date(Date.now() + 3 * H), heightFt: ft, type: 'H' as const },
+  ]
+  const put = (over: object) =>
+    useTides.setState({
+      stations: [PIER_21, KEY_WEST], stationsFetchedAt: Date.now(), pinnedStationId: null,
+      stationId: null, extremes: [], fetchedAt: null, dest: null, destLoading: false, destError: null, ...over,
+    } as never)
+  const card = () => render('preview', CHARTED).tab.replace(/<!-- -->/g, '')
+  const SWITCH = 'Add the tide to the charted depths'
+
+  it('names the station it is read at and how far off it is, and only then can be added', () => {
+    put({ dest: { stationId: PIER_21.id, extremes: table(2), fetchedAt: Date.now() } })
+    const text = card()
+    expect(text).toMatch(/1\.0 ft over chart datum now at Galveston Pier 21, TX, 0\.5\d NM from the destination/)
+    expect(text).toContain(SWITCH)
+  })
+
+  it('is not the table of a station pinned for somewhere else', () => {
+    put({ pinnedStationId: KEY_WEST.id, stationId: KEY_WEST.id, extremes: table(9), fetchedAt: Date.now() })
+    const text = card()
+    expect(text).not.toContain('4.5 ft')
+    expect(text).not.toContain('9.0 ft')
+    expect(text).not.toContain(SWITCH)
+    expect(text).toContain('The tide table for Galveston Pier 21, TX is not on this phone')
+  })
+
+  it('is the table already loaded for where the boat is, when that is the same station', () => {
+    put({ stationId: PIER_21.id, extremes: table(2), fetchedAt: Date.now() })
+    expect(card()).toContain(SWITCH)
+  })
+
+  it('says there is none when the nearest station is too far to speak for the destination', () => {
+    put({ stations: [KEY_WEST], stationId: KEY_WEST.id, extremes: table(9), fetchedAt: Date.now() })
+    const text = card()
+    expect(text).toMatch(/No tide station within 25\.0 NM of the destination\. The nearest, Key West, FL, is 7\d\d\.\d NM away/)
+    expect(text).not.toContain(SWITCH)
+    expect(text).not.toContain('9.0 ft')
   })
 })
