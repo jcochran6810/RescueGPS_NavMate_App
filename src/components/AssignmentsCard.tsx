@@ -95,7 +95,7 @@ export function AssignmentsCard() {
               </div>
               <TaskNotes task={a} />
               {mine && !isFinished(a.status) && <TaskTrack task={a} />}
-              {mine && (
+              {mine && !isFinished(a.status) && (
                 <div className="mt-2 grid grid-cols-3 gap-2">
                   {FIELD_STATUS_STEPS.map((step) => (
                     <Button
