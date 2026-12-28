@@ -42,6 +42,12 @@ The rules every session needs stayed in CLAUDE.md.
   wind, current and water temperature each come from the newest record that
   holds them, a corrected LKP is the one typed in last (not the one with the
   latest time seen), and the incident's own LKP counts too.
+- **When they went into the water is worked out in one place** (`wentInMs`,
+  `incidentTimeAfter` and `searchLkp` in `src/lib/searchDatum.ts`). Blank on the
+  crew's position means "the same as the time last seen", so a position
+  corrected to an earlier time takes the clock back with it. A time on the
+  incident that differs from the one the crew typed was corrected there since,
+  and counts. Read the field yourself and the two survival clocks part again.
 - **The datum is worked out over every reading, not the last one.**
   `computeDatumFromHistory` cuts the time adrift at each reading. Its left and
   right datums can lie outside the drift error, so a search covers
@@ -52,7 +58,9 @@ The rules every session needs stayed in CLAUDE.md.
   the crew presses Steer. New drift, a new LKP or a changed setting never
   re-lays them: the card says how far the datum has moved and asks. It is
   steered from any screen (`useOwnPattern`), so nothing about it may live in the
-  Search tab.
+  Search tab. A plan made with no incident open is dropped a day after it was
+  last touched. Every screen that steers takes its fix from `useLiveFix`, which
+  says when the GPS is lost.
 - **The survival table is the command system's.** `src/lib/survival.shared.json`
   holds 216 answers from the command system's own code, and the test holds
   NavMate to them. When command changes its table, regenerate the file from its
