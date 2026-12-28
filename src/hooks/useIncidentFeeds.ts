@@ -8,7 +8,7 @@ import { useAssignments, withPendingStatus } from '@/store/useAssignments'
 import { useMessages, visibleMessages } from '@/store/useMessages'
 import { useSos } from '@/store/useSos'
 import { useHazards, visibleHazards } from '@/store/useHazards'
-import { useSearchAreas } from '@/store/useSearchAreas'
+import { useSearchAreas, withPendingMarks } from '@/store/useSearchAreas'
 import { useCatchPoints, visibleCatchPoints } from '@/store/useCatchPoints'
 import { useVictims } from '@/store/useVictims'
 import type { CatchPoint, FieldAssignment, FieldMessage, IncidentHazard, SearchArea } from '@/lib/command'
@@ -80,8 +80,10 @@ export function useIncidentSearchPicture(incidentId: string | null): {
   lkp: CommandLkp | null
 } {
   const areas = useSearchAreas((s) => (incidentId ? s.byIncident[incidentId] : undefined))
+  const marks = useSearchAreas((s) => s.pendingMarks)
+  const ownerId = useSearchAreas((s) => s.ownerId)
   const lkp = useSearchAreas((s) => (incidentId ? (s.lkpByIncident[incidentId] ?? null) : null))
-  return { areas: areas ?? EMPTY, lkp }
+  return { areas: useMemo(() => withPendingMarks(areas ?? EMPTY, marks, ownerId), [areas, marks, ownerId]), lkp }
 }
 
 /**

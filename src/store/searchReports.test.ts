@@ -422,7 +422,7 @@ describe('the shared track says when the crew is searching', () => {
     await reports().report(onSegment())
     expect(searchingNow('inc', ME, 'unit-1').searching).toBe(false)
     // Another crew's segment is not this crew's search.
-    useSearchAreas.setState({ byIncident: { inc: [segment({ status: 'in_progress' })] }, startedAt: {} })
+    useSearchAreas.setState({ byIncident: { inc: [segment({ status: 'in_progress' })] }, pendingMarks: [], startedAt: {} })
     expect(searchingNow('inc', ME, 'unit-1').searching).toBeNull()
   })
 

@@ -65,6 +65,8 @@ interface SearchAreaState {
 interface PendingMark {
   areaId: string
   incidentId: string
+  /** What the segment was called then: command may have cut the water again since. */
+  name?: string | null
   patch: Record<string, unknown>
   ownerId: string | null
   attempts: number
@@ -110,6 +112,16 @@ function upsertArea(list: SearchArea[], row: SearchArea): SearchArea[] {
       ? { ...row, polygon: prev.polygon, coordinates: prev.coordinates }
       : row
   return next
+}
+
+/**
+ * Command's areas with this crew's own marks on top, for as long as those are
+ * on their way. `byIncident` itself is what the server has: a mark it does not
+ * take leaves the segment as command knows it.
+ */
+export function withPendingMarks(list: SearchArea[], marks: PendingMark[], ownerId: string | null): SearchArea[] {
+  const mine = new Map(marks.filter((m) => !m.ownerId || m.ownerId === ownerId).map((m) => [m.areaId, m.patch]))
+  return mine.size === 0 ? list : list.map((a) => (mine.has(a.id) ? { ...a, ...mine.get(a.id) } : a))
 }
 
 export const useSearchAreas = create<SearchAreaState>()(
@@ -233,17 +245,12 @@ export const useSearchAreas = create<SearchAreaState>()(
         const patch = riverSegmentPatch(status, uid, at)
         // Shown at once and kept on the phone; sent now or on the next sync
         // pass, so a mark made out of signal is never lost.
-        const list = get().byIncident[area.incident_id] ?? []
         const { [area.id]: started, ...others } = get().startedAt
         set({
           startedAt: status === 'in_progress' ? { ...others, [area.id]: started ?? at } : others,
-          byIncident: {
-            ...get().byIncident,
-            [area.incident_id]: upsertArea(list, { ...area, ...patch }),
-          },
           pendingMarks: [
             ...get().pendingMarks.filter((m) => m.areaId !== area.id),
-            { areaId: area.id, incidentId: area.incident_id, patch, ownerId: uid, attempts: 0, ...(report ? { reportId: report.reportId } : {}) },
+            { areaId: area.id, incidentId: area.incident_id, name: area.name, patch, ownerId: uid, attempts: 0, ...(report ? { reportId: report.reportId } : {}) },
           ],
         })
         await briefly(get().flushMarks())
@@ -278,6 +285,15 @@ export const useSearchAreas = create<SearchAreaState>()(
               const change = (next: PendingMark[]) =>
                 set({ pendingMarks: get().pendingMarks.flatMap((x) => (x === m ? next : [x])) })
               if (!error) {
+                const list = get().byIncident[m.incidentId]
+                if (list) {
+                  set({
+                    byIncident: {
+                      ...get().byIncident,
+                      [m.incidentId]: list.map((a) => (a.id === m.areaId ? { ...a, ...m.patch } : a)),
+                    },
+                  })
+                }
                 change([])
                 set({ failedMarks: get().failedMarks.filter((f) => f.mark.areaId !== m.areaId) })
               } else if (!isRefusal(error, status)) {
@@ -289,6 +305,8 @@ export const useSearchAreas = create<SearchAreaState>()(
                 if (!get().pendingMarks.some((x) => x.areaId === m.areaId)) {
                   set({ failedMarks: [...get().failedMarks.filter((f) => f.mark.areaId !== m.areaId), { mark: m, reason: refusalReason(error) }] })
                 }
+                // What does command have there now?
+                void get().load(m.incidentId)
               }
             }
           } while (markAgain)

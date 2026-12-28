@@ -21,7 +21,7 @@ import { useSos } from '@/store/useSos'
 import { useVessels } from '@/store/useVessels'
 import { peopleOf, useVictims } from '@/store/useVictims'
 import { useWaypoints } from '@/store/useWaypoints'
-import { ASSIGNMENT_STATUS_LABEL, CATCH_POINT_LABEL, hazardTypeLabel } from '@/lib/command'
+import { ASSIGNMENT_STATUS_LABEL, CATCH_POINT_LABEL, RIVER_SEGMENT_STATUS_LABEL, hazardTypeLabel } from '@/lib/command'
 import { RESULT_LABEL } from '@/lib/searchReport'
 
 export interface Refusal {
@@ -41,6 +41,7 @@ interface Kind {
 const quoted = (s: string) => `"${s.length > 40 ? `${s.slice(0, 40)}...` : s}"`
 const incidentName = (id: string) =>
   useIncidents.getState().visible().find((i) => i.id === id)?.incident_number ?? 'a search'
+const RECUT = 'Command has cut this water into new segments since. Tell command by radio what you searched, and mark the new segment.'
 const RECORD = { lkp: 'Last known position', clue: 'Clue', drift_marker: 'Drift marker', environment: 'Conditions' }
 
 /** In the order they are sent: an incident before what belongs to it. */
@@ -165,8 +166,15 @@ const KINDS: Record<string, Kind> = {
     refused: () => {
       const { failedMarks, byIncident } = useSearchAreas.getState()
       return failedMarks.map(({ mark, reason }) => {
-        const name = byIncident[mark.incidentId]?.find((a) => a.id === mark.areaId)?.name
-        return { what: `Segment${name ? ` ${quoted(name)}` : ''}`, reason }
+        const areas = byIncident[mark.incidentId]
+        const now = areas?.find((a) => a.id === mark.areaId)
+        const name = now?.name ?? mark.name
+        const { status, searched_at } = mark.patch as { status: string; searched_at?: string }
+        const at = searched_at ? `, ${new Date(searched_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}` : ''
+        return {
+          what: `Segment${name ? ` ${quoted(name)}` : ''}: ${RIVER_SEGMENT_STATUS_LABEL[status] ?? status}${at}`,
+          reason: areas && (!now || now.deleted_at) ? RECUT : reason,
+        }
       })
     },
     retry: (which) => useSearchAreas.getState().retryFailed(which),

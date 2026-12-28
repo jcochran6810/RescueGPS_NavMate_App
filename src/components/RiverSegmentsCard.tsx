@@ -11,6 +11,7 @@ import {
 } from '@/lib/command'
 import { RESULT_LABEL } from '@/lib/searchReport'
 import { SearchReportButtons } from '@/components/SearchReportForm'
+import { NotAccepted } from '@/components/NotAccepted'
 import { Button, Card, Label } from '@/components/ui'
 
 /**
@@ -29,7 +30,8 @@ export function RiverSegmentsCard() {
   const markSegment = useSearchAreas((s) => s.markSegment)
   const [busy, setBusy] = useState<string | null>(null)
   const list = useMemo(() => riverSegments(areas), [areas])
-  if (!incidentId || list.length === 0) return null
+  const refused = useSearchAreas((s) => s.failedMarks.length > 0)
+  if (!incidentId || (list.length === 0 && !refused)) return null
   const words = segmentWords(list)
 
   const mark = async (id: string, status: RiverSegmentStatus) => {
@@ -49,9 +51,12 @@ export function RiverSegmentsCard() {
   return (
     <Card>
       <Label>{words.title}</Label>
-      <p className="mb-2 text-xs text-slate-400">
-        From command. {words.names} The chance is command&apos;s, for the hour it made them.
-      </p>
+      {list.length > 0 && (
+        <p className="mb-2 text-xs text-slate-400">
+          From command. {words.names} The chance is command&apos;s, for the hour it made them.
+        </p>
+      )}
+      <NotAccepted kind="segment marks" />
       <ul className="space-y-2">
         {list.map((a) => (
           <li key={a.id} className="rounded-xl border border-white/10 px-3 py-2 text-sm">

@@ -6,7 +6,7 @@ import { currentUserId, signedInId } from '@/lib/currentUser'
 import { isIncidentGone, isRefusal, refusalReason } from '@/lib/retry'
 import { useAssignments, withPendingStatus } from '@/store/useAssignments'
 import { isUnsentIncident, useIncidents } from '@/store/useIncidents'
-import { useSearchAreas } from '@/store/useSearchAreas'
+import { useSearchAreas, withPendingMarks } from '@/store/useSearchAreas'
 import type { Fix, IncidentUnit } from '@/lib/types'
 
 /**
@@ -109,15 +109,16 @@ export function searchingNow(
   const mine = withPendingStatus(byIncident[incidentId] ?? [], pending).filter((a) => isMine(a, userId, unitId))
   const task = mine.find((a) => a.status === 'searching')
   if (task) return { searching: true, assignmentId: task.id }
-  const { startedAt, byIncident: areas } = useSearchAreas.getState()
+  const { startedAt, byIncident: areas, pendingMarks } = useSearchAreas.getState()
+  const segments = withPendingMarks(areas[incidentId] ?? [], pendingMarks, userId)
   // A segment somebody else has since finished, or command re-cut, is over.
-  const onSegment = (areas[incidentId] ?? []).some(
+  const onSegment = segments.some(
     (a) => startedAt[a.id] && a.status === 'in_progress' && !a.deleted_at,
   )
   if (onSegment) return { searching: true, assignmentId: null }
   const said =
     mine.some((a) => a.status !== 'assigned' && a.status !== 'cancelled') ||
-    (areas[incidentId] ?? []).some((a) => a.searched_by === userId)
+    segments.some((a) => a.searched_by === userId)
   return { searching: said ? false : null, assignmentId: null }
 }
 
