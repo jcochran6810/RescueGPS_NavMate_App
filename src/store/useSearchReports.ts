@@ -2,10 +2,11 @@ import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { setAsideFor, takeUnsent, prependFrom } from '@/lib/accountStash'
 import { supabase } from '@/lib/supabase'
-import { isOffline, isTransient, describeError } from '@/lib/retry'
+import { isNoAnswer, describeError } from '@/lib/retry'
 import { buildReport, isSearchTableMissing, type ReportInput, type Row, type SearchResult } from '@/lib/searchReport'
 import { useAssignments } from '@/store/useAssignments'
 import { useSearchAreas } from '@/store/useSearchAreas'
+import { useIncidents } from '@/store/useIncidents'
 
 /**
  * "Searched, nothing found" and "Found", kept on the phone until command's
@@ -38,9 +39,12 @@ export interface SentReport {
   receivedAt: string | null
   /** Refused, and why. The phone stops trying. */
   problem: string | null
+  /** Why command does not have it although there is signal. The phone keeps it and goes on trying. */
+  held?: string | null
 }
 
 const MAX_ATTEMPTS = 3
+const NOT_ON_INCIDENT = 'You are not on this incident in command\'s system.'
 /** Reports kept on the phone's list once they are in. */
 const KEPT = 10
 
@@ -120,6 +124,7 @@ export const useSearchReports = create<SearchReportState>()(
             attempts: 0,
             receivedAt: null,
             problem: null,
+            held: null,
           }
           // Kept on the phone before anything is sent.
           set({ reports: trim([entry, ...get().reports.filter((r) => r.id !== entry.id)]) })
@@ -162,15 +167,25 @@ export const useSearchReports = create<SearchReportState>()(
                 { key: 'event' as const, table: 'field_events', conflict: 'client_id' },
               ]
               let refused: string | null = null
+              let outside: string | null = null
               for (const s of steps) {
                 const row = now()?.[s.key]
                 if (!row) continue
-                const { error } = await supabase.from(s.table).upsert(row, { onConflict: s.conflict, ignoreDuplicates: true })
+                const send = () => supabase.from(s.table).upsert(row, { onConflict: s.conflict, ignoreDuplicates: true })
+                let { error, status } = await send()
+                // Not on the incident: ask to be put on it (a team's own search needs no approval) and try once more.
+                if (s.key === 'effort' && error?.code === '42501' && (await useIncidents.getState().ensureParticipant(next.incidentId))) {
+                  ;({ error, status } = await send())
+                }
                 if (!error) {
-                  // The search table alone is enough for command to have it.
-                  patch(id, { [s.key]: null, receivedAt: now()?.receivedAt ?? new Date().toISOString() })
-                } else if (isOffline(error) || isTransient(error)) {
+                  // The search table alone is enough for command to have it. The
+                  // entry alone is not while the search is refused as from
+                  // somebody outside: command leaves that one out.
+                  patch(id, { [s.key]: null, ...(outside ? {} : { receivedAt: now()?.receivedAt ?? new Date().toISOString(), held: null }) })
+                } else if (isNoAnswer(error, status)) {
                   return
+                } else if (s.key === 'effort' && error.code === '42501') {
+                  outside = /row-level security/i.test(describeError(error)) ? NOT_ON_INCIDENT : describeError(error)
                 } else if (s.key === 'effort' && isSearchTableMissing(error)) {
                   patch(id, { effort: null })
                 } else {
@@ -178,7 +193,13 @@ export const useSearchReports = create<SearchReportState>()(
                 }
               }
               const r = now()
-              if (!refused || !r) continue
+              if (!r) continue
+              if (outside) {
+                // It can be allowed once the crew has joined: never thrown away for this.
+                patch(id, { held: outside })
+                continue
+              }
+              if (!refused) continue
               if (r.attempts + 1 < MAX_ATTEMPTS) patch(id, { attempts: r.attempts + 1 })
               // Given up on. When the other row got through, command has the report.
               else patch(id, { effort: null, event: null, problem: r.receivedAt ? null : refused })
@@ -189,7 +210,7 @@ export const useSearchReports = create<SearchReportState>()(
           }
         },
 
-        dismiss: (id) => set({ reports: get().reports.filter((r) => r.id !== id || isWaiting(r)) }),
+        dismiss: (id) => set({ reports: get().reports.filter((r) => r.id !== id || (isWaiting(r) && !r.held)) }),
         clearLocal: () => set({ reports: [], ownerId: null }),
       }
     },

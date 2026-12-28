@@ -110,7 +110,11 @@ function SearchReportForm({
         return
       }
       toast(
-        (r.receivedAt ? 'Command has it' : 'Kept on this phone, sends when there is signal') +
+        (r.receivedAt
+          ? 'Command has it'
+          : r.held
+            ? `Command does not have it. ${r.held} Kept on this phone`
+            : 'Kept on this phone, sends when there is signal') +
           (found && !position ? '. No GPS position went with it: give it by radio' : ''),
         found && !position ? 'error' : 'success',
       )
@@ -210,6 +214,13 @@ export function SearchReportsCard() {
               </div>
             ) : r.receivedAt ? (
               <div className="mt-1 text-xs text-emerald-300">Command received it at {clock(r.receivedAt)}</div>
+            ) : isWaiting(r) && r.held ? (
+              <div className="mt-1 flex items-start justify-between gap-2 text-xs text-red-300">
+                <span>Command does not have it. {r.held} Kept on this phone and tried again. Tell command by radio.</span>
+                <Button variant="ghost" className="shrink-0 px-3 text-xs" onClick={() => dismiss(r.id)}>
+                  Dismiss
+                </Button>
+              </div>
             ) : isWaiting(r) ? (
               <div className="mt-1 text-xs text-sky-300">
                 {online ? 'Sending. Kept on this phone until command has it' : 'No signal. Kept on this phone and sent when there is'}

@@ -9,6 +9,7 @@ import type { Fix } from '@/lib/types'
 
 const calls: { table: string; op: string; row: Record<string, unknown>; opts?: unknown }[] = []
 /** Answers by table and operation; the default is "accepted". */
+let answerStatus: number | undefined
 let answer: (table: string, op: string, row: Record<string, unknown>) => unknown = () => null
 
 vi.mock('@/lib/supabase', () => ({
@@ -20,7 +21,7 @@ vi.mock('@/lib/supabase', () => ({
         const list = [rows].flat() as Record<string, unknown>[]
         const error = answer(table, 'upsert', list[0])
         for (const row of list) calls.push({ table, op: 'upsert', row, opts })
-        return Promise.resolve({ error })
+        return Promise.resolve({ error, status: error ? answerStatus : 201 })
       },
       update: (patch: Record<string, unknown>) => ({
         eq: () => {
@@ -37,6 +38,7 @@ let uid = 'u1'
 import { useSearchReports, isWaiting } from './useSearchReports'
 import { useAssignments } from './useAssignments'
 import { useSearchAreas } from './useSearchAreas'
+import { useIncidents } from './useIncidents'
 import { useIncidentShare, searchingNow } from './useIncidentShare'
 import { stableId, taskPattern, readableInstructions } from '@/lib/searchReport'
 
@@ -60,7 +62,9 @@ const phone = (on: boolean) => vi.stubGlobal('navigator', { onLine: on })
 beforeEach(() => {
   calls.length = 0
   answer = () => null
+  answerStatus = undefined
   uid = 'u1'
+  useIncidents.setState({ ensureParticipant: async () => true })
   vi.useRealTimers()
   phone(true)
   useSearchReports.setState({ reports: [], ownerId: null, syncing: false })
@@ -145,7 +149,7 @@ describe('searched, nothing found, on an assignment', () => {
   })
 
   it('says so when the server refuses it, and stops trying', async () => {
-    answer = (t) => (t === 'field_events' || t === 'search_efforts' ? { code: '42501', message: 'row-level security' } : null)
+    answer = (t) => (t === 'field_events' || t === 'search_efforts' ? { code: '23514', message: 'violates check constraint' } : null)
     await useSearchReports.getState().report(input())
     await useSearchReports.getState().flush()
     await useSearchReports.getState().flush()
@@ -155,6 +159,61 @@ describe('searched, nothing found, on an assignment', () => {
     const n = calls.length
     await useSearchReports.getState().flush()
     expect(calls).toHaveLength(n)
+  })
+
+  it('a crew that is not on the incident yet: kept and said, never "received", and sent once it is', async () => {
+    const asked: string[] = []
+    let on = false
+    useIncidents.setState({ ensureParticipant: async (id: string) => { asked.push(id); return on } })
+    // The entry is taken from any account, and marked by the database as from outside.
+    answer = (t) => (t === 'search_efforts' && !on ? { code: '42501', message: 'new row violates row-level security policy' } : null)
+    await useSearchReports.getState().report(input())
+    for (let i = 0; i < 6; i += 1) await useSearchReports.getState().flush()
+    let [r] = useSearchReports.getState().reports
+    expect(asked).toContain('inc')
+    expect(isWaiting(r)).toBe(true)
+    expect(r.receivedAt).toBeNull()
+    expect(r.problem).toBeNull()
+    expect(r.held).toMatch(/not on this incident/)
+    on = true
+    await useSearchReports.getState().flush()
+    ;[r] = useSearchReports.getState().reports
+    expect(isWaiting(r)).toBe(false)
+    expect(r.receivedAt).toBeTruthy()
+    expect(r.held).toBeNull()
+  })
+
+  it('one that is held can be put away by the crew; one on its way cannot', async () => {
+    useIncidents.setState({ ensureParticipant: async () => false })
+    phone(false)
+    const r = await useSearchReports.getState().report(input())
+    useSearchReports.getState().dismiss(r!.id)
+    expect(useSearchReports.getState().reports).toHaveLength(1)
+    phone(true)
+    answer = (t) => (t === 'search_efforts' ? { code: '42501', message: 'an observer reads searches and does not add them' } : null)
+    await useSearchReports.getState().flush()
+    expect(useSearchReports.getState().reports[0].held).toBe('an observer reads searches and does not add them')
+    useSearchReports.getState().dismiss(r!.id)
+    expect(useSearchReports.getState().reports).toHaveLength(0)
+  })
+
+  it.each([
+    ['the phone shows signal and nothing gets through', { message: 'TypeError: Failed to fetch', code: '' }, 0],
+    ['the server is down', { message: '<html>502 Bad Gateway</html>' }, 502],
+    ['too many requests', { message: 'Too many requests' }, 429],
+    ['the sign-in has run out', { code: 'PGRST303', message: 'JWT expired' }, 401],
+    ['the database is busy', { code: '57014', message: 'canceling statement due to statement timeout' }, 500],
+  ])('%s: the report waits, however often it is tried', async (_, error, status) => {
+    answer = () => error
+    answerStatus = status
+    await useSearchReports.getState().report(input())
+    for (let i = 0; i < 6; i += 1) await useSearchReports.getState().flush()
+    expect(useSearchReports.getState().reports[0].problem).toBeNull()
+    expect(isWaiting(useSearchReports.getState().reports[0])).toBe(true)
+    answer = () => null
+    await useSearchReports.getState().flush()
+    expect(useSearchReports.getState().reports[0].receivedAt).toBeTruthy()
+    expect(sent('field_events').filter((c) => c.row.client_id)).not.toHaveLength(0)
   })
 
   it('is never sent under another sign-in, and comes back with its own', async () => {

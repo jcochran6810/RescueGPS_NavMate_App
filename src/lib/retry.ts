@@ -69,11 +69,32 @@ export function isOffline(error: unknown): boolean {
   const e = asErrorish(error)
   const text = textOf(error).toLowerCase()
   return (
-    e.name === 'TypeError' &&
+    // supabase-js does not throw it: it hands back a plain object with the
+    // name at the front of the message.
+    (e.name === 'TypeError' || text.startsWith('typeerror: ')) &&
     (text.includes('failed to fetch') ||
       text.includes('networkerror') ||
       text.includes('load failed'))
   )
+}
+
+/** The database had no time for it: nothing is wrong with what was sent. */
+const BUSY_CODES = new Set(['40001', '40P01', '53300', '55P03', '57014', '57P01', '57P02', '57P03'])
+
+/**
+ * No answer from the database, so nothing is known about what was sent: no
+ * signal, a server that is down or busy, or a sign-in that has run out.
+ * `status` is the HTTP status supabase-js gives beside the error.
+ */
+export function isNoAnswer(error: unknown, status?: number): boolean {
+  if (!error) return false
+  if (isOffline(error) || isTransient(error)) return true
+  const code = String(asErrorish(error).code ?? '')
+  if (BUSY_CODES.has(code) || /^PGRST30\d$/.test(code)) return true
+  if (status === undefined) return false
+  if ([0, 401, 408, 429].includes(status)) return true
+  // From a gateway, not from the database, which always gives its own code.
+  return status >= 500 && !/^[0-9A-Z]{5}$/.test(code)
 }
 
 /**
