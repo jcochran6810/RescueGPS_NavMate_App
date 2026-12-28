@@ -5,6 +5,18 @@ This repository is public: never write passwords, keys, email addresses or names
 
 ## Session log
 
+### 2026-12-28 — claude/confident-ride-684ez2 (safety fixes from the full audit)
+Every critical and high finding of a full audit of this app was fixed, then tested again by a second reviewer who had not written the fix. 44 commits; the notes behind them are in `ENGINEERING_NOTES.md`.
+- **Orders and alarms.** Stand Down and emergencies from command cover every screen until confirmed; one SOS is one alarm; holding SOS keeps trying until command has it, and says it reaches nobody while signed out. New tasks, messages, hazards and answers to a join request are told on whatever screen is open.
+- **Tasks.** Command's own search track is drawn and steered.
+- **Nothing is lost.** The crew keeps recording out of signal or signed out. A refused change says so and why. A request that hangs is given up after a minute, and photos no longer hold up the rest. Signing out closes every tab, works without signal, and the next person on a shared phone never starts on the last one's search.
+- **Search.** Patterns stay where they are laid and say what they cover. The datum uses one last known position and every wind and current reading, and says when drift is missing. One survival clock, the same table as command (216 shared cases, none differ).
+- **Routes.** Kept out from under a bridge or cable the boat does not fit; a chart layer that did not load is missing, not empty water. Checked against NOAA's live charts on 2026-12-28 at the Golden Gate, the Sunshine Skyway, the Coronado Bridge and the Galveston Causeway: charted heights, the opening bridge and refusals all as expected.
+- 2,239 tests, type check, lint, build. Browser drives: datum 15/15, search 28/28.
+- **Crews must do once:** open the boat and set its real height. Boats saved before this version hold a made-up 3.0 m, and routes are now checked against it.
+- **Not checked:** a real phone. Every browser run was against stand-ins, never the live database.
+- **Carry-over:** alarms while the phone is locked need Firebase push (owner sets it up); command's own fuller survival estimate is not saved where this app can read it; `database/integration/s76b_nav_fix_stores.sql` (the crew that added a team boat may correct it) runs with the next database update; the N/S and E/W buttons and Settings options are 36 px high, under the 44 px rule.
+
 ### 2026-12-22 (later) — claude/callsign-fix (the stranded November fix)
 - `52da2ac` (2026-11-27, `ccr-3d0ad5f5-mre6c6`) cherry-picked onto `main` unchanged; the owner asked for it. Saving a name or callsign failed for everyone: the save was an upsert, and Postgres checks `profiles.email` (NOT NULL, no default) on the row it would insert before it sees that the row exists. `updateProfile` now updates the row, and inserts (with the email) only when there is none. The column rule and the "Users can update own profile" policy were read from the live database again before landing.
 - Altitude hidden on Home and Tracking for now (still computed); speed labelled SOG.
