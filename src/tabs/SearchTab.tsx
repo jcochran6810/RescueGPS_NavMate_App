@@ -48,6 +48,7 @@ import { goTo } from '@/store/useSection'
 import { useTeams } from '@/store/useTeams'
 import { toast } from '@/store/useToast'
 import { useTracker } from '@/store/useTracker'
+import { readNumber } from '@/lib/typedNumber'
 import { useVessels } from '@/store/useVessels'
 import { useWaypoints } from '@/store/useWaypoints'
 
@@ -74,8 +75,8 @@ interface Middle extends LatLon {
 }
 
 const typedNumber = (s: string): number | null => {
-  const n = Number(s.trim().replace(',', '.'))
-  return s.trim() !== '' && Number.isFinite(n) && n > 0 ? n : null
+  const n = readNumber(s)
+  return n !== null && n > 0 ? n : null
 }
 
 const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -145,7 +146,7 @@ export function SearchTab() {
       const radius = typedNumber(choices.radius)
       if (!at.sized && radius === null) return null
       const area: SearchArea = at.sized ?? { centre: at, radiusNM: radius!, spreadNM: 0, spreadAxisDeg: 0 }
-      const orient = choices.orient.trim() === '' ? Number.NaN : Number(choices.orient.trim().replace(',', '.'))
+      const orient = readNumber(choices.orient) ?? Number.NaN
       return {
         code: code ?? choices.code ?? recommendPattern({ radiusNM: outerRadiusNM(area), driftKts: datum?.driftKts ?? 0 }).code,
         area,

@@ -15,6 +15,7 @@ import { lkpNoteForCommand } from '@/lib/incident'
 import { useSearchDatum, useSearchPicture, type SearchPicture } from '@/hooks/useSearchDatum'
 import { useSearchPlan } from '@/store/useSearchPlan'
 import {
+  askAboutConditions,
   currentLkp,
   incidentTimeAfter,
   lkpName,
@@ -33,6 +34,7 @@ import { OtherCrews } from '@/components/OtherCrews'
 import { CoordInput } from '@/components/CoordInput'
 import { confirmFar, fixErrorNM } from '@/lib/positionCheck'
 import { describeFix, sayFixLoaded } from '@/lib/sayFix'
+import { readNumber } from '@/lib/typedNumber'
 import { TEMP_SUFFIX, tempToCelsius } from '@/lib/units'
 import { useUnits } from '@/store/useUnits'
 import { SatelliteMap } from '@/components/SatelliteMap'
@@ -527,7 +529,11 @@ function LkpCard({
       toast('Enter the time the victim was last seen', 'error')
       return
     }
-    const err = parseFloat(errorNM)
+    const err = readNumber(errorNM)
+    if (err !== null && !(err >= 0)) {
+      toast('Type the position error as a number of nautical miles, like 0.5', 'error')
+      return
+    }
     await onSave({
       kind: 'lkp',
       lat: pLat,
@@ -536,8 +542,7 @@ function LkpCard({
       payload: {
         source,
         object_type: objectType,
-        position_error_nm:
-          Number.isFinite(err) && err >= 0 ? err : LKP_ERROR_NM[source],
+        position_error_nm: err ?? LKP_ERROR_NM[source],
         time_in_water: inWater === null ? (knownWater?.toISOString() ?? null) : isoOrNull(inWater),
         last_seen_alive: lastAlive === null ? (knownAlive?.toISOString() ?? null) : isoOrNull(lastAlive),
       },
@@ -870,8 +875,8 @@ function IncidentLkpDetails({
             value={error}
             onChange={(e) => {
               setError(e.target.value)
-              const nm = Number(e.target.value.replace(',', '.'))
-              if (e.target.value.trim() !== '' && Number.isFinite(nm) && nm >= 0) onChange({ errorNM: nm })
+              const nm = readNumber(e.target.value)
+              if (nm !== null && nm >= 0) onChange({ errorNM: nm })
             }}
             inputMode="decimal"
             aria-label="LKP position error in nautical miles"
@@ -932,6 +937,8 @@ function ConditionsCard({
       toast(read.problem, 'error')
       return
     }
+    const ask = askAboutConditions(read.payload)
+    if (ask && !window.confirm(ask)) return
     if (!(await onSave(read.payload, ''))) return
     for (const clear of [setWindFrom, setWindKts, setCurrentToward, setCurrentKts, setWaterTemp]) clear('')
   }

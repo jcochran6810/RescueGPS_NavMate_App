@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useFieldIdentity } from '@/hooks/useIncidentFeeds'
 import { NotAccepted } from '@/components/NotAccepted'
 import { Button, Card, Input, Label } from '@/components/ui'
+import { readNumber } from '@/lib/typedNumber'
 import { toast } from '@/store/useToast'
 import {
   CREW_STATUSES,
@@ -31,7 +32,7 @@ export function OwnUnitCard() {
   const known = unit.endurance_hrs === null || unit.endurance_hrs === undefined ? '' : String(Number(unit.endurance_hrs))
   const typed = hours ?? known
   const saveHours = async () => {
-    const n = typed.trim() === '' ? null : Number(typed.replace(',', '.'))
+    const n = readNumber(typed)
     if (n !== null && !(n > 0 && n <= 2000)) {
       toast('Type the hours as a number, like 6 or 4.5', 'error')
       return

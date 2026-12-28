@@ -70,6 +70,7 @@ import { useSavedRoutes } from '@/store/useSavedRoutes'
 import { EtaSpeedPicker } from '@/components/EtaSpeedPicker'
 import { useEtaSpeed } from '@/store/useEtaSpeed'
 import { resolveEtaSpeed } from '@/lib/etaSpeed'
+import { readNumber } from '@/lib/typedNumber'
 import { MPS_TO_KNOTS } from '@/lib/units'
 import { Button, Card, Field, Label, Segmented, Spinner } from '@/components/ui'
 
@@ -1273,11 +1274,17 @@ function VesselForm({
 
   /** Feet in the form, metres in the record — one unit of truth. */
   const ft = (raw: string, fallbackM: number): number => {
-    const n = parseFloat(raw)
-    return Number.isFinite(n) && n >= 0 ? n * 0.3048 : fallbackM
+    const n = readNumber(raw)
+    return n !== null && Number.isFinite(n) && n >= 0 ? n * 0.3048 : fallbackM
   }
 
   async function save() {
+    // Not put right with a usual figure: the boat's numbers keep it off the bottom.
+    const unread = Object.entries(form).find(([k, t]) => k !== 'name' && k !== 'callsign' && Number.isNaN(readNumber(t)))
+    if (unread) {
+      toast(`"${unread[1]}" is not a number. Type it like 3.5`, 'error')
+      return
+    }
     const draft_m = ft(form.draftFt, VESSEL_DEFAULTS.draft_m)
     if (!(draft_m > 0)) {
       toast('A draft is needed before anything can be plotted', 'error')

@@ -12,6 +12,7 @@ import {
   formatEtaClock,
   MPS_TO_KNOTS,
 } from '@/lib/geo'
+import { readNumber } from '@/lib/typedNumber'
 import { AddWaypointButton } from '@/components/AddWaypoint'
 import { Card, Input, Label, Stat } from '@/components/ui'
 
@@ -62,7 +63,7 @@ export function EtaTab() {
     const distNM = haversineNM(fix.lat, fix.lon, target.lat, target.lon)
     const brg = bearingDeg(fix.lat, fix.lon, target.lat, target.lon)
 
-    const manual = parseFloat(speedOverride)
+    const manual = readNumber(speedOverride) ?? Number.NaN
     const speedKn =
       Number.isFinite(manual) && manual > 0
         ? manual

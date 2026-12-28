@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { haversineNM } from './geo'
 import {
-  currentLkp, incidentTimeAfter, latestConditions, lkpName, MARKER_NOTE, NOT_WATER, readConditions, searchDatum, searchLkp,
+  askAboutConditions, currentLkp, incidentTimeAfter, latestConditions, lkpName, MARKER_NOTE, NOT_WATER, readConditions, searchDatum, searchLkp,
   wentInMs, type SearchLkpInput,
 } from './searchDatum'
 import type { EnvironmentPayload, Incident, LkpPayload, SarRecord } from './types'
@@ -132,6 +132,15 @@ describe('what the crew typed as conditions', () => {
     expect(typed({ windKts: '-3', windFrom: '10' })).toEqual({ problem: 'A speed cannot be below zero' })
     expect(typed({ windKts: 'x' })).toEqual({ problem: 'Use numbers only' })
     expect(typed({})).toEqual({ problem: 'Type what you read first' })
+  })
+  it('takes only plain numbers', () => {
+    for (const windKts of ['8 to 10', '1e3', '0x10', '1,234.5']) expect(typed({ windKts, windFrom: '10' })).toEqual({ problem: 'Use numbers only' })
+  })
+  it('asks about a current or a wind that is more often a slip than a tide', () => {
+    expect(askAboutConditions({ current_kts: 0.85, current_toward_deg: 45, wind_kts: 30, wind_from_deg: 10 })).toBeNull()
+    expect(askAboutConditions({ current_kts: 4, current_toward_deg: 45 })).toBeNull()
+    expect(askAboutConditions({ current_kts: 8.5, current_toward_deg: 45 })).toBe('You typed a current of 8.5 kn. That is very strong. Is it right?')
+    expect(askAboutConditions({ current_kts: 6, current_toward_deg: 45, wind_kts: 120, wind_from_deg: 0 })).toContain('a current of 6 kn and a wind of 120 kn')
   })
   it('refuses a water temperature no water has: the wrong unit, or a slip', () => {
     // 28 °F is sea ice, 550 °F a missed point. 32 and 90 °F are real.

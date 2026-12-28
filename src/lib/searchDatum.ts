@@ -7,6 +7,7 @@
 import type { CommandLkp } from '@/store/useSearchAreas'
 import type { EnvironmentPayload, Incident, LkpPayload, SarRecord } from './types'
 import { haversineNM } from './geo'
+import { readNumber } from './typedNumber'
 import {
   computeDatumFromHistory,
   LKP_ERROR_NM,
@@ -352,10 +353,9 @@ export function readConditions(
   typed: TypedConditions,
   toCelsius: (t: number) => number,
 ): { payload: EnvironmentPayload } | { problem: string } {
-  const num = (s: string) => (s.trim() === '' ? null : Number(s.trim().replace(',', '.')))
   const [windFrom, windKts, toward, currentKts, temp] = [
     typed.windFrom, typed.windKts, typed.currentToward, typed.currentKts, typed.waterTemp,
-  ].map(num)
+  ].map(readNumber)
   const all = [windFrom, windKts, toward, currentKts, temp]
   if (all.some((n) => n !== null && !Number.isFinite(n))) return { problem: 'Use numbers only' }
   if (all.every((n) => n === null)) return { problem: 'Type what you read first' }
@@ -373,6 +373,19 @@ export function readConditions(
       ...(temp !== null ? { water_temp_c: toCelsius(temp) } : {}),
     },
   }
+}
+
+/** Faster than most water runs, or stronger than most wind blows. Real in a tidal cut or a hurricane, so asked, not refused. */
+const ASK_CURRENT_KN = 4
+const ASK_WIND_KN = 65
+
+/** What to ask before these conditions are used, or null: "8.5" for "0.85" moves the search area by miles. */
+export function askAboutConditions(p: EnvironmentPayload): string | null {
+  const odd = [
+    (p.current_kts ?? 0) > ASK_CURRENT_KN ? `a current of ${p.current_kts} kn` : '',
+    (p.wind_kts ?? 0) > ASK_WIND_KN ? `a wind of ${p.wind_kts} kn` : '',
+  ].filter(Boolean)
+  return odd.length > 0 ? `You typed ${odd.join(' and ')}. That is very strong. Is it right?` : null
 }
 
 /* -------------------------------------------------------------------------

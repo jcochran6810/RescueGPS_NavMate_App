@@ -5,6 +5,7 @@ import { useNow } from '@/hooks/useNow'
 import { answerLifeJacket, useSurvival } from '@/hooks/useSurvival'
 import { formatDuration } from '@/lib/geo'
 import { formatSurvivalRange, jacketCounts, pfdOf, type PfdStatus } from '@/lib/survival'
+import { readNumber } from '@/lib/typedNumber'
 import { TEMP_SUFFIX, tempToCelsius } from '@/lib/units'
 import { useSarRecords } from '@/store/useSarRecords'
 import { goTo } from '@/store/useSection'
@@ -151,7 +152,7 @@ function WaterTempBox({ incidentId, again }: { incidentId: string | null; again:
   const [text, setText] = useState('')
 
   async function save() {
-    const typed = text.trim() === '' ? Number.NaN : Number(text.trim().replace(',', '.'))
+    const typed = readNumber(text) ?? Number.NaN
     if (!Number.isFinite(typed)) {
       toast('Type the water temperature first', 'error')
       return

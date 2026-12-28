@@ -15,6 +15,8 @@
  * rather than an omission.
  */
 
+import { readNumber } from './typedNumber'
+
 export const M_TO_FEET = 3.280839895
 export const FEET_TO_M = 0.3048
 
@@ -201,8 +203,8 @@ export function readVesselField(
   raw: string,
   field: keyof typeof VESSEL_LIMITS,
 ): number | null {
-  const n = parseFloat(raw)
-  if (!Number.isFinite(n)) return null
+  const n = readNumber(raw)
+  if (n === null || !Number.isFinite(n)) return null
   const { min, max } = VESSEL_LIMITS[field]
   if (n < min || n > max) return null
   return n
