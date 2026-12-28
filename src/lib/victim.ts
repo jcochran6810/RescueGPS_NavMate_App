@@ -132,6 +132,58 @@ export const EMPTY_VICTIM: VictimDraft = {
   status: 'missing',
 }
 
+/**
+ * The columns this app reads. Never everything: the table carries medical
+ * detail this app has no screen for, and what is read stays on a phone that
+ * may be handed round a boat.
+ */
+export const VICTIM_COLUMNS = ['id', 'incident_id', 'created_at', ...Object.keys(EMPTY_VICTIM)] as const
+
+/** One person as the database has them. */
+export interface VictimRow {
+  id: string
+  incident_id: string
+  created_at: string
+  [column: string]: unknown
+}
+
+/** A person as the form shows them. */
+export function draftOf(row: Record<string, unknown>): VictimDraft {
+  const draft = Object.fromEntries(
+    Object.entries(EMPTY_VICTIM).map(([k, empty]) => [k, typeof empty === 'boolean' ? row[k] === true : String(row[k] ?? '')]),
+  ) as unknown as VictimDraft
+  return { ...draft, status: draft.status || 'missing' }
+}
+
+/** What the crew changed on the form, and nothing else: the row is shared. */
+export function victimChanges(before: VictimDraft, after: VictimDraft): Record<string, unknown> {
+  const [a, b] = [victimRow(before, ''), victimRow(after, '')]
+  return Object.fromEntries(Object.entries(b).filter(([k, v]) => v !== a[k]))
+}
+
+/** What to call one of several people. */
+export const personName = (row: Record<string, unknown>, index: number): string =>
+  String(row.name ?? '').trim() || `Person ${index + 1}`
+
+/**
+ * Who the survival clock runs for: of the people not yet out of the water,
+ * those with the least time. A life jacket counts only when somebody has said
+ * there is one. Null when there is nobody left to run it for.
+ */
+export function leastTime(people: VictimRow[]): { lifeJacket: boolean; who: string | null } | null {
+  if (people.length === 0) return { lifeJacket: false, who: null }
+  const inWater = people
+    .map((p, i) => ({ name: personName(p, i), jacket: p.has_life_jacket === true, status: String(p.status ?? 'missing') }))
+    .filter((p) => p.status === 'missing' || p.status === 'located')
+  if (inWater.length === 0) return null
+  const without = inWater.filter((p) => !p.jacket)
+  const those = without.length > 0 ? without : inWater
+  return {
+    lifeJacket: without.length === 0,
+    who: people.length === 1 ? null : those.length === 1 ? those[0].name : `${those.length} of ${people.length} people`,
+  }
+}
+
 /** Is there anything here worth writing a row for? */
 export function victimIsEmpty(v: VictimDraft): boolean {
   return (

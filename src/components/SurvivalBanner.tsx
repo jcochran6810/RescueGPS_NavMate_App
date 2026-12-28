@@ -3,7 +3,8 @@ import { useNow } from '@/hooks/useNow'
 import { useTeams } from '@/store/useTeams'
 import { useIncidents } from '@/store/useIncidents'
 import { useSarRecords } from '@/store/useSarRecords'
-import { useVictims } from '@/store/useVictims'
+import { usePeople } from '@/hooks/usePeople'
+import { leastTime } from '@/lib/victim'
 import { recordsForSearch } from '@/lib/incident'
 import {
   formatSurvivalMinutes,
@@ -39,7 +40,7 @@ export function SurvivalBanner() {
   const activeTeamId = useTeams((s) => s.activeTeamId)
   const incident = useIncidents((s) => s.activeIncident(activeTeamId))
   const all = useSarRecords((s) => s.visible())
-  const victim = useVictims((s) => (incident ? (s.drafts[incident.id] ?? null) : null))
+  const people = usePeople(incident?.id ?? null)
 
   const records = useMemo(
     () => recordsForSearch(all, activeTeamId, incident?.id ?? null),
@@ -61,7 +62,8 @@ export function SurvivalBanner() {
     null
 
   const waterTempC = env?.water_temp_c ?? null
-  if (waterTempC == null || inWater == null) return null
+  const person = leastTime(people)
+  if (waterTempC == null || inWater == null || person === null) return null
 
   const elapsedMinutes = Math.max(
     0,
@@ -73,7 +75,7 @@ export function SurvivalBanner() {
    * is the default and is a materially shorter estimate than `yes` — which is
    * the right way round for a number a search is run on.
    */
-  const pfd: PfdStatus = victim?.has_life_jacket ? 'yes' : 'unknown'
+  const pfd: PfdStatus = person.lifeJacket ? 'yes' : 'unknown'
 
   const est = survivalEstimate({ waterTempC, elapsedMinutes, pfd })
   const past = est.remainingMinutes <= 0
@@ -94,7 +96,8 @@ export function SurvivalBanner() {
             ? 'Past the survival estimate — keep searching'
             : `Survival window ${formatSurvivalMinutes(est.remainingMinutes)} left`}
         </span>
-        <span className="tnum shrink-0 text-[11px] opacity-80">
+        <span className="tnum min-w-0 text-right text-[11px] opacity-80">
+          {person.who ? `${person.who} · ` : ''}
           {fmt.temp(waterTempC)} ·{' '}
           {formatSurvivalMinutes(elapsedMinutes)} in ·{' '}
           {pfd === 'yes' ? 'PFD' : 'PFD unknown'}

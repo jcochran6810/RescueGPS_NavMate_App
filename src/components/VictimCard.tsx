@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Button, Card, Field, Label } from '@/components/ui'
 import { Sheet } from '@/components/Sheet'
+import { NotAccepted } from '@/components/NotAccepted'
+import { usePeople } from '@/hooks/usePeople'
 import { useVictims } from '@/store/useVictims'
 import { toast } from '@/store/useToast'
 import {
@@ -11,10 +13,15 @@ import {
   INTOXICATION,
   SWIMMING_ABILITY,
   VICTIM_STATUS,
+  draftOf,
+  personName,
+  victimChanges,
   victimIsEmpty,
+  victimRow,
   victimSummary,
   type VictimDraft,
   type VictimOption,
+  type VictimRow,
 } from '@/lib/victim'
 
 /**
@@ -32,54 +39,81 @@ import {
  * said, which is itself worth seeing.
  */
 export function VictimCard({ incidentId }: { incidentId: string }) {
-  const stored = useVictims((s) => s.drafts[incidentId] ?? null)
+  const people = usePeople(incidentId)
   const load = useVictims((s) => s.load)
-  const save = useVictims((s) => s.save)
-  const [editing, setEditing] = useState(false)
+  /** The person whose form is open, or 'new'. */
+  const [open, setOpen] = useState<VictimRow | 'new' | null>(null)
 
   useEffect(() => {
     void load(incidentId)
   }, [incidentId, load])
 
-  const has = stored && !victimIsEmpty(stored)
+  async function save(draft: VictimDraft) {
+    const { add, edit } = useVictims.getState()
+    if (open === 'new') {
+      if (victimIsEmpty(draft)) return
+      if (!(await add(incidentId, [victimRow(draft, incidentId)]))) {
+        toast('Not saved. Sign in again first.', 'error')
+        return
+      }
+    } else if (open) {
+      await edit(open, victimChanges(draftOf(open), draft))
+    }
+    toast('Saved', 'success')
+  }
 
   return (
     <Card>
-      <div className="flex items-start justify-between gap-2">
-        <Label>Who we are looking for</Label>
-        {has && (
-          <button
-            onClick={() => setEditing(true)}
-            className="mb-1.5 flex min-h-9 shrink-0 items-center rounded-lg border border-white/10 px-2.5 text-xs text-slate-300 hover:bg-white/5"
-          >
-            Edit
-          </button>
-        )}
-      </div>
+      <Label>
+        Who we are looking for{people.length > 1 ? ` (${people.length} people)` : ''}
+      </Label>
+      <NotAccepted kind="people" />
 
-      {has ? (
-        <p className="text-sm text-slate-100">{victimSummary(stored)}</p>
+      {people.length > 0 ? (
+        <ul className="space-y-2">
+          {people.map((p, i) => {
+            const v = draftOf(p)
+            const status = VICTIM_STATUS.find((s) => s.value === v.status)
+            return (
+              <li key={p.id} className="flex items-start justify-between gap-2">
+                <div className="min-w-0 text-sm text-slate-100">
+                  {people.length > 1 && <span className="font-semibold">{i + 1} of {people.length}. </span>}
+                  {victimIsEmpty(v) ? 'No description yet' : victimSummary(v)}
+                  {status && status.value !== 'missing' && (
+                    <span className="ml-1 font-semibold text-emerald-300">{status.label}</span>
+                  )}
+                </div>
+                <button
+                  onClick={() => setOpen(p)}
+                  aria-label={`Edit ${personName(p, i)}`}
+                  className="min-h-11 shrink-0 rounded-lg border border-white/10 px-3 text-xs text-slate-300 hover:bg-white/5"
+                >
+                  Edit
+                </button>
+              </li>
+            )
+          })}
+        </ul>
       ) : (
-        <>
-          <p className="mb-2 text-xs text-slate-400">
-            Clothing colour and whether there is a life jacket are what a
-            searcher scans for; build, clothing weight and swimming ability are
-            what the survival estimate runs on.
-          </p>
-          <Button variant="primary" className="w-full" onClick={() => setEditing(true)}>
-            Add victim details
-          </Button>
-        </>
+        <p className="mb-2 text-xs text-slate-400">
+          Clothing colour and whether there is a life jacket are what a
+          searcher scans for; build, clothing weight and swimming ability are
+          what the survival estimate runs on.
+        </p>
       )}
+      <Button
+        variant={people.length > 0 ? 'ghost' : 'primary'}
+        className="mt-2 w-full"
+        onClick={() => setOpen('new')}
+      >
+        {people.length > 0 ? 'Add another person' : 'Add victim details'}
+      </Button>
 
-      {editing && (
+      {open && (
         <VictimSheet
-          initial={stored ?? EMPTY_VICTIM}
-          onSave={async (draft) => {
-            await save(incidentId, draft)
-            toast('Victim details saved', 'success')
-          }}
-          onDismiss={() => setEditing(false)}
+          initial={open === 'new' ? EMPTY_VICTIM : draftOf(open)}
+          onSave={save}
+          onDismiss={() => setOpen(null)}
         />
       )}
     </Card>

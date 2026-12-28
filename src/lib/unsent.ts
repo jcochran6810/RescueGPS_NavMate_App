@@ -5,6 +5,7 @@
  */
 import { onPhotosChange, photosWaiting } from '@/lib/photoStash'
 import { wasNoAnswer } from '@/lib/retry'
+import { personName } from '@/lib/victim'
 import { useAssignments } from '@/store/useAssignments'
 import { useAuth } from '@/store/useAuth'
 import { useCatchPoints } from '@/store/useCatchPoints'
@@ -17,9 +18,8 @@ import { useSarRecords } from '@/store/useSarRecords'
 import { useSearchAreas } from '@/store/useSearchAreas'
 import { useSos } from '@/store/useSos'
 import { useVessels } from '@/store/useVessels'
-import { useVictims } from '@/store/useVictims'
+import { peopleOf, useVictims } from '@/store/useVictims'
 import { useWaypoints } from '@/store/useWaypoints'
-import { useWizardVictims } from '@/store/useWizardVictims'
 import { ASSIGNMENT_STATUS_LABEL, CATCH_POINT_LABEL, hazardTypeLabel } from '@/lib/command'
 
 export interface Refusal {
@@ -64,13 +64,17 @@ const KINDS: Record<string, Kind> = {
   people: {
     store: useVictims,
     waiting: () => useVictims.getState().pending.length,
-    refused: () =>
-      useVictims.getState().failed.map((f) => ({ what: `Person on ${incidentName(f.incidentId)}`, reason: f.reason })),
-    retry: () => useVictims.getState().retryFailed(),
-  },
-  'people from the new incident': {
-    store: useWizardVictims,
-    waiting: () => useWizardVictims.getState().pending.length,
+    refused: () => {
+      const state = useVictims.getState()
+      return state.failed.map(({ op, reason }) => {
+        const incidentId = op.kind === 'create' ? op.row.incident_id : op.incident_id
+        const people = peopleOf(state, incidentId)
+        const i = people.findIndex((p) => p.id === (op.kind === 'create' ? op.row.id : op.id))
+        return { what: `${i < 0 ? 'A person' : personName(people[i], i)}, on ${incidentName(incidentId)}`, reason }
+      })
+    },
+    retry: (which) => useVictims.getState().retryFailed(which),
+    discard: () => useVictims.getState().discardFailed(),
   },
   waypoints: {
     store: useWaypoints,

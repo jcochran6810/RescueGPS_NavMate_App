@@ -18,7 +18,6 @@
  * signal is refused until the incident itself is on the server.
  */
 import { useIncidents } from '@/store/useIncidents'
-import { useWizardVictims } from '@/store/useWizardVictims'
 import { useWaypoints } from '@/store/useWaypoints'
 import { useSarRecords } from '@/store/useSarRecords'
 import { useVessels } from '@/store/useVessels'
@@ -58,7 +57,6 @@ export function flushAll(): Promise<void> {
     void quietly(() => useJoinRequests.getState().flushPasswords())
     void quietly(() => useJoinRequests.getState().check())
     await Promise.all([
-      quietly(() => useWizardVictims.getState().flush()),
       quietly(async () => {
         await useWaypoints.getState().flush()
         await useWaypoints.getState().drainStagedPhotos()

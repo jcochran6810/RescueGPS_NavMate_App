@@ -1,0 +1,228 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('@/lib/supabase', async () => (await import('@/test/fakeServer')).supabaseModule())
+
+import { ME, server, type Asked } from '@/test/fakeServer'
+import { draftOf, EMPTY_VICTIM, leastTime, victimChanges, victimRow, type VictimRow } from '@/lib/victim'
+import { incidentHandoff } from '@/lib/incident'
+import { useAuth } from './useAuth'
+import { peopleOf, takeOldWizardQueue, useVictims } from './useVictims'
+
+/**
+ * Everybody being looked for is on the phone, not only the first person
+ * entered. The server here keeps its own table; what the store claims is
+ * checked against that table, never against the store.
+ */
+const INC = 'inc'
+let table: VictimRow[] = []
+const row = (id: string, name: string, over: object = {}): VictimRow =>
+  ({ ...victimRow({ ...EMPTY_VICTIM, name }, INC), id, incident_id: INC, created_at: `2026-08-01T10:00:0${id.slice(-1)}Z`, ...over })
+
+const idIn = (a: Asked) => /[?&]id=eq\.([^&]*)/.exec(a.query)?.[1]
+function database(a: Asked) {
+  if (a.table !== 'victims') return undefined
+  if (a.method === 'GET') {
+    if (/limit=1\b/.test(a.query)) return { status: 200, body: table.slice(0, 1) }
+    return { status: 200, body: table }
+  }
+  if (a.method === 'PATCH') {
+    const hit = table.filter((r) => r.id === idIn(a))
+    table = table.map((r) => (r.id === idIn(a) ? { ...r, ...(a.body as object) } : r))
+    return { status: 200, body: hit.map((r) => ({ id: r.id })) }
+  }
+  const r = a.body as VictimRow
+  if (!table.some((x) => x.id === r.id)) table = [...table, r]
+  return { status: 201 }
+}
+
+const people = () => peopleOf(useVictims.getState(), INC)
+const names = () => people().map((p) => p.name)
+const load = () => useVictims.getState().load(INC)
+const signal = (onLine: boolean) => vi.stubGlobal('navigator', { onLine })
+
+beforeEach(() => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  signal(true)
+  server.reset()
+  server.answer = database
+  table = []
+  localStorage.clear()
+  useAuth.setState({ user: { id: ME } as never })
+  useVictims.setState({ people: {}, pending: [], failed: [], syncing: false, ownerId: ME })
+})
+
+describe('several people on one search', () => {
+  it('every one command has is read, in the order entered', async () => {
+    table = [row('1', 'Ana'), row('2', 'Ben'), row('3', 'Cho')]
+    await load()
+    expect(names()).toEqual(['Ana', 'Ben', 'Cho'])
+  })
+
+  it('never reads the whole row: that table holds medical detail', async () => {
+    await load()
+    const { query } = server.asked.find((a) => a.table === 'victims')!
+    expect(query).toContain('select=id')
+    expect(query).not.toMatch(/select=\*/)
+  })
+
+  it('a correction goes to the person it is about, and carries only what was changed', async () => {
+    table = [row('1', 'Ana'), row('2', 'Ben', { upper_clothing_color: 'red', has_life_jacket: true })]
+    await load()
+    const ben = people()[1]
+    const was = draftOf(ben)
+    await useVictims.getState().edit(ben, victimChanges(was, { ...was, upper_clothing_color: '', has_life_jacket: false }))
+    expect(server.sent('victims', 'PATCH')).toEqual([{ upper_clothing_color: null, has_life_jacket: false }])
+    expect(table[0].name).toBe('Ana')
+    expect(table[1]).toMatchObject({ name: 'Ben', upper_clothing_color: null, has_life_jacket: false })
+    expect(people()[1]).toMatchObject({ upper_clothing_color: null, has_life_jacket: false })
+  })
+
+  it('somebody added out of signal shows at once and is sent once', async () => {
+    table = [row('1', 'Ana')]
+    await load()
+    signal(false)
+    expect(await useVictims.getState().add(INC, [victimRow({ ...EMPTY_VICTIM, name: 'Ben' }, INC)])).toBe(true)
+    expect(names()).toEqual(['Ana', 'Ben'])
+    const ben = people()[1]
+    await useVictims.getState().edit(ben, { injuries: 'cut hand' })
+    signal(true)
+    await load()
+    await load()
+    expect(table.map((r) => [r.name, r.injuries])).toEqual([['Ana', null], ['Ben', 'cut hand']])
+    expect(names()).toEqual(['Ana', 'Ben'])
+  })
+
+  it('a correction the server does not make is said, not lost', async () => {
+    table = [row('1', 'Ana')]
+    await load()
+    const ana = people()[0]
+    table = []
+    await useVictims.getState().edit(ana, { injuries: 'none' })
+    expect(useVictims.getState().failed).toMatchObject([{ reason: expect.stringContaining('not on this search any more') }])
+  })
+})
+
+describe('entered before this phone had seen who is on the list', () => {
+  const enter = async (name: string, over: object = {}) => {
+    signal(false)
+    await useVictims.getState().add(INC, [victimRow({ ...EMPTY_VICTIM, name, ...over }, INC)])
+    signal(true)
+  }
+
+  it('the same person command already has is corrected, not added twice', async () => {
+    table = [row('1', 'Ana', { hair_color: 'black' }), row('2', 'Ben')]
+    await enter(' ben ', { injuries: 'cut hand' })
+    const local = people()[0]
+    await load()
+    expect(table).toHaveLength(2)
+    expect(table[1]).toMatchObject({ id: '2', injuries: 'cut hand' })
+    expect(table[0].hair_color).toBe('black')
+    expect(names()).toEqual(['Ana', 'ben'])
+    // The form was open on the phone's own copy meanwhile.
+    await useVictims.getState().edit(local, { injuries: 'cut arm' })
+    expect(table[1].injuries).toBe('cut arm')
+  })
+
+  it('somebody else is added', async () => {
+    table = [row('1', 'Ana')]
+    await enter('Ben')
+    await load()
+    expect(table.map((r) => r.name)).toEqual(['Ana', 'Ben'])
+  })
+
+  it('without a name and with several on the list the crew decides', async () => {
+    table = [row('1', 'Ana'), row('2', 'Ben')]
+    await enter('', { hair_color: 'red' })
+    await load()
+    expect(table).toHaveLength(2)
+    expect(useVictims.getState().failed).toMatchObject([{ reason: expect.stringContaining('already has 2 people') }])
+    await useVictims.getState().retryFailed()
+    expect(table).toHaveLength(3)
+  })
+})
+
+describe('what an older version of the app left on the phone', () => {
+  const upgrade = async (state: object) => {
+    localStorage.setItem('navmate.victims.v1', JSON.stringify({ state, version: 0 }))
+    await useVictims.persist.rehydrate()
+  }
+  const old = (name: string) => ({ ...EMPTY_VICTIM, name })
+
+  it('an unsent description is still sent', async () => {
+    await upgrade({ drafts: { [INC]: old('Ana') }, pending: [INC], attempts: {}, failed: [] })
+    expect(names()).toEqual(['Ana'])
+    await load()
+    expect(table.map((r) => r.name)).toEqual(['Ana'])
+  })
+
+  it('a refused one keeps its reason', async () => {
+    await upgrade({ drafts: { [INC]: old('Ana') }, pending: [], failed: [{ incidentId: INC, reason: 'no', failedAt: 'then' }] })
+    expect(useVictims.getState().failed).toMatchObject([{ reason: 'no', failedAt: 'then' }])
+    expect(names()).toEqual(['Ana'])
+  })
+
+  it('one already sent stays on the screen out of signal, and is not sent again', async () => {
+    table = [row('1', 'Ana', { hair_color: 'black' })]
+    signal(false)
+    await upgrade({ drafts: { [INC]: old('Ana') }, pending: [], failed: [] })
+    expect(names()).toEqual(['Ana'])
+    signal(true)
+    await load()
+    expect(people()).toMatchObject([{ id: '1', hair_color: 'black' }])
+    expect(server.asked.filter((a) => a.method !== 'GET')).toEqual([])
+  })
+
+  it('and can be corrected before the list has been read', async () => {
+    table = [row('1', 'Ana')]
+    signal(false)
+    await upgrade({ drafts: { [INC]: old('Ana') }, pending: [], failed: [] })
+    await useVictims.getState().edit(people()[0], { injuries: 'cut hand' })
+    expect(people()).toMatchObject([{ name: 'Ana', injuries: 'cut hand' }])
+    signal(true)
+    await load()
+    expect(table).toMatchObject([{ id: '1', injuries: 'cut hand' }])
+  })
+
+  it('the people from the new-incident form', async () => {
+    localStorage.setItem('navmate-wizard-victims', JSON.stringify({ state: { pending: [row('1', 'Ana'), row('2', 'Ben')] }, version: 0 }))
+    takeOldWizardQueue()
+    expect(localStorage.getItem('navmate-wizard-victims')).toBeNull()
+    await useVictims.getState().flush()
+    expect(table.map((r) => r.id)).toEqual(['1', '2'])
+  })
+})
+
+describe('on a phone that is handed over', () => {
+  it('the next person sees none of it, and it comes back with its owner', async () => {
+    signal(false)
+    useVictims.setState({ ownerId: 'someone-else', people: { [INC]: [row('1', 'Ana')] }, pending: [{ kind: 'create', row: row('2', 'Ben') }] })
+    await load()
+    expect(people()).toEqual([])
+    expect(useVictims.getState().pending).toEqual([])
+    expect(JSON.parse(localStorage.getItem('navmate.stash.victims.someone-else')!).pending).toHaveLength(1)
+  })
+})
+
+describe('the survival clock with several people', () => {
+  const p = (name: string, has_life_jacket: boolean, status = 'missing') => row('1', name, { has_life_jacket, status })
+  it.each([
+    ['nobody described', [], { lifeJacket: false, who: null }],
+    ['one person', [p('Ana', true)], { lifeJacket: true, who: null }],
+    ['the one without a jacket has the least time', [p('Ana', true), p('Ben', false)], { lifeJacket: false, who: 'Ben' }],
+    ['a rescued one no longer counts', [p('Ana', true), p('Ben', false, 'rescued')], { lifeJacket: true, who: 'Ana' }],
+    ['several alike', [p('Ana', false), p('', false), p('Cho', true)], { lifeJacket: false, who: '2 of 3 people' }],
+    ['found but still in the water', [p('Ana', false, 'located')], { lifeJacket: false, who: null }],
+    ['nobody left to run it for', [p('Ana', false, 'rescued'), p('Ben', false, 'recovered')], null],
+  ])('%s', (_what, list, expected) => {
+    expect(leastTime(list as VictimRow[])).toEqual(expected)
+  })
+})
+
+it('the handoff file carries every person', () => {
+  const victims = [row('1', 'Ana'), row('2', 'Ben')]
+  const out = JSON.stringify(
+    incidentHandoff({ incident: { id: INC, incident_number: 'INC-1' }, records: [], waypoints: [], exportedAt: new Date(0), victims } as never),
+  )
+  expect(out).toContain('Ana')
+  expect(out).toContain('Ben')
+})

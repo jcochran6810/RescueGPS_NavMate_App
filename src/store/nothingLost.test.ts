@@ -90,8 +90,7 @@ vi.mock('@/lib/supabase', () => ({
 import { setAsideFor, takeUnsent, hasUnsent, prependFrom } from '@/lib/accountStash'
 import { useSarRecords } from './useSarRecords'
 import { useSearchAreas } from './useSearchAreas'
-import { useVictims } from './useVictims'
-import { EMPTY_VICTIM } from '@/lib/victim'
+import { peopleOf, useVictims } from './useVictims'
 import { listStashed, removeStashed } from '@/lib/photoStash'
 
 beforeEach(() => {
@@ -160,33 +159,32 @@ describe('river segment marks', () => {
 })
 
 describe('subject description', () => {
+  const person = (id: string, incident_id: string) =>
+    ({ kind: 'create', row: { id, incident_id, created_at: '2026-10-03T10:00:00Z', name: id.toUpperCase() } }) as const
+  const names = (incidentId: string) => peopleOf(useVictims.getState(), incidentId).map((p) => p.name)
+
   it('a refused one is set aside after three tries and does not block the others', async () => {
-    useVictims.setState({
-      drafts: { a: { ...EMPTY_VICTIM, name: 'A' }, b: { ...EMPTY_VICTIM, name: 'B' } },
-      pending: ['a', 'b'],
-      attempts: {},
-      failed: [],
-      syncing: false,
-    })
+    useVictims.setState({ people: { i1: [], i2: [] }, pending: [person('a', 'i1'), person('b', 'i2')], failed: [], syncing: false, ownerId: 'user-a' })
     failWith = { code: '42501', message: 'permission denied' }
-    for (let i = 0; i < 3; i++) await useVictims.getState().flush()
+    // Each pass gives one of them its next try.
+    for (let i = 0; i < 6; i++) await useVictims.getState().flush()
     const s = useVictims.getState()
     expect(s.pending).toEqual([])
-    expect(s.failed.map((f) => f.incidentId).sort()).toEqual(['a', 'b'])
-    expect(s.drafts.a).toBeTruthy()
+    expect(s.failed.map((f) => f.op.kind === 'create' && f.op.row.id).sort()).toEqual(['a', 'b'])
+    expect(names('i1')).toEqual(['A'])
 
     failWith = null
     await useVictims.getState().retryFailed()
     expect(useVictims.getState().failed).toEqual([])
     expect(useVictims.getState().pending).toEqual([])
+    expect(names('i1')).toEqual(['A'])
   })
 
   it('no signal keeps it queued without counting a try', async () => {
-    useVictims.setState({ drafts: { a: { ...EMPTY_VICTIM, name: 'A' } }, pending: ['a'], attempts: {}, failed: [], syncing: false })
+    useVictims.setState({ people: { i1: [] }, pending: [person('a', 'i1')], failed: [], syncing: false, ownerId: 'user-a' })
     failWith = Object.assign(new TypeError('Failed to fetch'), {})
     await useVictims.getState().flush()
-    expect(useVictims.getState().pending).toEqual(['a'])
-    expect(useVictims.getState().attempts).toEqual({})
+    expect(useVictims.getState().pending).toEqual([person('a', 'i1')])
   })
 })
 

@@ -8,6 +8,7 @@
  * field names, ready to be inserted rather than translated.
  */
 
+import { currentMarkers } from '@/lib/markers'
 import type { Incident, IncidentOutcome, SarRecord, CluePayload, DriftMarkerPayload, EnvironmentPayload, LkpPayload } from './types'
 import { canonicalObjectKey, driftStartsAt } from './sar'
 import { NM_TO_KM } from './geo'
@@ -253,7 +254,7 @@ export interface HandoffInput {
    * refuses to run for a missing description is worse than one that says
    * nothing about it.
    */
-  victim?: Record<string, unknown> | null
+  victims?: Record<string, unknown>[]
 }
 
 /**
@@ -274,7 +275,7 @@ export function incidentHandoff(input: HandoffInput): string {
   const lkpPayload = latestLkp?.payload as LkpPayload | undefined
   const environment = inIncident.find((r) => r.kind === 'environment')
   const env = environment?.payload as EnvironmentPayload | undefined
-  const markers = inIncident.filter((r) => r.kind === 'drift_marker')
+  const markers = currentMarkers(inIncident.filter((r) => r.kind === 'drift_marker'))
   const clues = inIncident.filter((r) => r.kind === 'clue')
 
   const lkpTime = incident.lkp_time ?? latestLkp?.recorded_at ?? null
@@ -315,7 +316,7 @@ export function incidentHandoff(input: HandoffInput): string {
         summary: incident.summary,
       },
       // Their table name, their column names — an insert, not a translation.
-      victims: input.victim ? [input.victim] : [],
+      victims: input.victims ?? [],
       lkp_history: lkps.map((r) => ({
         lat: r.lat,
         lng: r.lon,

@@ -37,9 +37,8 @@ import { NotAccepted } from '@/components/NotAccepted'
 import { NotReaching } from '@/components/NotReaching'
 import { initialAnswers } from '@/lib/wizard/answers'
 import { wizardRowsFromAnswers, type Answers } from '@/lib/wizard/rows'
-import { useWizardVictims } from '@/store/useWizardVictims'
-import { useVictims } from '@/store/useVictims'
-import { victimIsEmpty, victimRow } from '@/lib/victim'
+import { peopleOf, useVictims } from '@/store/useVictims'
+import { draftOf, victimIsEmpty, victimRow } from '@/lib/victim'
 
 /**
  * The incident — the search this team is on. One card, three states: open a
@@ -127,7 +126,7 @@ export function IncidentCard() {
       }
 
       if (rows.victims.length > 0) {
-        await useWizardVictims.getState().queue(created.id, rows.victims)
+        await useVictims.getState().add(created.id, rows.victims, true)
       }
 
       const password = String(draft.incidentPassword ?? '').trim()
@@ -266,14 +265,13 @@ export function IncidentCard() {
           <Button
             variant="ghost"
             onClick={() => {
-              const saved = useVictims.getState().drafts[incident.id] ?? null
               const report = incidentHandoff({
                 incident,
                 records: sar.visible(),
-                victim:
-                  saved && !victimIsEmpty(saved)
-                    ? victimRow(saved, incident.id)
-                    : null,
+                victims: peopleOf(useVictims.getState(), incident.id)
+                  .map(draftOf)
+                  .filter((v) => !victimIsEmpty(v))
+                  .map((v) => victimRow(v, incident.id)),
               })
               const stamp = new Date().toISOString().slice(0, 16).replace(':', '')
               download(

@@ -1,212 +1,312 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { supabase, errorMessage } from '@/lib/supabase'
-import { isOffline, isTransient, describeError } from '@/lib/retry'
-import { victimRow, victimUpdatePatch, type VictimDraft } from '@/lib/victim'
+import { prependFrom, setAsideFor, takeUnsent } from '@/lib/accountStash'
+import { currentUserId, signedInId } from '@/lib/currentUser'
+import { newId } from '@/lib/newId'
+import { briefly, drain, putBack, thrownAway, type FailedOp as Failed } from '@/lib/opQueue'
+import { changedNothing, Refused } from '@/lib/retry'
+import {
+  VICTIM_COLUMNS,
+  draftOf,
+  victimRow,
+  victimUpdatePatch,
+  type VictimDraft,
+  type VictimRow,
+} from '@/lib/victim'
+import { isUnsentIncident } from '@/store/useIncidents'
 
 /**
- * The description of who is being looked for, on its way to the command
- * system's `victims` table.
+ * The people being looked for: every one command has on the search and every
+ * one entered on this phone, in the `victims` table the two apps share.
  *
- * Queued like everything else that writes, and for the same reason: the
- * description is very often typed while the boat is already outside coverage,
- * and it has to be on the screen the crew is searching from whether or not it
- * has reached the server. The local copy is keyed by incident, so it is
- * readable the instant it is typed.
- *
- * Simpler than the waypoint queue on purpose. There is one op — write the
- * description for this incident — and writing it twice with different words is
- * not a conflict to resolve, it is a correction. So the queue keeps the latest
- * draft per incident rather than a list of edits, which also means a long
- * period offline cannot build a backlog of supersed ed versions.
+ * Each person has an id from the start, chosen on this phone when they are
+ * entered here, so a correction goes to the person it is about and a retry
+ * after a lost answer never adds somebody twice. Queued like everything else
+ * that writes (lib/opQueue): the description is on the screen the crew is
+ * searching from whether or not it has reached the server.
  */
-interface VictimState {
-  /** The latest description per incident id, synced or not. */
-  drafts: Record<string, VictimDraft>
-  /** Incident ids whose description has not reached the server. */
-  pending: string[]
-  /** Refusals so far per incident (an outage does not count). */
-  attempts: Record<string, number>
-  /** Descriptions the server kept refusing: kept, with the reason, for Retry. */
-  failed: { incidentId: string; reason: string; failedAt: string }[]
-  syncing: boolean
-  lastError: string | null
+type PendingOp =
+  | { kind: 'create'; row: VictimRow; attempts?: number }
+  /** Only what was changed: the row is shared with command. */
+  | { kind: 'update'; id: string; incident_id: string; patch: Record<string, unknown>; attempts?: number }
+type FailedOp = Failed<PendingOp>
 
-  get: (incidentId: string | null) => VictimDraft | null
-  save: (incidentId: string, draft: VictimDraft) => Promise<void>
+interface VictimState {
+  /** As the server has them, by incident. No entry: not read yet. */
+  people: Record<string, VictimRow[]>
+  pending: PendingOp[]
+  failed: FailedOp[]
+  syncing: boolean
+  ownerId: string | null
+
+  /**
+   * False when nobody is signed in and nothing was kept. `firstOnIt`: this
+   * phone just opened the incident, so nobody else is on the list.
+   */
+  add: (incidentId: string, rows: Record<string, unknown>[], firstOnIt?: boolean) => Promise<boolean>
+  edit: (person: VictimRow, patch: Record<string, unknown>) => Promise<void>
   load: (incidentId: string) => Promise<void>
   flush: () => Promise<void>
-  retryFailed: () => Promise<void>
+  /** `which` picks by reason; without it, all of them. */
+  retryFailed: (which?: (reason: string) => boolean) => Promise<void>
+  discardFailed: () => void
   clearLocal: () => void
 }
 
-const MAX_ATTEMPTS = 3
-
 const online = () => typeof navigator === 'undefined' || navigator.onLine
 
-/** Write one incident's description: correct the first person, or add them. */
-async function writeDescription(incidentId: string, draft: VictimDraft): Promise<void> {
-  // One description per incident from the field: look for the row first so a
-  // second save corrects it rather than adding a second person to the search.
-  const existing = await supabase
+const rowOf = (op: PendingOp) => (op.kind === 'create' ? op.row.id : op.id)
+const incidentOf = (op: PendingOp) => (op.kind === 'create' ? op.row.incident_id : op.incident_id)
+
+const inOrder = (rows: VictimRow[]) => [...rows].sort((a, b) => a.created_at.localeCompare(b.created_at))
+
+function applyOps(rows: VictimRow[], ops: PendingOp[], incidentId: string): VictimRow[] {
+  const byId = new Map(rows.map((r) => [r.id, r]))
+  for (const op of ops) {
+    if (incidentOf(op) !== incidentId) continue
+    const known = byId.get(rowOf(op))
+    if (op.kind === 'create') byId.set(op.row.id, { ...op.row, ...known })
+    else if (known) byId.set(op.id, { ...known, ...op.patch })
+  }
+  return inOrder([...byId.values()])
+}
+
+/** Everybody on the incident, with what this phone still has to send. */
+export function peopleOf(s: Pick<VictimState, 'people' | 'pending' | 'failed'>, incidentId: string): VictimRow[] {
+  return applyOps(s.people[incidentId] ?? [], [...s.failed.map((f) => f.op), ...s.pending], incidentId)
+}
+
+/** Only the columns this app shows are kept on the phone. */
+const kept = (row: VictimRow): VictimRow =>
+  Object.fromEntries(VICTIM_COLUMNS.map((k) => [k, row[k] ?? null])) as unknown as VictimRow
+
+const read = (incidentId: string) =>
+  supabase
     .from('victims')
-    .select('id')
+    .select(VICTIM_COLUMNS.join(', '))
     .eq('incident_id', incidentId)
     .order('created_at', { ascending: true })
-    .limit(1)
-    .maybeSingle()
-  if (existing.error) throw existing.error
-  if (existing.data?.id) {
-    // Shared with the command wizard: correct, never blank out
-    // (`victimUpdatePatch`).
-    const patch = victimUpdatePatch(draft, incidentId)
-    if (Object.keys(patch).length > 0) {
-      const written = await supabase.from('victims').update(patch).eq('id', existing.data.id)
-      if (written.error) throw written.error
+
+/** Entered here, and it turned out command already had them under this id. */
+const became = new Map<string, string>()
+
+const nameOf = (r: Record<string, unknown>) => String(r.name ?? '').trim().toLowerCase()
+
+/** Read by an older version of this app, which did not keep the person's id. */
+const FROM_BEFORE = 'from-before'
+
+const NOT_YOURS = 'You are not on this search any more, or command removed the person.'
+
+async function update(id: string, patch: Record<string, unknown>) {
+  if (Object.keys(patch).length === 0) return { error: null }
+  const answer = await supabase.from('victims').update(patch).eq('id', id).select('id')
+  return { error: changedNothing(answer, NOT_YOURS) ?? answer.error, status: answer.status }
+}
+
+async function send(op: PendingOp) {
+  if (op.kind === 'update') return update(op.id, op.patch)
+  const { row } = op
+  if (useVictims.getState().people[row.incident_id] === undefined) {
+    // Entered before this phone had seen who is on the list. Command's wizard
+    // very often has the same person already: correct them, not add a second.
+    const there = await read(row.incident_id)
+    if (there.error) return { error: there.error, status: there.status }
+    const rows = (there.data ?? []) as unknown as VictimRow[]
+    const seen = (people: VictimRow[]) =>
+      useVictims.setState((s) => ({ people: { ...s.people, [row.incident_id]: people } }))
+    const name = nameOf(row)
+    const same =
+      rows.find((r) => name !== '' && nameOf(r) === name) ??
+      (rows.length === 1 && (name === '' || nameOf(rows[0]) === '') ? rows[0] : undefined)
+    if (same) {
+      const patch = victimUpdatePatch(draftOf(row), row.incident_id)
+      const answer = await update(same.id, patch)
+      if (!answer.error) {
+        became.set(row.id, same.id)
+        seen(rows.map((r) => (r.id === same.id ? { ...r, ...patch } : r)))
+      }
+      return answer
     }
-  } else {
-    const written = await supabase.from('victims').insert(victimRow(draft, incidentId))
-    if (written.error) throw written.error
+    seen(rows)
+    if (rows.length > 0 && name === '') {
+      return {
+        error: new Refused(
+          `Command already has ${rows.length} people on this search. Correct one of them, or send again to add another person.`,
+        ),
+      }
+    }
   }
+  return supabase.from('victims').upsert(row, { onConflict: 'id', ignoreDuplicates: true })
 }
 
 export const useVictims = create<VictimState>()(
   persist(
     (set, get) => ({
-      drafts: {},
+      people: {},
       pending: [],
-      attempts: {},
       failed: [],
       syncing: false,
-      lastError: null,
+      ownerId: null,
 
-      get: (incidentId) => (incidentId ? (get().drafts[incidentId] ?? null) : null),
-
-      save: async (incidentId, draft) => {
+      add: async (incidentId, rows, firstOnIt = false) => {
+        const uid = await currentUserId()
+        if (!uid || !takeOver(uid)) return false
+        // 1 ms apart: the table's order (created_at) is the order entered.
+        const base = Date.now()
         set({
-          drafts: { ...get().drafts, [incidentId]: draft },
-          pending: get().pending.includes(incidentId)
-            ? get().pending
-            : [...get().pending, incidentId],
+          people: firstOnIt ? { ...get().people, [incidentId]: get().people[incidentId] ?? [] } : get().people,
+          pending: [
+            ...get().pending,
+            ...rows.map((r, i): PendingOp => ({
+              kind: 'create',
+              row: { ...r, id: newId(), incident_id: incidentId, created_at: new Date(base + i).toISOString() },
+            })),
+          ],
         })
-        await get().flush()
+        await briefly(get().flush())
+        return true
+      },
+
+      edit: async (person, patch) => {
+        if (Object.keys(patch).length === 0) return
+        const { incident_id } = person
+        if (person.id === FROM_BEFORE) {
+          // No id to correct by: sent as entered now, which looks them up first.
+          const people = { ...get().people }
+          delete people[incident_id]
+          set({ people, pending: [...get().pending, { kind: 'create', row: { ...person, ...patch, id: newId() } }] })
+        } else {
+          const id = became.get(person.id) ?? person.id
+          set({ pending: [...get().pending, { kind: 'update', id, incident_id, patch }] })
+        }
+        await briefly(get().flush())
       },
 
       load: async (incidentId) => {
+        const uid = await currentUserId()
+        if (uid && !takeOver(uid)) return
         if (!online()) return
-        // Never `select *`: that table carries medical detail this app has no
-        // screen for, and this store is persisted to localStorage on a phone
-        // that may be handed round a boat.
-        const { data, error } = await supabase
-          .from('victims')
-          .select(
-            'name, age, gender, height_ft, height_in, height_estimated, weight_lbs, weight_estimated, body_type, hair_color, upper_clothing, upper_clothing_color, lower_clothing, lower_clothing_color, clothing_type, has_life_jacket, life_jacket_color, life_jacket_has_reflective, swimming_ability, intoxication_level, injuries, status',
-          )
-          .eq('incident_id', incidentId)
-          // The first person entered — the same row the save below corrects.
-          // Command can add more than one; without an order "the" victim was
-          // whichever row the database happened to return first.
-          .order('created_at', { ascending: true })
-          .limit(1)
-          .maybeSingle()
-        if (error || !data) return
-        // A local draft still waiting to sync is newer than anything the
-        // server can answer with, so it is not overwritten by this.
-        if (get().pending.includes(incidentId)) return
-        const row = data as Record<string, unknown>
-        const str = (k: string) => String(row[k] ?? '')
-        set({
-          drafts: {
-            ...get().drafts,
-            [incidentId]: {
-              name: str('name'),
-              age: str('age'),
-              gender: str('gender'),
-              height_ft: str('height_ft'),
-              height_in: str('height_in'),
-              height_estimated: row.height_estimated === true,
-              weight_lbs: str('weight_lbs'),
-              weight_estimated: row.weight_estimated === true,
-              body_type: str('body_type'),
-              hair_color: str('hair_color'),
-              upper_clothing: str('upper_clothing'),
-              upper_clothing_color: str('upper_clothing_color'),
-              lower_clothing: str('lower_clothing'),
-              lower_clothing_color: str('lower_clothing_color'),
-              clothing_type: str('clothing_type'),
-              has_life_jacket: row.has_life_jacket === true,
-              life_jacket_color: str('life_jacket_color'),
-              life_jacket_has_reflective: row.life_jacket_has_reflective === true,
-              swimming_ability: str('swimming_ability'),
-              intoxication_level: str('intoxication_level'),
-              injuries: str('injuries'),
-              status: str('status') || 'missing',
-            },
+        await get().flush()
+        if (!(await signedInId())) return
+        const { data, error } = await read(incidentId)
+        if (error) {
+          console.warn('people load failed', errorMessage(error))
+          return
+        }
+        set({ people: { ...get().people, [incidentId]: (data ?? []) as unknown as VictimRow[] } })
+      },
+
+      flush: async () => {
+        await drain<PendingOp>({
+          name: 'people',
+          get,
+          set,
+          signedInId,
+          row: rowOf,
+          waits: (op) => isUnsentIncident(incidentOf(op)),
+          send,
+          landed: (op) => {
+            const incidentId = incidentOf(op)
+            const id = became.get(rowOf(op)) ?? rowOf(op)
+            const list = get().people[incidentId] ?? []
+            const known = list.some((r) => r.id === id)
+            const here = op.kind === 'create' ? { ...op, row: { ...kept(op.row), id } } : op
+            set({
+              people: {
+                ...get().people,
+                // Corrected on the server instead of added: `send` has shown it.
+                ...(op.kind === 'create' && known ? {} : { [incidentId]: applyOps(list, [here], incidentId) }),
+              },
+              // Later corrections go to the person it turned out to be.
+              pending: get().pending.map((p) => (p !== op && p.kind === 'update' && p.id === rowOf(op) && p.id !== id ? { ...p, id } : p)),
+            })
           },
         })
       },
 
-      flush: async () => {
-        const queue = get().pending
-        if (queue.length === 0 || !online() || get().syncing) return
-        set({ syncing: true })
-        const done: string[] = []
-        const gaveUp: { incidentId: string; reason: string; failedAt: string }[] = []
-        const attempts = { ...get().attempts }
-        let lastError: string | null = null
-        try {
-          for (const incidentId of queue) {
-            const draft = get().drafts[incidentId]
-            if (!draft) {
-              done.push(incidentId)
-              continue
-            }
-            try {
-              await writeDescription(incidentId, draft)
-              done.push(incidentId)
-              delete attempts[incidentId]
-            } catch (e) {
-              lastError = errorMessage(e)
-              // No signal: stop and keep everything for the next pass.
-              if (isOffline(e) || isTransient(e)) break
-              // A refusal: try a few times, then set it aside so it does not
-              // hold up the other incidents' descriptions behind it.
-              attempts[incidentId] = (attempts[incidentId] ?? 0) + 1
-              if (attempts[incidentId] >= MAX_ATTEMPTS) {
-                gaveUp.push({ incidentId, reason: describeError(e), failedAt: new Date().toISOString() })
-                delete attempts[incidentId]
-                done.push(incidentId)
-              }
-            }
-          }
-          if (!lastError) set({ lastError: null })
-          else set({ lastError })
-        } finally {
-          set({
-            pending: get().pending.filter((id) => !done.includes(id)),
-            attempts,
-            failed: [...get().failed.filter((f) => !gaveUp.some((g) => g.incidentId === f.incidentId)), ...gaveUp],
-            syncing: false,
-          })
-        }
-      },
-
-      retryFailed: async () => {
-        const ids = get().failed.map((f) => f.incidentId)
-        if (ids.length === 0) return
-        set({
-          failed: [],
-          pending: [...ids.filter((id) => !get().pending.includes(id)), ...get().pending],
-        })
+      retryFailed: async (which) => {
+        const next = putBack<PendingOp>(get(), which)
+        if (!next) return
+        set(next)
         await get().flush()
       },
 
-      clearLocal: () => set({ drafts: {}, pending: [], attempts: {}, failed: [], lastError: null }),
+      discardFailed: () => set(thrownAway<PendingOp>(get(), rowOf)),
+
+      clearLocal: () => set({ people: {}, pending: [], failed: [], ownerId: null }),
     }),
     {
       name: 'navmate.victims.v1',
+      version: 1,
       storage: createJSONStorage(() => localStorage),
-      partialize: (s) => ({ drafts: s.drafts, pending: s.pending, attempts: s.attempts, failed: s.failed }),
+      partialize: (s) => ({ people: s.people, pending: s.pending, failed: s.failed, ownerId: s.ownerId }),
+      migrate: (stored, version) => (version === 0 ? fromOneDraftPerIncident(stored) : (stored as VictimState)) as VictimState,
     },
   ),
 )
+
+/** Another account on this phone: its unsent work is set aside under it, not lost. */
+function takeOver(uid: string): boolean {
+  const s = useVictims.getState()
+  if (s.ownerId && s.ownerId !== uid) {
+    if (!setAsideFor('victims', s.ownerId, { pending: s.pending, failed: s.failed })) return false
+    s.clearLocal()
+  }
+  const back = takeUnsent('victims', uid)
+  const now = useVictims.getState()
+  useVictims.setState({
+    ownerId: uid,
+    ...(back ? { pending: prependFrom(back, 'pending', now.pending), failed: prependFrom(back, 'failed', now.failed) } : {}),
+  })
+  return true
+}
+
+/* What older versions of this app left on the phone and had not sent. */
+
+/** One description per incident, with no id of the person it was about. */
+function fromOneDraftPerIncident(stored: unknown) {
+  const old = stored as {
+    drafts?: Record<string, VictimDraft>
+    pending?: string[]
+    failed?: { incidentId: string; reason: string; failedAt: string }[]
+  }
+  const row = (incidentId: string, id: string): VictimRow => ({
+    ...victimRow(old.drafts![incidentId], incidentId),
+    id,
+    incident_id: incidentId,
+    created_at: new Date().toISOString(),
+  })
+  const op = (incidentId: string): PendingOp[] =>
+    old.drafts?.[incidentId] ? [{ kind: 'create', row: row(incidentId, newId()) }] : []
+  const pending = old.pending ?? []
+  const failed = old.failed ?? []
+  const unsent = new Set([...pending, ...failed.map((f) => f.incidentId)])
+  return {
+    // Stays on the screen until the list is read, which may be a trip away.
+    people: Object.fromEntries(
+      Object.keys(old.drafts ?? {}).filter((id) => !unsent.has(id)).map((id) => [id, [row(id, FROM_BEFORE)]]),
+    ),
+    ownerId: null,
+    pending: pending.flatMap(op),
+    failed: failed.flatMap((f) => op(f.incidentId).map((o) => ({ op: o, reason: f.reason, failedAt: f.failedAt }))),
+  }
+}
+
+/** The people from the new-incident wizard had a queue of their own. */
+const OLD_WIZARD_KEY = 'navmate-wizard-victims'
+export function takeOldWizardQueue(): void {
+  try {
+    const rows = JSON.parse(localStorage.getItem(OLD_WIZARD_KEY) ?? 'null')?.state?.pending as VictimRow[] | undefined
+    if (rows?.length) {
+      useVictims.setState((s) => ({
+        people: { ...Object.fromEntries(rows.map((r) => [r.incident_id, []])), ...s.people },
+        pending: [...s.pending, ...rows.map((row): PendingOp => ({ kind: 'create', row }))],
+      }))
+    }
+    localStorage.removeItem(OLD_WIZARD_KEY)
+  } catch {
+    // Nothing readable there.
+  }
+}
+takeOldWizardQueue()
