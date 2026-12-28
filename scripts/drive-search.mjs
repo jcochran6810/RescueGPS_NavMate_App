@@ -37,7 +37,8 @@ const LAT=29.5, LON=-94.8
 const browser = await chromium.launch({ args:['--no-sandbox'] })
 const context = await browser.newContext({ viewport:{width:390,height:844}, serviceWorkers:'block',
   permissions:['geolocation'], geolocation:{latitude:LAT,longitude:LON,accuracy:5} })
-await context.route('**://*.supabase.co/**', r => r.abort())
+// Nothing leaves this machine: the database is refused and so is every other host.
+await context.route(u => u.hostname !== '127.0.0.1', r => r.abort())
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==','base64')
 for (const host of ['server.arcgisonline.com','gis.charttools.noaa.gov','tiles.openseamap.org'])
   await context.route(`**://${host}/**`, r=>r.fulfill({status:200,contentType:'image/png',body:PNG}))
@@ -73,9 +74,9 @@ await page.waitForTimeout(700)
 
 // Wind and current on their own: the water temperature must stay.
 await openTab(/^Search datum\b/)
-await page.getByLabel(/Wind from/i).first().fill('270')
+await page.getByLabel(/Wind direction from/i).first().fill('270')
 await page.getByLabel(/Wind speed/i).first().fill('10')
-await page.getByLabel(/Current toward/i).first().fill('90')
+await page.getByLabel(/Current direction toward/i).first().fill('90')
 await page.getByLabel(/Current speed/i).first().fill('1')
 await page.getByRole('button',{name:/^Record conditions$/}).click()
 await page.waitForTimeout(700)

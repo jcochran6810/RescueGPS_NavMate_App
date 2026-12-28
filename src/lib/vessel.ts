@@ -80,7 +80,8 @@ export const VESSEL_DEFAULTS: NewVessel = {
   name: '',
   callsign: '',
   draft_m: 0.9,
-  air_draft_m: 3.0,
+  // Not set. A made-up height would be checked against real bridges.
+  air_draft_m: 0,
   beam_m: 2.6,
   length_m: 7.6,
   cruise_speed_kn: 20,
@@ -142,11 +143,19 @@ export function clearsDepth(chartedM: number | null, safeM: number): boolean {
 }
 
 /**
- * Does the boat fit under a bridge or cable of vertical clearance `verclrM`?
+ * Room kept between the boat's tallest point and a bridge or cable, metres
+ * (2 ft). This app's own rule, not a charted figure: the chart's height is
+ * above mean high water, and a high spring tide, a surge or a wave takes some
+ * of it. The crew is told it on the boat form and beside every span.
+ */
+export const HEIGHT_MARGIN_M = 2 * FEET_TO_M
+
+/**
+ * Does the boat fit under a bridge or cable of vertical clearance `verclrM`,
+ * with `HEIGHT_MARGIN_M` to spare?
  *
- * ENC vertical clearances are above **mean high water**, so the charted figure
- * is the worst case and no tide correction makes it smaller. A missing
- * clearance is unknown, not unlimited.
+ * ENC vertical clearances are above **mean high water**, so on most tides
+ * there is more room than this. A missing clearance is unknown, not unlimited.
  */
 export function clearsHeight(
   verclrM: number | null,
@@ -154,7 +163,7 @@ export function clearsHeight(
 ): boolean {
   if (verclrM === null || !Number.isFinite(verclrM)) return false
   if (!Number.isFinite(v.air_draft_m) || v.air_draft_m <= 0) return true
-  return verclrM > v.air_draft_m
+  return verclrM >= v.air_draft_m + HEIGHT_MARGIN_M - 1e-9
 }
 
 export function metersToFeet(m: number): number {

@@ -218,6 +218,23 @@ describe('Chart tab, by navigation state', () => {
     expect(render('navigating', { ...CHARTED, warnings: [gap], chartGaps: [gap] } as RoutePlan).tab).toContain(gap)
   })
 
+  it('a bridge that must open is said beside Start, on its leg, and on the card under way', () => {
+    const note = 'Leg 1 goes under a bridge that has to open for you.'
+    const over = [{ kind: 'bridge', state: 'opens', clearanceM: 2.5 }]
+    const plan = {
+      ...CHARTED,
+      legs: CHARTED.legs.map((l, i) => (i === 0 ? { ...l, overhead: over } : l)),
+      warnings: [note],
+      overheadNotes: [note],
+    } as RoutePlan
+    const r = render('preview', plan)
+    expect(r.tab.indexOf(note)).toBeGreaterThan(-1)
+    expect(r.tab.indexOf(note)).toBeLessThan(r.tab.indexOf('>Start</button>'))
+    expect(r.tab.split(note)).toHaveLength(2)
+    expect(r.tab).toContain('Bridge must open for you: 8 ft (2.5 m) when closed')
+    expect(render('navigating', plan).tab).toContain('This leg: bridge must open for you: 8 ft (2.5 m) when closed')
+  })
+
   it('failed: no line, the reason, what to change and Retry', () => {
     const r = render('failed', NONE, { error: NONE.failure })
     expect(r.tab).toContain(NONE.failure!)

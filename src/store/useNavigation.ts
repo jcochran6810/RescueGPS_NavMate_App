@@ -220,6 +220,11 @@ export const NAV_STORAGE_KEY = 'navmate.nav.v1'
 /** What a plan was checked against — the boat it was made for. */
 export interface PlannedFor {
   safeDepthM: number
+  /**
+   * The boat's height above the water, metres. Zero: not set. Absent on a
+   * passage saved before bridges were checked: not checked either.
+   */
+  heightM?: number
   clearanceM: number
   speedKn: number
   /**
@@ -501,6 +506,7 @@ function arrivalOpts(): ArrivalOptions {
 function plannedForBoat(boat: Vessel): PlannedFor {
   return {
     safeDepthM: safeDepthM(boat),
+    heightM: boat.air_draft_m,
     clearanceM: boat.clearance_m,
     speedKn: boat.cruise_speed_kn,
     shallowMarginM: shallowMarginOf(boat),
@@ -517,6 +523,7 @@ function stricter(boat: Vessel | null, was: PlannedFor | null): boolean {
   if (!boat || !was) return true
   return (
     safeDepthM(boat) > was.safeDepthM + 1e-9 ||
+    boat.air_draft_m > (was.heightM ?? 0) + 1e-9 ||
     boat.clearance_m > was.clearanceM + 1e-9 ||
     shallowMarginOf(boat) > marginOf(was) + 1e-9
   )
@@ -526,6 +533,7 @@ function samePlannedFor(a: PlannedFor | null, b: PlannedFor): boolean {
   return (
     !!a &&
     Math.abs(a.safeDepthM - b.safeDepthM) < 1e-9 &&
+    Math.abs((a.heightM ?? 0) - (b.heightM ?? 0)) < 1e-9 &&
     Math.abs(a.clearanceM - b.clearanceM) < 1e-9 &&
     Math.abs(marginOf(a) - marginOf(b)) < 1e-9 &&
     a.speedKn === b.speedKn
@@ -763,6 +771,7 @@ function liveRequest(plan: RoutePlan, was: PlannedFor): LiveChartRequest {
     from: plan.points[0],
     to,
     safeDepthM: was.safeDepthM,
+    heightM: was.heightM,
     clearanceM: was.clearanceM,
     approachM: APPROACH_M,
     ...(dep ? { approachZones: approachZonesFor(dep, to) } : {}),
@@ -1621,6 +1630,7 @@ export const useNavigation = create<NavigationState>()(
           nowFor != null
             ? recheckPlan(cur, {
                 safeDepthM: nowFor.safeDepthM,
+                heightM: nowFor.heightM,
                 clearanceM: nowFor.clearanceM,
                 shallowMarginM: marginOf(nowFor),
                 features: useChartData.getState().features,
@@ -1818,6 +1828,7 @@ export const useNavigation = create<NavigationState>()(
             from,
             to,
             safeDepthM: forBoat.safeDepthM,
+            heightM: forBoat.heightM,
             clearanceM: forBoat.clearanceM,
             shallowMarginM: marginOf(forBoat),
             speedKn: forBoat.speedKn,
@@ -2238,6 +2249,7 @@ export const useNavigation = create<NavigationState>()(
             const forBoat = plannedForBoat(boat)
             const checked = recheckPlan(plan, {
               safeDepthM: forBoat.safeDepthM,
+              heightM: forBoat.heightM,
               clearanceM: forBoat.clearanceM,
               shallowMarginM: marginOf(forBoat),
               features: got.features,
@@ -2268,9 +2280,11 @@ export const useNavigation = create<NavigationState>()(
               null,
             )
             replanned(
-              worst != null
-                ? `the old route crosses ${feet(Math.max(0, worst)).replace(/ \(.*\)$/, '')}`
-                : 'the old route does not keep your stand-off',
+              checked.legs.some((l) => l.overhead?.some((o) => o.state === 'low'))
+                ? 'the old route goes under a bridge or cable too low for it'
+                : worst != null
+                  ? `the old route crosses ${feet(Math.max(0, worst)).replace(/ \(.*\)$/, '')}`
+                  : 'the old route does not keep your stand-off',
             )
           } catch (e) {
             if (seq !== my) return

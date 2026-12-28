@@ -473,11 +473,14 @@ Still open from the audit:
       group role, so their selected option is styled but never announced.
       Swapping them is mechanical; it was left out of the chart change because
       those screens have no browser coverage.
-- [ ] 2026-09-13 — Bridges are read for air draft but do not yet block a
-      route. `src/lib/chart.ts` matches the bridge layers and
-      `clearsHeight()` in `src/lib/vessel.ts` does the comparison, but nothing
-      wires a low span into the router as an obstruction. A boat with a real
-      air draft can currently be routed under a bridge it does not fit under.
+- [x] 2026-09-13, fixed 2026-12-28 — A bridge or overhead cable too low for the
+      boat closes the water under it (`src/lib/overhead.ts`). Before that:
+      bridges were read for air draft but did not block a
+      route. `src/lib/chart.ts` matched the bridge layers and
+      `clearsHeight()` in `src/lib/vessel.ts` did the comparison, but nothing
+      wired a low span into the router as an obstruction. A boat with a real
+      air draft could be routed under a bridge it does not fit under. Still to
+      check: the names and heights on NOAA's live bridge and cable layers.
 
 - [x] 2026-08-06 — *Obsolete since the databases merged (2026-09-13) and the
       integration contract (2026-09-24): the apps share the tables live; the

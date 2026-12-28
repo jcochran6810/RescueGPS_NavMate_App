@@ -72,6 +72,16 @@
  */
 
 import { bearingDeg, haversineNM, metersPerDegree, NM_TO_METERS } from './geo'
+import {
+  chartForHeight,
+  neededText,
+  overheadHeightText,
+  overheadOn,
+  overheadText,
+  spanText,
+  type LegOverhead,
+  type OverheadSpan,
+} from './overhead'
 import { buildLegs, type LatLon, type PatternLeg } from './search'
 import {
   CLEARANCE_MEASURE_M,
@@ -184,6 +194,8 @@ export interface LineHazard {
 export interface ChartFeatures {
   /** Line hazards (jetties, piers, obstruction lines). Optional for older callers. */
   lines?: LineHazard[]
+  /** Bridges and overhead cables, with their charted heights (`overhead.ts`). Optional for older callers. */
+  overhead?: OverheadSpan[]
   depthAreas: DepthPolygon[]
   /** Dredged areas and fairways — the water traffic is meant to use. */
   channels: ChannelPolygon[]
@@ -242,6 +254,12 @@ export interface RouteRequest {
   to: LatLon
   /** Draft + under-keel margin, metres. See vessel.ts `safeDepthM`. */
   safeDepthM: number
+  /**
+   * The boat's height above the water, metres (`air_draft_m`). A bridge or
+   * overhead cable too low for it is a hazard like any other. Zero or absent:
+   * not set, so nothing is closed and the crew is told it was not checked.
+   */
+  heightM?: number | null
   /** Lateral stand-off kept from every hazard, metres. */
   clearanceM: number
   /** Knots. Used for the time estimate only — never for the geometry. */
@@ -503,6 +521,8 @@ export interface RouteLeg extends PatternLeg {
    */
   corridorGapM?: number
   corridorDepthM?: number
+  /** Bridges and cables this leg goes under that the crew must know about, worst first. */
+  overhead?: LegOverhead[]
   /**
    * Not checked for the boat now being steered: the boat was made deeper or
    * its stand-off wider, and neither a new plan nor a re-check against the
@@ -542,6 +562,11 @@ export interface RoutePlan {
    * load it again. Absent when the chart was whole.
    */
   chartGaps?: string[]
+  /**
+   * The ones among `warnings` about the bridges and cables the route goes
+   * under. Shown beside Start too. Absent when there are none.
+   */
+  overheadNotes?: string[]
   /** Set when the endpoints had to be moved to reach usable water. */
   movedStart: LatLon | null
   movedEnd: LatLon | null
@@ -2150,11 +2175,11 @@ export function describeUnusable(
     if (g.cHard[i] & HARD_LAND) {
       why = 'on land, or on a structure the chart draws as land'
     } else if (g.cHard[i] & HARD_HAZARD) {
-      why = 'inside the footprint of a charted hazard (a wreck, obstruction, rock, pile or pylon)'
+      why = 'inside the footprint of a charted hazard (a wreck, obstruction, rock, pile, bridge pier, or a bridge too low for your boat)'
     } else if (g.hard[i] & HARD_LAND) {
       why = 'right against land, or a structure the chart draws as land'
     } else if (g.hard[i] & HARD_HAZARD) {
-      why = 'right against the footprint of a charted hazard (a wreck, obstruction, rock, pile or pylon)'
+      why = 'right against the footprint of a charted hazard (a wreck, obstruction, rock, pile, bridge pier, or a bridge too low for your boat)'
     } else if (!Number.isNaN(d) && d < pass.safeDepthM) {
       why = describeDepth(d)
     } else if (g.unknown[i] === 1 || Number.isNaN(d)) {
@@ -3838,7 +3863,7 @@ function stateNear(ix: ChartIndex, x: number, y: number): number {
 /** What the chart says about an exact position, as a place. */
 function describeAt(ix: ChartIndex, p: XY): string {
   if (hazardDistance(ix, p.x, p.y, p.x, p.y, 0) <= 0) {
-    return 'inside the footprint of a charted hazard (a wreck, obstruction, rock, pile or pylon)'
+    return 'inside the footprint of a charted hazard (a wreck, obstruction, rock, pile, bridge pier, or a bridge too low for your boat)'
   }
   const s = stateNear(ix, p.x, p.y)
   if (s === LAND) return 'on land, or on a structure the chart draws as land'
@@ -4072,8 +4097,86 @@ function corridorOpts(ctx: Ctx, mode: Mode): { corridorM: number; centre: Channe
  * grids. Only then the ladder: the stand-off reduced a step at a time (75 %,
  * 50 %, 25 %, never under 3 m), and last, shallow water allowed at a price
  * that grows with how shallow it is.
+ *
+ * Bridges and cables too low for the boat are closed throughout. When one of
+ * them is why there is no sound route, the plan says so.
  */
 export function planRoute(req: RouteRequest): RoutePlan {
+  const { features, heightM } = req
+  const closed = chartForHeight(features, heightM)
+  let plan = planOn({ ...req, features: closed })
+
+  if (plan.source !== 'charted' && closed !== features) {
+    // Is it the bridge? Ask the same question with it open.
+    const under = withOverhead(planOn(req), features, heightM)
+    const low = under.legs.flatMap((l) => l.overhead ?? []).find((o) => o.state === 'low')
+    if (low && (plan.source === 'none' || under.source === 'charted')) {
+      const why = `${spanText(low)} that is too low for your boat${lowHeights(low, heightM)}`
+      if (plan.source === 'none') {
+        plan = {
+          ...plan,
+          failure:
+            `The only way there goes under ${why}. Pick another place. If you can lower the mast or ` +
+            'antenna, do that and change the height in the boat settings.',
+        }
+      } else {
+        const line = `The better way goes under ${why}, so this route goes round it.`
+        plan = { ...plan, warnings: [line, ...plan.warnings] }
+      }
+    }
+  }
+
+  plan = withOverhead(plan, features, heightM)
+  if (plan.legs.some((l) => l.overhead?.some((o) => o.state === 'unknown'))) {
+    // A span with no charted height is not closed, but a way that keeps every
+    // rule and avoids it is taken when it is no real detour.
+    const round = planOn({ ...req, features: chartForHeight(features, heightM, true) })
+    if (
+      round.source === 'charted' &&
+      (plan.source !== 'charted' || round.totalNM <= plan.totalNM * ROUND_UNKNOWN_FACTOR + ROUND_UNKNOWN_NM)
+    ) {
+      plan = withOverhead(round, features, heightM)
+    }
+  }
+  return plan
+}
+
+/** Going round a span with no charted height is worth 10 % and a quarter mile. */
+const ROUND_UNKNOWN_FACTOR = 1.1
+const ROUND_UNKNOWN_NM = 0.25
+
+/** ": 10 ft (3.0 m) above high water, and it needs 12 ft (3.7 m)". */
+function lowHeights(o: LegOverhead, heightM: number | null | undefined): string {
+  if (o.clearanceM == null || heightM == null) return ''
+  return `: ${overheadHeightText(o.clearanceM)} above high water, and it needs ${neededText(heightM)}`
+}
+
+/**
+ * A plan with the bridges and cables each leg goes under, and what the crew
+ * must know about them. `features` is the chart as published, before any span
+ * was closed.
+ */
+function withOverhead(plan: RoutePlan, features: ChartFeatures, heightM: number | null | undefined): RoutePlan {
+  const old = new Set(plan.overheadNotes ?? [])
+  const kept = plan.warnings.filter((w) => !old.has(w))
+  const legs = plan.legs.map((l) => {
+    const leg: RouteLeg = { ...l }
+    delete leg.overhead
+    const over = overheadOn(features, l.from, l.to, heightM)
+    return over.length > 0 ? { ...leg, overhead: over } : leg
+  })
+  const notes = legs.flatMap((l) => (l.overhead ?? []).map((o) => ({ o, text: `Leg ${l.n} ${overheadText(o, heightM)}` })))
+  const out: RoutePlan = { ...plan, legs, warnings: [...notes.map((n) => n.text), ...kept] }
+  delete out.overheadNotes
+  if (notes.length > 0) out.overheadNotes = notes.map((n) => n.text)
+  // A route checked again (or a dock hop) that goes under one too low: that
+  // is the reason it is not safe, before anything else.
+  const low = notes.find((n) => n.o.state === 'low')
+  if (low) Object.assign(out, { source: 'best-effort', needsConfirm: true, confirmReason: low.text })
+  return out
+}
+
+function planOn(req: RouteRequest): RoutePlan {
   const { features } = req
   const valid = (p: LatLon) =>
     Number.isFinite(p?.lat) && Number.isFinite(p?.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180
@@ -4455,7 +4558,10 @@ export function planAlternatives(
 ): Alternatives {
   const none: Alternatives = { alternates: [], shorterNote: null, shortestWaterNM: null, betterMain: null }
   if (main.source === 'none' || main.points.length < 2) return none
-  const { features } = req
+  const asked = req.features
+  const features = chartForHeight(asked, req.heightM)
+  req = { ...req, features }
+  const mark = (p: RoutePlan) => withOverhead(p, asked, req.heightM)
   if (features.coverage === 'none' || features.depthAreas.length === 0) return none
   const directNM = haversineNM(req.from.lat, req.from.lon, req.to.lat, req.to.lon)
   const worth = (nm: number) => main.totalNM - nm >= Math.min(ALT_MIN_GAIN * main.totalNM, ALT_MIN_GAIN_NM)
@@ -4485,7 +4591,8 @@ export function planAlternatives(
     found.push(finish(ctx, mode.corridor === false ? tightened(b) : b, arrivalReq, baseWarnings))
   }
   evictBigGrids()
-  if (found.length === 0) return none
+  const bridgeNote = features === asked ? null : lowBridgeNote({ ...req, features: asked }, main)
+  if (found.length === 0) return { ...none, shorterNote: bridgeNote }
 
   const shortestWaterNM = Math.min(...found.map((p) => p.totalNM))
   const better = found
@@ -4511,7 +4618,7 @@ export function planAlternatives(
     )
     if (same) continue
     alternates.push({
-      plan: asAlternate(plan, reasons, ctx),
+      plan: mark(asAlternate(plan, reasons, ctx)),
       reasons,
       label: alternateLabel(reasons, fmt),
       shorterNM: main.totalNM - plan.totalNM,
@@ -4527,7 +4634,23 @@ export function planAlternatives(
   ) {
     shorterNote = shorterRouteNote(req, ctx, main, shortest, fmt)
   }
-  return { alternates, shorterNote, shortestWaterNM, betterMain: better }
+  return {
+    alternates,
+    shorterNote: [bridgeNote, shorterNote].filter(Boolean).join(' ') || null,
+    shortestWaterNM,
+    betterMain: better && mark(better),
+  }
+}
+
+/** Why the route goes the long way round, when a low bridge is the reason. */
+function lowBridgeNote(req: RouteRequest, main: RoutePlan): string | null {
+  const through = withOverhead(planOn(req), req.features, req.heightM)
+  const low = through.legs.flatMap((l) => l.overhead ?? []).find((o) => o.state === 'low')
+  if (!low || !(main.totalNM > SHORTER_NOTE_FACTOR * through.totalNM)) return null
+  return (
+    `A way ${(main.totalNM - through.totalNM).toFixed(1)} NM shorter goes under ${spanText(low)} that is ` +
+    `too low for your boat${lowHeights(low, req.heightM)}.`
+  )
 }
 
 /**
@@ -5083,7 +5206,7 @@ export function recheckPlan(
   plan: RoutePlan,
   req: Pick<
     RouteRequest,
-    'safeDepthM' | 'clearanceM' | 'features' | 'approachM' | 'depthMarginM' | 'arrivalFt' | 'shallowMarginM'
+    'safeDepthM' | 'heightM' | 'clearanceM' | 'features' | 'approachM' | 'depthMarginM' | 'arrivalFt' | 'shallowMarginM'
   >,
 ): RoutePlan | null {
   if (plan.source === 'none' || plan.points.length < 2) return null
@@ -5091,7 +5214,7 @@ export function recheckPlan(
   if (plan.legs.length !== plan.points.length - 1) return null
   const from = plan.points[0]
   const to = plan.points[plan.points.length - 1]
-  const ctx = makeCtx({ ...req, from, to, speedKn: 0 })
+  const ctx = makeCtx({ ...req, features: chartForHeight(req.features, req.heightM), from, to, speedKn: 0 })
   const pts = plan.points.map((p) => toXY(ctx.ix.proj, p))
   const checks = pts.slice(1).map((p, i) => check(ctx, ctx.clearanceM, pts[i], p))
   const snapLeg = (i: number) =>
@@ -5137,7 +5260,7 @@ export function recheckPlan(
   const arrivalReq = arrivalSetting(req.arrivalFt ?? Math.max(...plan.arrivalFt, 0))
   const gone: RoutePlan = { ...plan }
   delete gone.chartGaps
-  return {
+  const checked: RoutePlan = {
     ...gone,
     legs,
     source: charted ? 'charted' : 'best-effort',
@@ -5148,6 +5271,7 @@ export function recheckPlan(
     ...chartGapsOf(req.features),
     arrivalFt: arrivalRadii(pts, arrivalReq),
   }
+  return withOverhead(checked, req.features, req.heightM)
 }
 
 /**
@@ -5187,6 +5311,8 @@ export interface LiveChartRequest {
   from: LatLon
   to: LatLon
   safeDepthM: number
+  /** See `RouteRequest.heightM`. */
+  heightM?: number | null
   clearanceM: number
   approachM?: number
   depthMarginM?: number
@@ -5209,8 +5335,8 @@ export interface LiveChartRequest {
 let liveCache: { features: ChartFeatures; key: string; ctx: Ctx } | null = null
 
 function liveCtx(req: LiveChartRequest): Ctx | null {
-  const f = req.features
-  if (!f || f.coverage === 'none' || f.depthAreas.length === 0) return null
+  if (!req.features || req.features.coverage === 'none' || req.features.depthAreas.length === 0) return null
+  const f = chartForHeight(req.features, req.heightM)
   const ok = (p: LatLon) => Number.isFinite(p?.lat) && Number.isFinite(p?.lon)
   if (!ok(req.from) || !ok(req.to)) return null
   if (haversineNM(req.from.lat, req.from.lon, req.to.lat, req.to.lon) * NM_TO_METERS < 1) return null
@@ -5224,7 +5350,7 @@ function liveCtx(req: LiveChartRequest): Ctx | null {
   // The corridor is the planner's: live checks hold the boat to the rules a
   // leg must keep (the depth margin, the channel's edge), not to the room
   // the route was planned with.
-  const ctx = makeCtx({ ...req, speedKn: 0, shallowMarginM: 0 })
+  const ctx = makeCtx({ ...req, features: f, speedKn: 0, shallowMarginM: 0 })
   liveCache = { features: f, key, ctx }
   return ctx
 }

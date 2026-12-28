@@ -163,6 +163,19 @@ describe('legRows', () => {
     expect(rows[4].note).toBe('Too shallow — not surveyed')
   })
 
+  it('says what a leg goes under, as well as whatever else is wrong with it', () => {
+    const notes = legRows([
+      leg(1, { overhead: [{ kind: 'bridge', state: 'unknown', clearanceM: null }] }),
+      leg(2, { overhead: [{ kind: 'cable', state: 'unchecked', clearanceM: 6 }], narrow: true }),
+      leg(3, { overhead: [{ kind: 'bridge', state: 'low', clearanceM: 3 }], caution: 'reduced-clearance', minClearanceM: 0 }),
+    ]).map((r) => r.note)
+    expect(notes).toEqual([
+      'Bridge: no height on the chart. Check that you fit',
+      'Overhead cable 19 ft (6.0 m). Your boat’s height is not set · Narrow — keep to the middle',
+      'Bridge too low for your boat: 9 ft (3.0 m)',
+    ])
+  })
+
   it('uses the crew’s depth unit when given one', () => {
     const rows = legRows([leg(1, { caution: 'unsafe-depth', minChartedDepthM: 1 })], {
       formatDepth: (m) => `${m} m`,

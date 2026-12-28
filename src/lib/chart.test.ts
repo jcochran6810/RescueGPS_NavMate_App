@@ -33,7 +33,6 @@ import {
   layersUrl,
   matchLayers,
   MAX_SPLIT_DEPTH,
-  minBridgeClearance,
   pointOf,
   quadrants,
   queryLayer,
@@ -784,21 +783,6 @@ describe('fetchChartArea', () => {
   })
 })
 
-describe('minBridgeClearance', () => {
-  it('takes the lowest span, because that is the one the mast meets', () => {
-    expect(
-      minBridgeClearance([
-        { geometry: {}, properties: { VERCLR: 22 } },
-        { geometry: {}, properties: { VERCLR: 4.6 } },
-      ]),
-    ).toBeCloseTo(4.6, 6)
-  })
-
-  it('is null when no clearance is charted', () => {
-    expect(minBridgeClearance([{ geometry: {}, properties: {} }])).toBeNull()
-  })
-})
-
 /* -------------------------------------------------------------------------
  * Bounds helpers
  * ---------------------------------------------------------------------- */
@@ -1021,8 +1005,8 @@ describe('matchLayers — structures and small hazards', () => {
   const geometry = (id: number) => byId.get(id)?.geometry
 
   it('reads a bridge pylon as a pylon, not as a bridge that is thrown away', () => {
-    // "Pylon_Bridge_Support" says bridge too. Bridges are read for air draft
-    // only and never block, so a pier standing in the channel used to vanish.
+    // "Pylon_Bridge_Support" says bridge too, and a bridge is open water to a
+    // boat that fits under it, so a pier standing in the channel used to vanish.
     expect(role(28)).toBe('pylon')
     expect(geometry(28)).toBe('point')
     expect(role(149)).toBe('pylon')
@@ -1069,10 +1053,9 @@ describe('matchLayers — structures and small hazards', () => {
     expect(role(58)).toBe('pile')
   })
 
-  it('still refuses contours, depth-area edges, the coastline and bridge lines', () => {
-    // Each is the edge of an area that is published separately, or (the
-    // bridge) something that does not block the water at all.
-    for (const id of [84, 87, 103, 104]) expect(byId.has(id)).toBe(false)
+  it('still refuses contours, depth-area edges and the coastline', () => {
+    // Each is the edge of an area that is published separately.
+    for (const id of [84, 103, 104]) expect(byId.has(id)).toBe(false)
   })
 
   it('does not read the point forms charted on or beside a structure', () => {
@@ -1081,9 +1064,20 @@ describe('matchLayers — structures and small hazards', () => {
     for (const id of [18, 24, 53, 55, 56]) expect(byId.has(id)).toBe(false)
   })
 
-  it('keeps the bridge area for air draft only, and leaves the gate area alone', () => {
+  it('reads a bridge as an area and as a line, and leaves the gate area alone', () => {
     expect(role(141)).toBe('bridge')
+    expect(role(87)).toBe('bridge')
+    expect(geometry(87)).toBe('line')
     expect(byId.has(177)).toBe(false)
+  })
+
+  it('finds overhead cables and pipes, never the ones on the sea bed', () => {
+    const named = (name: string) => matchLayers({ layers: [{ id: 1, name, geometryType: L }] })[0]?.role
+    expect(named('Harbor.Cable_Overhead_line')).toBe('overhead')
+    expect(named('Harbor.Pipeline_Overhead_line')).toBe('overhead')
+    expect(named('CBLOHD')).toBe('overhead')
+    expect(named('Harbor.Cable_Submarine_line')).toBeUndefined()
+    expect(named('Harbor.Pipeline_Submarine_On_Land_line')).toBeUndefined()
   })
 
   it('finds the new roles by their S-57 acronyms too', () => {
@@ -1329,12 +1323,15 @@ describe('fetchChartFeatures — structures and small hazards', () => {
     const f = await fetchChartFeatures(BOX, { fetcher: hazardService() })
     // Pylon area, platform area, and eight structure areas (dam, causeway,
     // dyke, floating dock, hulk, mooring, shoreline construction,
-    // obstruction). The bridge area is read and discarded.
+    // obstruction). The bridge area is kept apart, with its height.
     expect(f.land).toHaveLength(10)
     const bridgeRing = sq(-94.8, 29.34)
     expect(f.land.some((l) => JSON.stringify(l.rings[0]) === JSON.stringify(bridgeRing))).toBe(
       false,
     )
+    expect(f.overhead).toEqual([
+      { kind: 'bridge', clearanceM: null, openM: null, opens: false, rings: [bridgeRing] },
+    ])
   })
 
   it('reads a multipoint layer as every point in it', async () => {

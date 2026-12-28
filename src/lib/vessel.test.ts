@@ -59,6 +59,15 @@ describe('clearsHeight', () => {
     expect(clearsHeight(3, { air_draft_m: 3 })).toBe(false)
   })
 
+  it('wants 2 ft (0.6096 m) to spare', () => {
+    expect(clearsHeight(3.6, { air_draft_m: 3 })).toBe(false)
+    expect(clearsHeight(3.61, { air_draft_m: 3 })).toBe(true)
+  })
+
+  it('makes up no height for a boat nobody measured', () => {
+    expect(VESSEL_DEFAULTS.air_draft_m).toBe(0)
+  })
+
   it('treats an uncharted clearance as unknown, never as unlimited', () => {
     expect(clearsHeight(null, { air_draft_m: 3 })).toBe(false)
   })

@@ -27,6 +27,38 @@ The rules every session needs stayed in CLAUDE.md.
   whole until they are in. A layer the service cut short at its limit is the
   other case (`cut`): said, but not asked for again, because the answer is the
   same. Never plan a retry with a bare `force`: it drops the chart already held.
+- **A bridge is closed only to a boat too tall for it.** `src/lib/overhead.ts`
+  turns every span known to be too low (charted height above high water, less 2 ft)
+  into a hazard before the router sees the chart (`chartForHeight`), so plans,
+  re-checks and the live checks all keep out from under it. Always pass the
+  router the chart as published plus `heightM`, never a chart already closed. A
+  span with no charted height is not closed: it is named on the leg, and gone
+  round when that is no real detour. A boat with no height set (0) closes
+  nothing and is told it was not checked. Where a finer chart draws the same
+  bridge, the coarse chart's single figure for the whole of it is dropped.
+- **One search picture.** Every screen takes the LKP, the conditions and the
+  datum from `src/lib/searchDatum.ts` (`useSearchPicture`, `useSearchDatum`).
+  Never look for "the newest environment record" or "the newest LKP" yourself:
+  wind, current and water temperature each come from the newest record that
+  holds them, a corrected LKP is the one typed in last (not the one with the
+  latest time seen), and the incident's own LKP counts too.
+- **The datum is worked out over every reading, not the last one.**
+  `computeDatumFromHistory` cuts the time adrift at each reading. Its left and
+  right datums can lie outside the drift error, so a search covers
+  `searchRadiusNM`, or two areas when they are 4 drift errors apart or more
+  (COMDTINST 16130.2I, H.3.7). With neither wind nor current the drift is
+  unknown and there is no radius to offer.
+- **A pattern being steered does not move.** `useSearchPlan` freezes the legs when
+  the crew presses Steer. New drift, a new LKP or a changed setting never
+  re-lays them: the card says how far the datum has moved and asks. It is
+  steered from any screen (`useOwnPattern`), so nothing about it may live in the
+  Search tab.
+- **The survival table is the command system's.** `src/lib/survival.shared.json`
+  holds 216 answers from the command system's own code, and the test holds
+  NavMate to them. When command changes its table, regenerate the file from its
+  code; never edit the numbers by hand. "No life jacket" is
+  `has_life_jacket = false` with `life_jacket_type = 'none'`; `false` alone
+  means nobody said.
 - **The compass reads true north, and that is not cosmetic.** `src/lib/geomag.ts`
   is the World Magnetic Model (WMM2025) evaluated on the device, checked against
   all 100 of NOAA's published test values in `geomag.test.ts`. Every bearing

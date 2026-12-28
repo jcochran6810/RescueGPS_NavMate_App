@@ -20,7 +20,8 @@ const { chromium } = await import('playwright').catch(
 import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { join, extname } from 'node:path'
-const DIST = '/home/user/RescueGPS_NavMate_App/dist'
+import { fileURLToPath } from 'node:url'
+const DIST = fileURLToPath(new URL('../dist', import.meta.url))
 const TYPES = { '.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.svg':'image/svg+xml','.webmanifest':'application/manifest+json' }
 const server = createServer(async (req,res)=>{ let p=join(DIST,decodeURIComponent(req.url.split('?')[0]))
   try{ if((await stat(p)).isDirectory()) p=join(p,'index.html') }catch{ p=join(DIST,'index.html') }
@@ -34,7 +35,8 @@ const browser = await chromium.launch()
 const context = await browser.newContext({ viewport:{width:390,height:844}, serviceWorkers:'block',
   permissions:['geolocation'], geolocation:{latitude:LAT,longitude:LON,accuracy:5} })
 // Offline-only: no PostgREST, so records stay in the local queue and cache.
-await context.route('**://*.supabase.co/**', r => r.abort())
+// Nothing leaves this machine: the database is refused and so is every other host.
+await context.route(u => u.hostname !== '127.0.0.1', r => r.abort())
 const page = await context.newPage()
 const errors=[]; page.on('pageerror',e=>errors.push(String(e)))
 await page.addInitScript(()=>{ const now=Math.floor(Date.now()/1000)

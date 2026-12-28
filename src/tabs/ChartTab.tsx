@@ -515,8 +515,9 @@ export function ChartTab() {
   // What the chart was missing goes beside Start, where it is read before the
   // boat moves; the rest of the notes are with the legs.
   const chartGaps = status === 'preview' ? (plan?.chartGaps ?? []) : []
+  const bridges = status === 'preview' ? (plan?.overheadNotes ?? []).filter((w) => w !== redReason) : []
   const amberWarnings = plan
-    ? plan.warnings.filter((w) => w !== redReason && !chartGaps.includes(w))
+    ? plan.warnings.filter((w) => w !== redReason && !chartGaps.includes(w) && !bridges.includes(w))
     : []
   const previewCta =
     status === 'planning' || failure || (plan && routeOk && summary) ? (
@@ -639,6 +640,14 @@ export function ChartTab() {
                 <strong className="font-semibold">Not a fully safe route.</strong>{' '}
                 {redReason ?? 'No route keeps your depth and stand-off the whole way.'}{' '}
                 The legs that break them are red on the map and below.
+              </div>
+            ) : null}
+
+            {bridges.length > 0 ? (
+              <div className="mt-2 space-y-1.5 rounded-lg border border-amber-400/60 bg-amber-500/15 px-3 py-2 text-sm text-amber-100">
+                {bridges.map((w) => (
+                  <p key={w}>{w}</p>
+                ))}
               </div>
             ) : null}
 
@@ -1210,7 +1219,7 @@ function VesselForm({
     name: vessel?.name ?? '',
     callsign: vessel?.callsign ?? '',
     draftFt: vessel ? (vessel.draft_m * 3.280839895).toFixed(1) : '',
-    airDraftFt: vessel ? (vessel.air_draft_m * 3.280839895).toFixed(1) : '',
+    airDraftFt: vessel && vessel.air_draft_m > 0 ? (vessel.air_draft_m * 3.280839895).toFixed(1) : '',
     marginFt: vessel ? (vessel.under_keel_margin_m * 3.280839895).toFixed(1) : '',
     cruise: vessel ? String(vessel.cruise_speed_kn) : '',
     max: vessel ? String(vessel.max_speed_kn) : '',
@@ -1325,9 +1334,9 @@ function VesselForm({
       <div className="grid grid-cols-2 gap-2">
         <Field
           label="Height above water (ft)"
-          hint="Tallest point — mast, antenna, light bar. For bridge clearance."
+          hint="To the tallest point: mast, antenna or light bar. Routes keep out from under bridges and cables with less than 2 ft to spare. Leave blank if you do not know it."
           inputMode="decimal"
-          placeholder="0"
+          placeholder="Not set"
           value={form.airDraftFt}
           onChange={set('airDraftFt')}
         />

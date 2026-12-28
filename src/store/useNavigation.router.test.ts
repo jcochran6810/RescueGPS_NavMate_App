@@ -365,6 +365,36 @@ describe('navigation store with the real router', () => {
     expect(s.plan?.legs.some((l) => l.caution === 'unsafe-depth' && !l.unverified)).toBe(true)
   }, 30_000)
 
+  it('keeps the boat out from under a bridge it does not fit, and asks again when the mast goes up', async () => {
+    // A bridge right across the way, 600 m to either side, 6 m above high
+    // water. The boat is 3 m tall: straight under it.
+    const { useVessels } = await import('@/store/useVessels')
+    const setBoat = (over: Partial<Vessel>) =>
+      (useVessels as unknown as { setState: (p: object) => void }).setState({ boat: { ...BOAT, ...over } })
+    chart.features = sea({
+      overhead: [{ kind: 'bridge', clearanceM: 6, openM: null, opens: false, paths: [[ll(-600, 0), ll(600, 0)]] }],
+    })
+    // Where the route crosses the line of the bridge, metres east of its middle.
+    const crossesAt = () => {
+      const pts = useNavigation.getState().plan!.points
+      const i = pts.findIndex((p, k) => k > 0 && pts[k - 1].lat < BASE_LAT && p.lat >= BASE_LAT)
+      const [a, b] = [pts[i - 1], pts[i]]
+      const f = (BASE_LAT - a.lat) / (b.lat - a.lat)
+      return Math.abs((a.lon + (b.lon - a.lon) * f - BASE_LON) * MPD.lon)
+    }
+    await useNavigation.getState().setDestination(DEST, null)
+    expect(crossesAt()).toBeLessThan(10)
+    expect(useNavigation.getState().plannedFor?.heightM).toBe(3)
+    expect(useNavigation.getState().start()).toBe(true)
+
+    // The mast goes up under way: 6 m tall now, with 2 ft to spare that is 6.6.
+    setBoat({ air_draft_m: 6 })
+    await useNavigation.getState().replan('boat')
+    expect(useNavigation.getState().status).toBe('navigating')
+    expect(useNavigation.getState().plannedFor?.heightM).toBe(6)
+    expect(crossesAt()).toBeGreaterThan(600)
+  })
+
   it('plans the middle of a long passage on the harbour chart too, not the coastal chart’s 0 m (R6)', async () => {
     // The coastal band reads the whole bay as 0 m (as at Galveston); the
     // harbour band knows it is 9 m — but it is only ever read in the detail

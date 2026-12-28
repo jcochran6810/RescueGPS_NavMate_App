@@ -39,6 +39,7 @@ import {
   STALE_FIX_S,
   type NavFix,
 } from './navigate'
+import { overheadNote } from './overhead'
 import { depthMarginFor, type LegCaution, type RouteLeg, type RoutePlan } from './routing'
 import type { LatLon } from './search'
 import { resolveEtaSpeed, type EtaSpeed, type EtaSpeedMode } from './etaSpeed'
@@ -245,6 +246,7 @@ type LegLike = Pick<RouteLeg, 'n' | 'courseDeg' | 'lengthNM' | 'caution'> &
       | 'narrow'
       | 'corridorGapM'
       | 'corridorDepthM'
+      | 'overhead'
     >
   >
 
@@ -273,11 +275,18 @@ export function legNote(
   leg: LegLike,
   opts: { formatDepth?: (m: number) => string; first?: boolean; last?: boolean } = {},
 ): string | null {
+  const over = leg.overhead?.[0]
+  if (over && over.state !== 'low') {
+    // Said as well as whatever else is wrong with the leg, not instead of it.
+    const rest = legNote({ ...leg, overhead: undefined }, opts)
+    return [overheadNote(over), rest].filter(Boolean).join(' · ')
+  }
   const depth = opts.formatDepth ?? feetFirst
   const caution = leg.caution ?? 'ok'
   if (leg.unverified) {
     return 'Not checked for your boat’s new settings — check it on the chart'
   }
+  if (over) return overheadNote(over)
   if (caution === 'off-chart-end') {
     return opts.first && !opts.last
       ? 'Leave the dock by eye — the chart shows land here'
@@ -1109,7 +1118,7 @@ export function navCardView(input: NavCardInput): NavCardView {
             },
       )
     }
-    if (legCaution && legCaution !== 'ok' && leg) {
+    if (leg && ((legCaution && legCaution !== 'ok') || leg.overhead?.length)) {
       const note = legNote(leg, {
         formatDepth: depth,
         first: idx - 1 === 0,

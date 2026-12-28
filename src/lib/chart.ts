@@ -35,6 +35,7 @@ import type {
   PointHazard,
   Ring,
 } from './routing'
+import type { OverheadSpan } from './overhead'
 import type { LatLon } from './search'
 
 export interface ChartBounds {
@@ -206,6 +207,7 @@ export type ChartRole =
   | 'pontoon'
   | 'mooring'
   | 'bridge'
+  | 'overhead'
 
 /**
  * What each role looks like in a layer name, and which geometry it must be.
@@ -261,6 +263,8 @@ const ROLE_ACRONYMS: Record<ChartRole, string> = {
   pontoon: 'PONTON',
   mooring: 'MORFAC',
   bridge: 'BRIDGE',
+  // Overhead cables, and overhead pipes.
+  overhead: '(?:CBLOHD|PIPOHD)',
 }
 
 /** The readable name each role goes by, where a service spells it out. */
@@ -276,8 +280,8 @@ const ROLE_WORDS: Record<ChartRole, string> = {
   rock: 'underwater[\\s_]*(?:awash[\\s_]*)?rock|rock[\\s_]*awash',
   pile: token('piles?'),
   // `Pylon_Bridge_Support` also says "bridge", which is why this role is
-  // matched before `bridge` — a bridge is read for air draft and never blocks,
-  // a pylon is a concrete pier standing in the channel.
+  // matched before `bridge`: a bridge blocks only a boat too tall for it, a
+  // pylon is a concrete pier standing in the channel.
   pylon: 'pylon',
   platform: 'offshore[\\s_]*platform',
   // Short words, so whole-word only: "dam" must not match inside a longer name.
@@ -290,6 +294,8 @@ const ROLE_WORDS: Record<ChartRole, string> = {
   pontoon: 'pontoon',
   mooring: 'mooring',
   bridge: 'bridge',
+  // `Cable_Overhead_line`, as NOAA turns "Cable, overhead" into a layer name.
+  overhead: '(?:cable|pipeline)[\\s_,]*overhead|overhead[\\s_]*(?:cable|pipeline)',
 }
 
 /** What each role is called when the crew is told it did not load. */
@@ -311,6 +317,7 @@ const ROLE_LABEL: Record<ChartRole, string> = {
   pontoon: 'pontoons',
   mooring: 'moorings',
   bridge: 'bridges',
+  overhead: 'overhead cables',
   fairway: 'marked channels',
   depth: 'depths',
   dredged: 'dredged channels',
@@ -328,7 +335,8 @@ type Geometry = LayerRef['geometry']
  * line — and land charted as a line, which S-57 uses for land too narrow to
  * draw as an area (a spit, a narrow training wall). A depth contour or a
  * fairway line is a boundary of something that is also published as an area,
- * and is still refused.
+ * and is still refused. A bridge or an overhead cable is charted as a line
+ * where the chart's scale is too small to draw its deck, and is read so.
  *
  * Points are read for the hazards that have a position and a size: wrecks,
  * obstructions, rocks, piles, bridge pylons, islets and platforms. The point
@@ -357,8 +365,10 @@ const ROLE_GEOMETRY: Record<ChartRole, readonly Geometry[]> = {
   hulk: ['polygon'],
   pontoon: ['polygon', 'line'],
   mooring: ['polygon', 'line'],
-  // Read for air draft only; a bridge never blocks the water.
-  bridge: ['polygon', 'point'],
+  // Not water, not land: read for their height, and closed only to a boat
+  // too tall for them (`overhead.ts`).
+  bridge: ['polygon', 'line', 'point'],
+  overhead: ['polygon', 'line'],
 }
 
 /** Roles in match order — the first that fits a layer name wins. */
@@ -383,6 +393,7 @@ const ROLE_ORDER: ChartRole[] = [
   'pontoon',
   'mooring',
   'bridge',
+  'overhead',
 ]
 
 const ROLE_PATTERNS: { role: ChartRole; test: RegExp; geometry: readonly Geometry[] }[] =
@@ -454,7 +465,11 @@ export function matchLayers(payload: unknown): LayerRef[] {
 /** Attribute names a depth might arrive under, in order of preference. */
 const DEPTH_FIELDS = ['DRVAL1', 'drval1', 'MINDEPTH', 'mindepth']
 const SOUNDING_FIELDS = ['VALSOU', 'valsou']
-const CLEARANCE_FIELDS = ['VERCLR', 'verclr']
+/** Height above high water; when closed; when open; safe height under a power line. */
+const CLEARANCE_FIELDS = ['VERCLR']
+const CLOSED_FIELDS = ['VERCCL']
+const OPEN_FIELDS = ['VERCOP']
+const SAFE_FIELDS = ['VERCSA']
 
 function pickNumber(props: Record<string, unknown> | null, names: string[]): number | null {
   if (!props) return null
@@ -958,6 +973,8 @@ const LINE_HAZARDS: Partial<
   pontoon: { kind: 'structure', widthM: LIGHT_STRUCTURE_WIDTH_M, label: 'pontoon' },
   mooring: { kind: 'structure', widthM: LIGHT_STRUCTURE_WIDTH_M, label: 'mooring facility' },
   obstruction: { kind: 'obstruction', widthM: LIGHT_STRUCTURE_WIDTH_M, label: 'obstruction' },
+  // Only a bridge that floats on the water gets this far (`readFeature`).
+  bridge: { kind: 'structure', widthM: LIGHT_STRUCTURE_WIDTH_M, label: 'floating bridge' },
 }
 
 /** Every point out of GeoJSON or Esri JSON, including the multipoint forms. */
@@ -986,6 +1003,48 @@ interface FeatureSink {
   land: LandPolygon[]
   hazards: PointHazard[]
   lines: LineHazard[]
+  overhead: OverheadSpan[]
+}
+
+/** A charted height, metres. Zero or less is the service's way of saying none. */
+function heightOf(f: RawFeature, fields: string[]): number | null {
+  const m = pickNumber(f.properties, fields)
+  return m !== null && m > 0 ? m : null
+}
+
+/**
+ * S-57 CATBRG: 2 opening, 3 swing, 4 lifting, 5 bascule, 7 draw. 6 is a
+ * pontoon bridge, which floats. The service gives the numbers or the words.
+ */
+function bridgeKind(f: RawFeature): { opens: boolean; floats: boolean } {
+  const raw = String(f.properties?.CATBRG ?? f.properties?.catbrg ?? '')
+  return {
+    opens:
+      /(^|\D)[23457](\D|$)/.test(raw) || /open|swing|lift|bascule|draw/i.test(raw) ||
+      heightOf(f, CLOSED_FIELDS) !== null || heightOf(f, OPEN_FIELDS) !== null,
+    floats: /(^|\D)6(\D|$)/.test(raw) || /pontoon|float/i.test(raw),
+  }
+}
+
+/** A bridge span or overhead cable, with the heights the chart gives it. */
+function readSpan(role: 'bridge' | 'overhead', f: RawFeature, opens: boolean, sink: FeatureSink): void {
+  const rings = ringsOf(f.geometry)
+  const paths = rings.length > 0 ? [] : pathsOf(f.geometry)
+  const at = rings.length > 0 || paths.length > 0 ? [] : pointsOf(f.geometry)
+  if (rings.length + paths.length + at.length === 0) return
+  sink.overhead.push({
+    kind: role === 'bridge' ? 'bridge' : 'cable',
+    clearanceM:
+      role === 'bridge'
+        ? opens
+          ? (heightOf(f, CLOSED_FIELDS) ?? heightOf(f, CLEARANCE_FIELDS))
+          : heightOf(f, CLEARANCE_FIELDS)
+        : (heightOf(f, SAFE_FIELDS) ?? heightOf(f, CLEARANCE_FIELDS)),
+    openM: heightOf(f, OPEN_FIELDS),
+    opens,
+    ...(rings.length > 0 ? { rings } : paths.length > 0 ? { paths } : { at }),
+    ...channelName(f),
+  })
 }
 
 /**
@@ -1029,9 +1088,16 @@ function readFeature(role: ChartRole, f: RawFeature, sink: FeatureSink): void {
       if (rings.length > 0) sink.channels.push({ kind: 'fairway', rings, ...channelName(f) })
       return
     }
-    case 'bridge':
-      // Bridges are read for air draft only; they do not block the water.
-      // Their piers do, and are the `pylon` role.
+    case 'bridge': {
+      // Its piers are the `pylon` role; the water under it is closed only to
+      // a boat too tall for it. One that floats is closed to everybody.
+      const { opens, floats } = bridgeKind(f)
+      if (floats && !opens) break
+      readSpan(role, f, opens, sink)
+      return
+    }
+    case 'overhead':
+      readSpan(role, f, false, sink)
       return
     default:
       break
@@ -1180,7 +1246,7 @@ export async function fetchChartFeatures(
     })),
   )
 
-  const sink: FeatureSink = { depthAreas: [], channels: [], land: [], hazards: [], lines: [] }
+  const sink: FeatureSink = { depthAreas: [], channels: [], land: [], hazards: [], lines: [], overhead: [] }
   // Layers with a piece that failed, whatever they hold. Only the depth
   // layers used to be counted here, so a harbour whose jetties, land or rocks
   // failed to load was taken as read, and a route went through a jetty with
@@ -1196,7 +1262,7 @@ export async function fetchChartFeatures(
     for (const f of features) readFeature(layer.role, f, sink)
   }
 
-  const { depthAreas, channels, land, hazards, lines } = sink
+  const { depthAreas, channels, land, hazards, lines, overhead } = sink
   if (depthAreas.length === 0 && asked === layers) {
     // Zero depths because a depth query failed is NOT an empty sea, and
     // saying so sent a crew a straight line through a bank with "no charted
@@ -1215,6 +1281,7 @@ export async function fetchChartFeatures(
     land,
     hazards,
     lines,
+    overhead,
     // Channels deliberately do not rescue coverage: marked water over water
     // nobody surveyed is not a route.
     coverage: depthAreas.length === 0 ? 'none' : unread.length > 0 || cut ? 'partial' : 'full',
@@ -1721,6 +1788,7 @@ export async function fetchChartArea(
   const land: LandPolygon[] = []
   const hazards: PointHazard[] = []
   const lines: LineHazard[] = []
+  const overhead: OverheadSpan[] = []
   const used = new Set<string>()
 
   const newDepth = onceEach<DepthPolygon>(
@@ -1732,6 +1800,9 @@ export async function fetchChartArea(
   const newLine = onceEach<LineHazard>(
     (l) => `${l.level}|${l.kind}|${l.paths.length}|${l.paths[0]?.[0]}`,
   )
+  const newSpan = onceEach<OverheadSpan>(
+    (s) => `${s.level}|${s.kind}|${s.clearanceM}|${s.rings?.[0]?.[0] ?? s.paths?.[0]?.[0] ?? s.at?.[0]?.lat}`,
+  )
 
   // What is already loaded goes in first, through the same once-each
   // filters, so a polygon read again by an overlapping new box is kept once.
@@ -1742,6 +1813,7 @@ export async function fetchChartArea(
     for (const l of base.lines ?? []) if (newLine(l)) lines.push(l)
     for (const c of base.channels) if (newChannel(c)) channels.push(c)
     for (const h of base.hazards) if (newHazard(h)) hazards.push(h)
+    for (const s of base.overhead ?? []) if (newSpan(s)) overhead.push(s)
     for (const r of have) {
       for (const id of r.bands) used.add(id)
       for (const [id, layers] of Object.entries(r.unread ?? {})) if (layers) used.add(id)
@@ -1765,6 +1837,10 @@ export async function fetchChartArea(
       if (newLine(tagged)) lines.push(tagged)
     }
     for (const h of f.hazards) if (newHazard(h)) hazards.push(h)
+    for (const s of f.overhead ?? []) {
+      const tagged = { ...s, level }
+      if (newSpan(tagged)) overhead.push(tagged)
+    }
     // A chart of this scale with no depths here still says where the land,
     // the jetties and the rocks are, and those are kept above. Its marked
     // channels are not: marked water nobody surveyed is not a route.
@@ -1840,7 +1916,7 @@ export async function fetchChartArea(
       errors[0]
     if (pick) throw pick
     return {
-      ...withGaps({ depthAreas: [], channels, land, hazards, lines, coverage: 'none' as const }, gaps),
+      ...withGaps({ depthAreas: [], channels, land, hazards, lines, overhead, coverage: 'none' as const }, gaps),
       failedBands: gaps.failedBands,
       bands: [],
       regions,
@@ -1850,20 +1926,9 @@ export async function fetchChartArea(
   return {
     // Anything that could not be read, or was cut short, is a hole in what the
     // route is checked against: the coverage says so, and names it.
-    ...withGaps({ depthAreas, channels, land, hazards, lines, coverage: 'full' as const }, gaps),
+    ...withGaps({ depthAreas, channels, land, hazards, lines, overhead, coverage: 'full' as const }, gaps),
     failedBands: gaps.failedBands,
     bands: inOrder(used),
     regions,
   }
-}
-
-/** Lowest charted vertical clearance among bridge features, metres. */
-export function minBridgeClearance(features: RawFeature[]): number | null {
-  let min: number | null = null
-  for (const f of features) {
-    const v = pickNumber(f.properties, CLEARANCE_FIELDS)
-    if (v === null) continue
-    if (min === null || v < min) min = v
-  }
-  return min
 }
