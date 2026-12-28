@@ -122,6 +122,12 @@ export function expandingSquare(
 }
 
 /**
+ * More legs than this is not a pattern one crew can run. A plan stopped by it
+ * does not reach the edge of the search area, and says so (lib/patternPlan).
+ */
+export const MAX_PATTERN_LEGS = 40
+
+/**
  * How many square legs it takes to sweep out to `radiusNM` around the datum.
  * After 4m legs the square's half-width is m × S, so the whole circle of
  * radius r is inside after 4 × ceil(r / S) legs. Clamped to something a
@@ -132,7 +138,7 @@ export function expandingSquareLegsFor(
   spacingNM: number,
 ): number {
   if (!(radiusNM > 0) || !(spacingNM > 0)) return 8
-  return Math.min(40, Math.max(4, 4 * Math.ceil(radiusNM / spacingNM)))
+  return Math.min(MAX_PATTERN_LEGS, Math.max(4, 4 * Math.ceil(radiusNM / spacingNM)))
 }
 
 /**
@@ -207,8 +213,10 @@ export function parallelSweep(
 /**
  * Creeping line (CL): legs perpendicular to `advanceDeg`, advancing S along
  * it after each — the drift-aligned search, run when the object is moving
- * and the area is elongated along its track. Starts at the datum and creeps
- * down-drift, legs centred on the drift line.
+ * and the area is elongated along its track. The swept box is centred on the
+ * datum: the first leg lies up-drift of it and the pattern creeps down-drift
+ * across it. (It used to start AT the datum, which left the up-drift half of
+ * the search circle out.)
  *
  * This is a true creeping line, not a relabelled parallel sweep — the
  * command side's own generator currently takes that shortcut and records it
@@ -224,7 +232,10 @@ export function creepingLine(
   const left = (advanceDeg + 270) % 360
   const right = (advanceDeg + 90) % 360
 
-  const start = projectPosition(datum.lat, datum.lon, left, legLengthNM / 2)
+  const back = (advanceDeg + 180) % 360
+
+  const first = projectPosition(datum.lat, datum.lon, back, ((numLegs - 1) * spacingNM) / 2)
+  const start = projectPosition(first.lat, first.lon, left, legLengthNM / 2)
   const points: LatLon[] = [start]
   let at = start
   for (let i = 0; i < numLegs; i++) {
@@ -356,23 +367,23 @@ export function recommendPattern(input: {
   if (radiusNM <= 0.5) {
     return {
       code: 'SS',
-      why: 'Datum is tight — spiral out from it in an expanding square.',
+      why: 'The datum is good and the area small: spiral out from the middle.',
     }
   }
   if (radiusNM <= 1) {
     return {
       code: 'VS',
-      why: 'Small circle around a good datum — sector passes keep crossing it.',
+      why: 'A small area around a good datum: sector passes keep crossing the middle.',
     }
   }
   if (driftKts >= 0.5) {
     return {
       code: 'CL',
-      why: 'The object is moving — creep down-drift with legs across its track.',
+      why: 'The person is drifting: work along the drift, with legs across it.',
     }
   }
   return {
     code: 'PS',
-    why: 'Large area — parallel tracks along its long axis cover it evenly.',
+    why: 'A large area: side by side tracks cover it evenly.',
   }
 }

@@ -1,26 +1,32 @@
 import { describe, it, expect } from 'vitest'
-import { survivalEstimate, formatSurvivalMinutes, cToF, fToC } from './survival'
+import {
+  survivalEstimate, formatSurvivalMinutes, formatSurvivalRange, jacketColumns, jacketOf, pfdOf, timeLeftText, cToF, fToC,
+  type JacketCode,
+} from './survival'
 
 describe('survivalEstimate', () => {
   it('reads the USCG baseline: 50–60 °F water gives 1–6 h survival', () => {
     // 13 °C ≈ 55.4 °F → the ≤60 row: survival 60–360 min.
-    const r = survivalEstimate({ waterTempC: 13, elapsedMinutes: 0, pfd: 'unknown' })
+    const r = survivalEstimate({ waterTempC: 13, elapsedMinutes: 0, jacket: 'unknown' })
     expect(r.survivalMin).toBe(60)
     expect(r.survivalMax).toBe(360)
-    expect(r.estimateMinutes).toBe(210)
+    // Counted to the long end, as command does; it used to be the middle (210).
+    expect(r.remainingMinutes).toBe(360)
   })
 
-  it('a PFD stretches survival, no PFD halves it and cuts functional time', () => {
-    const yes = survivalEstimate({ waterTempC: 13, elapsedMinutes: 0, pfd: 'yes' })
-    const no = survivalEstimate({ waterTempC: 13, elapsedMinutes: 0, pfd: 'no' })
+  it('a life jacket of a known type stretches survival, none halves it and cuts functional time', () => {
+    const yes = survivalEstimate({ waterTempC: 13, elapsedMinutes: 0, jacket: 'type_ii' })
+    const no = survivalEstimate({ waterTempC: 13, elapsedMinutes: 0, jacket: 'none' })
     expect(yes.survivalMax).toBe(Math.round(360 * 1.2))
     expect(no.survivalMax).toBe(180)
     expect(no.functionalMax).toBe(Math.round(120 * 0.55))
+    // Worn, type not known: no figure of its own, so nothing is added.
+    expect(survivalEstimate({ waterTempC: 13, elapsedMinutes: 0, jacket: 'worn' }).survivalMax).toBe(360)
   })
 
   it('walks the immersion phases: cold shock, swim failure, hypothermia', () => {
     const at = (m: number) =>
-      survivalEstimate({ waterTempC: 10, elapsedMinutes: m, pfd: 'yes' }).phase
+      survivalEstimate({ waterTempC: 10, elapsedMinutes: m, jacket: 'worn' }).phase
     expect(at(1)).toBe('cold_shock')
     expect(at(10)).toBe('swim_failure')
     expect(at(60)).toBe('hypothermia')
@@ -29,26 +35,72 @@ describe('survivalEstimate', () => {
   it('warm water skips cold shock and reads as exposure, not hypothermia', () => {
     // 28 °C = 82.4 °F: above the 77 °F cold-shock threshold and the 80 °F
     // exposure line.
-    const r = survivalEstimate({ waterTempC: 28, elapsedMinutes: 1, pfd: 'unknown' })
+    const r = survivalEstimate({ waterTempC: 28, elapsedMinutes: 1, jacket: 'unknown' })
     expect(r.coldWater).toBe(false)
     expect(r.phase).toBe('hypothermia')
     expect(r.primaryThreat).toBe('exposure')
-    expect(Number.isFinite(r.estimateMinutes)).toBe(false)
+    expect(r.window).toBe('no_limit')
+    expect(formatSurvivalRange(r.survivalMin, r.survivalMax)).toBe('no practical limit')
   })
 
   it('drowning outranks hypothermia early and whenever there is no PFD in cold water', () => {
-    const early = survivalEstimate({ waterTempC: 10, elapsedMinutes: 2, pfd: 'yes' })
+    const early = survivalEstimate({ waterTempC: 10, elapsedMinutes: 2, jacket: 'worn' })
     expect(early.primaryThreat).toBe('drowning')
-    const noPfd = survivalEstimate({ waterTempC: 10, elapsedMinutes: 90, pfd: 'no' })
+    const noPfd = survivalEstimate({ waterTempC: 10, elapsedMinutes: 90, jacket: 'none' })
     expect(noPfd.primaryThreat).toBe('drowning')
-    const late = survivalEstimate({ waterTempC: 10, elapsedMinutes: 90, pfd: 'yes' })
+    const late = survivalEstimate({ waterTempC: 10, elapsedMinutes: 90, jacket: 'worn' })
     expect(late.primaryThreat).toBe('hypothermia')
   })
 
   it('past the estimate it says so rather than counting below zero', () => {
-    const r = survivalEstimate({ waterTempC: 2, elapsedMinutes: 600, pfd: 'unknown' })
+    const r = survivalEstimate({ waterTempC: 2, elapsedMinutes: 600, jacket: 'unknown' })
     expect(r.phase).toBe('beyond_estimate')
-    expect(r.remainingMinutes).toBeLessThanOrEqual(0)
+    expect(r.remainingMinutes).toBe(0)
+    expect(r.window).toBe('past')
+  })
+})
+
+describe('the time left, in words', () => {
+  const words = (waterTempC: number, elapsedMinutes: number, jacket: JacketCode = 'unknown') =>
+    timeLeftText(survivalEstimate({ waterTempC, elapsedMinutes, jacket }), elapsedMinutes)
+  it('counts to the long end of the window, and never below zero', () => {
+    // 55 °F: 1 to 6 h. Two hours in, up to four more.
+    expect(words(fToC(55), 120)).toBe('Up to 4 h left')
+    expect(words(fToC(55), 400)).toBe('Past the window')
+  })
+  it('70 to 80 °F is "3 hours or more": there is no long end to count to', () => {
+    // The table reads "3 hours to indefinite". It used to be counted as 72 h.
+    expect(words(fToC(75), 120)).toBe('At least 1 h more')
+    expect(words(fToC(75), 240)).toBe('No set limit')
+    const r = survivalEstimate({ waterTempC: fToC(75), elapsedMinutes: 0, jacket: 'unknown' })
+    expect(formatSurvivalRange(r.survivalMin, r.survivalMax)).toBe('3 h or more')
+  })
+  it('a temperature on a line of the table stays on its side of it', () => {
+    for (const f of [40, 50, 60, 70, 80]) {
+      const at = survivalEstimate({ waterTempC: fToC(f), elapsedMinutes: 0, jacket: 'unknown' })
+      const under = survivalEstimate({ waterTempC: fToC(f - 1), elapsedMinutes: 0, jacket: 'unknown' })
+      expect(at.survivalMax).toBe(under.survivalMax)
+    }
+  })
+})
+
+describe('the life jacket answer', () => {
+  it.each([
+    ['never asked: the column starts at false', { has_life_jacket: false }, 'unknown'],
+    ['nothing at all', {}, 'unknown'],
+    ['confirmed none', { has_life_jacket: false, life_jacket_type: 'none' }, 'none'],
+    ['worn, type not said', { has_life_jacket: true }, 'worn'],
+    ['worn, type two', { has_life_jacket: true, life_jacket_type: 'type_ii' }, 'type_ii'],
+    ['a throwable is held, not worn', { has_life_jacket: true, life_jacket_type: 'type_iv' }, 'type_iv'],
+    ['yes and none at once', { has_life_jacket: true, life_jacket_type: 'none' }, 'unknown'],
+    ['no, with a type left over', { has_life_jacket: false, life_jacket_type: 'type_i' }, 'unknown'],
+  ])('%s', (_what, row, code) => {
+    expect(jacketOf(row)).toBe(code)
+  })
+  it('an answer comes back as it was given', () => {
+    for (const a of ['yes', 'no', 'unknown'] as const) expect(pfdOf(jacketOf(jacketColumns(a)))).toBe(a)
+    // Asking again does not lose the type somebody entered.
+    expect(jacketOf(jacketColumns('yes', { life_jacket_type: 'type_i' }))).toBe('type_i')
   })
 })
 
@@ -57,6 +109,7 @@ describe('formatSurvivalMinutes', () => {
     expect(formatSurvivalMinutes(45)).toBe('45 min')
     expect(formatSurvivalMinutes(150)).toBe('2.5 h')
     expect(formatSurvivalMinutes(600)).toBe('10 h')
+    expect(formatSurvivalMinutes(59.9)).toBe('1 h')
     expect(formatSurvivalMinutes(Number.POSITIVE_INFINITY)).toBe('no practical limit')
   })
 })
@@ -90,12 +143,12 @@ describe('the screen speaks Fahrenheit, the record stays Celsius', () => {
     const asIfMislabelled = survivalEstimate({
       waterTempC: fToC(21),
       elapsedMinutes: 0,
-      pfd: 'unknown',
+      jacket: 'unknown',
     })
     const correct = survivalEstimate({
       waterTempC: storedC,
       elapsedMinutes: 0,
-      pfd: 'unknown',
+      jacket: 'unknown',
     })
     // Not a cosmetic difference: one is a bounded window, the other is not.
     expect(asIfMislabelled.survivalMax).toBeLessThan(correct.survivalMax)
@@ -106,7 +159,7 @@ describe('the screen speaks Fahrenheit, the record stays Celsius', () => {
     const r = survivalEstimate({
       waterTempC: fToC(55),
       elapsedMinutes: 0,
-      pfd: 'unknown',
+      jacket: 'unknown',
     })
     expect(r.survivalMin).toBe(60)
     expect(r.survivalMax).toBe(360)

@@ -270,14 +270,16 @@ describe('on a phone that is handed over', () => {
 })
 
 describe('the survival clock with several people', () => {
-  const p = (name: string, has_life_jacket: boolean, status = 'missing') => row('1', name, { has_life_jacket, status })
+  const p = (name: string, has_life_jacket: boolean, status = 'missing', life_jacket_type = '') =>
+    row('1', name, { has_life_jacket, status, life_jacket_type })
   it.each([
-    ['nobody described', [], { lifeJacket: false, who: null }],
-    ['one person', [p('Ana', true)], { lifeJacket: true, who: null }],
-    ['the one without a jacket has the least time', [p('Ana', true), p('Ben', false)], { lifeJacket: false, who: 'Ben' }],
-    ['a rescued one no longer counts', [p('Ana', true), p('Ben', false, 'rescued')], { lifeJacket: true, who: 'Ana' }],
-    ['several alike', [p('Ana', false), p('', false), p('Cho', true)], { lifeJacket: false, who: '2 of 3 people' }],
-    ['found but still in the water', [p('Ana', false, 'located')], { lifeJacket: false, who: null }],
+    ['nobody described', [], { jacket: 'unknown', who: null }],
+    ['one person', [p('Ana', true)], { jacket: 'worn', who: null }],
+    ['the one nobody asked about has less time than one with a jacket', [p('Ana', true), p('Ben', false)], { jacket: 'unknown', who: 'Ben' }],
+    ['the one with no jacket has the least time', [p('Ana', false), p('Ben', false, 'missing', 'none')], { jacket: 'none', who: 'Ben' }],
+    ['a rescued one no longer counts', [p('Ana', true), p('Ben', false, 'rescued')], { jacket: 'worn', who: 'Ana' }],
+    ['several alike', [p('Ana', false), p('', false), p('Cho', true)], { jacket: 'unknown', who: '2 of 3 people' }],
+    ['found but still in the water', [p('Ana', false, 'located')], { jacket: 'unknown', who: null }],
     ['nobody left to run it for', [p('Ana', false, 'rescued'), p('Ben', false, 'recovered')], null],
   ])('%s', (_what, list, expected) => {
     expect(leastTime(list as VictimRow[])).toEqual(expected)

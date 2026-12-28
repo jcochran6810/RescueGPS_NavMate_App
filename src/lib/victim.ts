@@ -27,6 +27,8 @@
  * one column being empty.
  */
 
+import { jacketOf, pfdOf, type JacketCode } from './survival'
+
 export interface VictimOption {
   value: string
   label: string
@@ -81,6 +83,12 @@ export const VICTIM_STATUS: VictimOption[] = [
   { value: 'self_rescued', label: 'Self-rescued' },
 ]
 
+export const LIFE_JACKET: VictimOption[] = [
+  { value: 'unknown', label: 'Not known' },
+  { value: 'yes', label: 'Wearing one' },
+  { value: 'no', label: 'Not wearing one' },
+]
+
 /** What the form holds. Every field optional — a crew types what it knows. */
 export interface VictimDraft {
   name: string
@@ -99,6 +107,8 @@ export interface VictimDraft {
   lower_clothing_color: string
   clothing_type: string
   has_life_jacket: boolean
+  /** With the box above: 'none' is a confirmed "not wearing one" (lib/survival `jacketOf`). */
+  life_jacket_type: string
   life_jacket_color: string
   life_jacket_has_reflective: boolean
   swimming_ability: string
@@ -124,6 +134,7 @@ export const EMPTY_VICTIM: VictimDraft = {
   lower_clothing_color: '',
   clothing_type: '',
   has_life_jacket: false,
+  life_jacket_type: '',
   life_jacket_color: '',
   life_jacket_has_reflective: false,
   swimming_ability: '',
@@ -165,21 +176,27 @@ export function victimChanges(before: VictimDraft, after: VictimDraft): Record<s
 export const personName = (row: Record<string, unknown>, index: number): string =>
   String(row.name ?? '').trim() || `Person ${index + 1}`
 
+/** Least time first: confirmed none, not confirmed, then the jackets by what they add. */
+const LEAST_TIME: JacketCode[] = ['none', 'unknown', 'type_iv', 'worn', 'inflatable', 'type_v', 'type_iii', 'type_ii', 'type_i']
+
+/** The people still in the water: not rescued, recovered or out by themselves. */
+export const inTheWater = (people: VictimRow[]): VictimRow[] =>
+  people.filter((p) => ['missing', 'located'].includes(String(p.status ?? 'missing')))
+
 /**
  * Who the survival clock runs for: of the people not yet out of the water,
  * those with the least time. A life jacket counts only when somebody has said
- * there is one. Null when there is nobody left to run it for.
+ * there is one, and "no life jacket" only when somebody has said that. Null
+ * when there is nobody left to run it for.
  */
-export function leastTime(people: VictimRow[]): { lifeJacket: boolean; who: string | null } | null {
-  if (people.length === 0) return { lifeJacket: false, who: null }
-  const inWater = people
-    .map((p, i) => ({ name: personName(p, i), jacket: p.has_life_jacket === true, status: String(p.status ?? 'missing') }))
-    .filter((p) => p.status === 'missing' || p.status === 'located')
-  if (inWater.length === 0) return null
-  const without = inWater.filter((p) => !p.jacket)
-  const those = without.length > 0 ? without : inWater
+export function leastTime(people: VictimRow[]): { jacket: JacketCode; who: string | null } | null {
+  if (people.length === 0) return { jacket: 'unknown', who: null }
+  const left = inTheWater(people).map((p) => ({ name: personName(p, people.indexOf(p)), jacket: jacketOf(p) }))
+  if (left.length === 0) return null
+  const jacket = LEAST_TIME.find((j) => left.some((p) => p.jacket === j))!
+  const those = left.filter((p) => p.jacket === jacket)
   return {
-    lifeJacket: without.length === 0,
+    jacket,
     who: people.length === 1 ? null : those.length === 1 ? those[0].name : `${those.length} of ${people.length} people`,
   }
 }
@@ -239,6 +256,7 @@ export function victimRow(
     lower_clothing_color: text(v.lower_clothing_color),
     clothing_type: text(v.clothing_type),
     has_life_jacket: v.has_life_jacket,
+    life_jacket_type: text(v.life_jacket_type),
     life_jacket_color: text(v.life_jacket_color),
     life_jacket_has_reflective: v.life_jacket_has_reflective,
     swimming_ability: text(v.swimming_ability),
@@ -276,6 +294,8 @@ export function victimUpdatePatch(
   // An "estimated" flag belongs to its number: sent with it, never alone.
   if (full.height_ft != null || full.height_in != null) out.height_estimated = full.height_estimated
   else delete out.height_estimated
+  // "No life jacket" is the two columns together.
+  if (full.life_jacket_type === 'none') out.has_life_jacket = false
   if (full.weight_lbs != null) out.weight_estimated = full.weight_estimated
   else delete out.weight_estimated
   return out
@@ -298,6 +318,7 @@ export function victimSummary(v: VictimDraft): string {
   if (wearing.length > 0) bits.push(wearing.join(', '))
   // Said last and said plainly, because it is the thing that changes how the
   // search is run.
-  bits.push(v.has_life_jacket ? 'life jacket ON' : 'no life jacket recorded')
+  const worn = pfdOf(jacketOf(v))
+  bits.push(worn === 'yes' ? 'life jacket ON' : worn === 'no' ? 'NO life jacket' : 'life jacket not known')
   return bits.join(' · ')
 }

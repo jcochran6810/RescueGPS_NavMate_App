@@ -117,8 +117,9 @@ describe('victimSummary', () => {
    * jacket that was never reported is a search run on a survival window that
    * does not exist.
    */
-  it('says plainly when no life jacket has been reported', () => {
-    expect(victimSummary(EMPTY_VICTIM)).toContain('no life jacket recorded')
+  it('tells nobody has said about a life jacket from a confirmed no', () => {
+    expect(victimSummary(EMPTY_VICTIM)).toContain('life jacket not known')
+    expect(victimSummary({ ...EMPTY_VICTIM, life_jacket_type: 'none' })).toContain('NO life jacket')
   })
 })
 

@@ -35,6 +35,9 @@ import { SosBanner } from '@/components/Sos'
 import { TaskSteerBanner, TaskSteerScreen } from '@/components/TaskTrack'
 import { useTaskSteering } from '@/hooks/useTaskSteering'
 import { useTaskSteer } from '@/store/useTaskSteer'
+import { PatternSteerBanner } from '@/components/PatternSteer'
+import { useOwnPattern, useSteeringOwnPattern } from '@/hooks/useOwnPattern'
+import { useSearchPlan } from '@/store/useSearchPlan'
 import { useAlerts } from '@/store/useAlerts'
 import { currentSos, useSos } from '@/store/useSos'
 import { unlockSoundOnTouch } from '@/lib/alarm'
@@ -76,6 +79,7 @@ export default function App() {
   // instead — the navigation store is rehydrated before this first render.
   const tab = useSection((s) => s.tab)
   const steeringTask = useTaskSteer((s) => s.run !== null)
+  const steeringOwn = useSteeringOwnPattern()
   useEffect(() => {
     const status = useNavigation.getState().status
     return startSections(initialTab(status) === 'chart' ? 'chart' : null)
@@ -110,7 +114,7 @@ export default function App() {
   })
   const alertOpen = useAlerts((s) => s.list.length > 0)
   const sosOpen = useSos((s) => currentSos(s.entries, userId) !== null)
-  const strips = [showBanner, steeringTask && tab !== 'search', alertOpen, sosOpen].filter(Boolean).length
+  const strips = [showBanner, (steeringTask || steeringOwn) && tab !== 'search', alertOpen, sosOpen].filter(Boolean).length
 
   // Which side of the world this phone is on: what a typed position is held
   // against when there is no fix (lib/positionCheck).
@@ -160,6 +164,7 @@ export default function App() {
       // does not look like a boat change to a route still being steered.
       useNavigation.getState().reset()
       useTaskSteer.getState().setTarget(null)
+      useSearchPlan.getState().reset()
       useTeams.getState().reset()
       // The waypoint cache is deliberately NOT cleared here — it may hold an
       // unsynced queue, and its ownerId guard stops another account from
@@ -172,6 +177,7 @@ export default function App() {
     // A passage left on this phone by another account is not this crew's.
     useNavigation.getState().bindOwner(userId)
     useSavedRoutes.getState().bindOwner(userId)
+    useSearchPlan.getState().bindOwner(userId)
     void useTeams.getState().load()
     void useWaypoints.getState().load()
     void useSarRecords.getState().load()
@@ -296,6 +302,7 @@ export default function App() {
         <SosBanner />
         <AlertBanner />
         <TaskSteerBanner />
+        <PatternSteerBanner />
         {/* Above the bottom bar, so the clock is read on the way to the one
             control that is on every screen. It renders nothing at all unless
             the search already knows the water temperature and when the person
@@ -336,6 +343,7 @@ function IncidentTelemetry() {
   useAdoptOwnRecords()
   useAlertFeed()
   useTaskSteering()
+  useOwnPattern()
   return null
 }
 

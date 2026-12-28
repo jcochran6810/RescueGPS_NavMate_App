@@ -11,6 +11,7 @@ import {
   EMPTY_VICTIM,
   GENDERS,
   INTOXICATION,
+  LIFE_JACKET,
   SWIMMING_ABILITY,
   VICTIM_STATUS,
   draftOf,
@@ -23,6 +24,7 @@ import {
   type VictimOption,
   type VictimRow,
 } from '@/lib/victim'
+import { jacketColumns, jacketOf, pfdOf, type PfdStatus } from '@/lib/survival'
 
 /**
  * Who is being looked for, on the screen the search is run from.
@@ -269,10 +271,15 @@ export function VictimSheet({
 
       <Label>Flotation and condition</Label>
       <div className="space-y-2">
-        <Check
-          label="Wearing a life jacket"
-          checked={v.has_life_jacket}
-          onChange={(x) => set('has_life_jacket', x)}
+        <Choice
+          label="Life jacket"
+          value={pfdOf(jacketOf(v))}
+          options={LIFE_JACKET}
+          onChange={(x) => {
+            const jacket = jacketColumns(x as PfdStatus, v)
+            set('has_life_jacket', jacket.has_life_jacket)
+            set('life_jacket_type', jacket.life_jacket_type)
+          }}
         />
         {v.has_life_jacket && (
           <div className="grid grid-cols-2 gap-2">

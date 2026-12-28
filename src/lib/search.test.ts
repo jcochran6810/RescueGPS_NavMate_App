@@ -126,14 +126,19 @@ describe('creeping line', () => {
     }
   })
 
-  it('starts with the first leg centred on the datum', () => {
-    const plan = creepingLine(DATUM, 1, 0.25, 3, 0)
-    // CSP is half a leg to port (west); the first leg's midpoint is the datum.
-    const mid = {
-      lat: (plan.legs[0].from.lat + plan.legs[0].to.lat) / 2,
-      lon: (plan.legs[0].from.lon + plan.legs[0].to.lon) / 2,
-    }
-    expect(haversineNM(mid.lat, mid.lon, DATUM.lat, DATUM.lon)).toBeLessThan(0.05)
+  it('puts the datum in the middle of the swept box', () => {
+    // Replaced 2026-12-28. This used to assert that the FIRST leg was centred
+    // on the datum, which pinned the fault: the pattern then swept only the
+    // down-drift side. By hand, 5 legs 0.4 NM apart reach 0.8 NM either side
+    // of the middle one, so that one must be the leg through the datum.
+    const plan = creepingLine(DATUM, 2, 0.4, 5, 0)
+    const legs = plan.legs.filter((l) => l.kind === 'search')
+    const mid = (l: (typeof legs)[number]) =>
+      offsetNM({ lat: (l.from.lat + l.to.lat) / 2, lon: (l.from.lon + l.to.lon) / 2 })
+    expect(mid(legs[0]).north).toBeCloseTo(-0.8, 2)
+    expect(mid(legs[2]).north).toBeCloseTo(0, 2)
+    expect(mid(legs[4]).north).toBeCloseTo(0.8, 2)
+    for (const l of legs) expect(mid(l).east).toBeCloseTo(0, 2)
   })
 })
 

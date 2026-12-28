@@ -1,0 +1,314 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+/*
+ * The Datum and Search pattern screens, the survival strip and the four steps,
+ * rendered to HTML with the records a crew would have on the phone. They are
+ * four views of one search, so they must work from the same last known
+ * position, the same wind and current, and the same datum.
+ */
+
+vi.hoisted(() => {
+  const m = new Map<string, string>()
+  ;(globalThis as { localStorage?: Storage }).localStorage = {
+    getItem: (k: string) => m.get(k) ?? null,
+    setItem: (k: string, v: string) => void m.set(k, String(v)),
+    removeItem: (k: string) => void m.delete(k),
+    clear: () => m.clear(),
+    key: (i: number) => [...m.keys()][i] ?? null,
+    get length() {
+      return m.size
+    },
+  } as Storage
+  ;(globalThis as Record<string, unknown>).window = globalThis
+  Object.defineProperty(globalThis, 'navigator', { value: { onLine: false }, configurable: true })
+})
+
+vi.mock('zustand', async (orig) => {
+  const real = await orig<typeof import('zustand')>()
+  const { createStore } = await import('zustand/vanilla')
+  const make = (init: never) => {
+    const api = createStore(init)
+    const hook = (sel: (s: unknown) => unknown = (x) => x) => sel(api.getState())
+    return Object.assign(hook, api)
+  }
+  const create = (init?: never) => (init ? make(init) : make)
+  return { ...real, create }
+})
+
+// Nothing here waits to be sent, and the hook behind this card needs a browser.
+vi.mock('@/components/NotAccepted', () => ({ NotAccepted: () => null }))
+
+import { createElement, type FunctionComponent } from 'react'
+import { renderToString } from 'react-dom/server'
+import { toDD } from '@/lib/coords'
+import { projectPosition } from '@/lib/sar'
+import type { EnvironmentPayload, Incident, LkpPayload, SarRecord } from '@/lib/types'
+import { useAuth } from '@/store/useAuth'
+import { useIncidents } from '@/store/useIncidents'
+import { useSarRecords } from '@/store/useSarRecords'
+import { useSearchAreas } from '@/store/useSearchAreas'
+import { useSearchPlan } from '@/store/useSearchPlan'
+import { useSection } from '@/store/useSection'
+import { useTracker } from '@/store/useTracker'
+import { useVictims } from '@/store/useVictims'
+import { PatternSteerBanner } from '@/components/PatternSteer'
+import { SearchSteps } from '@/components/SearchSteps'
+import { SurvivalBanner } from '@/components/SurvivalBanner'
+import { expandingSquare } from '@/lib/search'
+import { DatumTab } from '@/tabs/DatumTab'
+import { SearchTab } from '@/tabs/SearchTab'
+
+const ME = 'me'
+const MIN = 60_000
+const H = 60 * MIN
+const iso = (ms: number) => new Date(ms).toISOString()
+const NOW = Date.now()
+
+let n = 0
+function rec(over: Partial<SarRecord>): SarRecord {
+  const id = `r${++n}`
+  const at = over.recorded_at ?? iso(NOW)
+  return {
+    id, client_id: id, user_id: ME, team_id: null, incident_id: null, kind: 'lkp', lat: null, lon: null,
+    recorded_at: at, payload: {} as never, note: '', created_at: at, updated_at: at, ...over,
+  }
+}
+/** An LKP: where, when last seen, when it was typed in. */
+function lkp(lat: number, lon: number, seenMs: number, typedMs: number, over: Partial<LkpPayload> = {}, row: Partial<SarRecord> = {}) {
+  return rec({
+    lat, lon, recorded_at: iso(seenMs), created_at: iso(typedMs),
+    payload: { source: 'gps', object_type: 'person_in_water', position_error_nm: 0.1, entered_at: iso(typedMs), ...over } as LkpPayload,
+    ...row,
+  })
+}
+const conditions = (atMs: number, payload: EnvironmentPayload, row: Partial<SarRecord> = {}) =>
+  rec({ kind: 'environment', recorded_at: iso(atMs), payload, ...row })
+
+function incident(over: Partial<Incident> = {}): Incident {
+  return {
+    id: 'inc', client_id: 'inc', team_id: null, incident_number: 'INC-1', incident_type: 'missing_person_piw',
+    incident_name: '', urgency_level: 'high', status: 'active', lkp_lat: null, lkp_lng: null, lkp_time: null,
+    lkp_source: null, incident_time: null, time_last_alive: null, summary: '', created_by: ME,
+    created_at: iso(NOW - 5 * H), updated_at: iso(NOW - 5 * H), ...over,
+  }
+}
+
+function put(records: SarRecord[], inc: Incident | null = null) {
+  useSarRecords.setState({ cache: records, pending: [], failed: [] })
+  useIncidents.setState({ cache: inc ? [inc] : [], pending: [], failed: [], currentIncidentId: inc?.id ?? null })
+}
+const html = (el: FunctionComponent<never>, props: object = {}) =>
+  renderToString(createElement(el as FunctionComponent, props)).replace(/<!-- -->/g, '')
+const datumScreen = () => html(DatumTab as never, { section: 'datum' })
+const patternScreen = () => html(SearchTab as never)
+const at4 = (p: { lat: number; lon: number }) => `${toDD(p.lat, 4)}, ${toDD(p.lon, 4)}`
+const at5 = (p: { lat: number; lon: number }) => `${toDD(p.lat)}, ${toDD(p.lon)}`
+
+beforeEach(() => {
+  n = 0
+  useAuth.setState({ user: { id: ME }, session: null, ready: true } as never)
+  useTracker.setState({ fix: null } as never)
+  useSearchAreas.setState({ lkpByIncident: {} })
+  useSearchPlan.getState().reset()
+  useVictims.setState({ people: {}, pending: [], failed: [] })
+  put([])
+})
+
+describe('which last known position the search works from', () => {
+  const OLD = { lat: 29.5, lon: -94.8 }
+  const FIXED = { lat: 29.6, lon: -94.7 }
+
+  it('a corrected position, same time last seen: both screens move to it', () => {
+    const seen = NOW - H
+    // The store lists newest "last seen" first and keeps this order on a tie.
+    put([lkp(OLD.lat, OLD.lon, seen, NOW - 50 * MIN), lkp(FIXED.lat, FIXED.lon, seen, NOW - 5 * MIN)])
+    expect(datumScreen()).toContain(at5(FIXED))
+    expect(patternScreen()).toContain(at4(FIXED))
+    expect(patternScreen()).not.toContain(at4(OLD))
+  })
+
+  it('a correction to an earlier time last seen is still the one used', () => {
+    put([lkp(OLD.lat, OLD.lon, NOW - H, NOW - 50 * MIN), lkp(FIXED.lat, FIXED.lon, NOW - 2 * H, NOW - 5 * MIN)])
+    expect(datumScreen()).toContain(at5(FIXED))
+    expect(patternScreen()).toContain(at4(FIXED))
+  })
+})
+
+describe('time in the water', () => {
+  it('starts the drift on both screens, so both show the same datum', () => {
+    // Last position 4 h ago, went in 1 h ago; 2 kn toward 090.
+    // By hand: one hour of drift is 2 NM east, not 8.
+    const L = { lat: 29.5, lon: -94.8 }
+    put([
+      lkp(L.lat, L.lon, NOW - 4 * H, NOW - 3 * H, { time_in_water: iso(NOW - H) }),
+      conditions(NOW - 4 * H, { current_toward_deg: 90, current_kts: 2 }),
+    ])
+    const datum = projectPosition(L.lat, L.lon, 90, 2)
+    expect(datumScreen()).toContain(at4(datum).split(',')[0])
+    const lon = /Datum [\d.-]+, (-?[\d.]+)/.exec(patternScreen())?.[1]
+    expect(Number(lon)).toBeCloseTo(datum.lon, 2)
+  })
+})
+
+describe('the incident\'s own last known position', () => {
+  const W = { lat: 29.55, lon: -94.75 }
+  const BOAT = { lat: 29.1, lon: -94.1 }
+  beforeEach(() =>
+    useTracker.setState({ fix: { ...BOAT, accuracy: 5, heading: null, speed: null, altitude: null, timestamp: NOW } } as never),
+  )
+
+  it('typed in the wizard: both screens plan around it, never around the boat', () => {
+    put([], incident({ lkp_lat: W.lat, lkp_lng: W.lon, lkp_time: iso(NOW - H), lkp_source: 'gps_device' }))
+    expect(datumScreen()).toContain(at5(W))
+    expect(patternScreen()).toContain(at4(W))
+    expect(patternScreen()).not.toContain(at4(BOAT))
+    expect(html(SearchSteps as never, { current: 'datum' })).toMatch(/Datum<\/span><span class="sr-only">\(done\)/)
+  })
+
+  it('set by command on a search this crew joined: it is used, and it says whose it is', () => {
+    put([], incident({ created_by: 'command', lkp_lat: W.lat, lkp_lng: W.lon, lkp_time: iso(NOW - H) }))
+    expect(patternScreen()).toContain(at4(W))
+    expect(datumScreen()).toContain('Command LKP')
+  })
+})
+
+describe('wind and current', () => {
+  const L = { lat: 29.5, lon: -94.8 }
+
+  it('a current read off a drift marker does not wipe the wind or the water temperature', () => {
+    put([
+      lkp(L.lat, L.lon, NOW - 2 * H, NOW - 2 * H),
+      conditions(NOW - 10 * MIN, { current_toward_deg: 90, current_kts: 1 }),
+      conditions(NOW - 2 * H, { wind_from_deg: 270, wind_kts: 10, current_toward_deg: 90, current_kts: 1, water_temp_c: 20 }),
+    ])
+    // Person in water, 10 kn: leeway 0.011 x 10 + 0.07 = 0.18 kn.
+    expect(datumScreen()).toContain('leeway 0.18 kn')
+    expect(patternScreen()).toContain('Survival window')
+  })
+
+  it('hours adrift with nothing recorded: the drift is said to be missing, not a tight circle', () => {
+    put([lkp(L.lat, L.lon, NOW - 6 * H, NOW - 6 * H)])
+    for (const screen of [datumScreen(), patternScreen()]) {
+      expect(screen).toContain('Drift not included')
+      expect(screen).not.toContain('Datum is tight')
+    }
+    expect(datumScreen()).not.toMatch(/0\.16/)
+  })
+})
+
+describe('a pattern stays where it was laid', () => {
+  const L = { lat: 29.5, lon: -94.8 }
+  const boat = (lat: number, lon: number) =>
+    useTracker.setState({ fix: { lat, lon, accuracy: 5, heading: null, speed: null, altitude: null, timestamp: NOW } } as never)
+  const steer = (lat: number, lon: number) => {
+    const at = { lat, lon }
+    useSearchPlan.getState().start(null, { plan: expandingSquare(at, 0.4, 8, 0), centre: at, centreLabel: 'the datum', covers: '' })
+  }
+
+  it('with no last known position it asks, and never goes around the boat by itself', () => {
+    boat(29.1, -94.1)
+    expect(patternScreen()).toContain('Use my position')
+    expect(patternScreen()).not.toContain('Steer the pattern')
+    // Pressed once; then the boat goes on.
+    useSearchPlan.getState().setOwnCentre(null, { lat: 29.1, lon: -94.1, atMs: NOW, accuracyM: 5 })
+    boat(29.3, -94.3)
+    expect(patternScreen()).toContain('your position at')
+    expect(patternScreen()).toContain(at4({ lat: 29.1, lon: -94.1 }))
+    expect(patternScreen()).not.toContain(at4({ lat: 29.3, lon: -94.3 }))
+    // How far out is the crew's to say: nothing gives it.
+    expect(patternScreen()).toContain('How far out to search')
+    expect(patternScreen()).not.toContain('Steer the pattern')
+    useSearchPlan.getState().setPattern(null, { radius: '0.5' })
+    expect(patternScreen()).toContain('Steer the pattern')
+  })
+
+  it('while the datum drifts on: the point is kept, and the crew is asked', () => {
+    put([
+      lkp(L.lat, L.lon, NOW - 2 * H, NOW - 2 * H),
+      conditions(NOW - 2 * H, { current_toward_deg: 90, current_kts: 1 }),
+    ])
+    // Laid on the datum of an hour ago, 1 NM east of the LKP. It is 2 NM now.
+    const then = projectPosition(L.lat, L.lon, 90, 1)
+    steer(then.lat, then.lon)
+    useSearchPlan.getState().setTarget(3)
+    boat(29.51, -94.79)
+    const screen = patternScreen()
+    expect(screen).toContain('Point 3 of 8')
+    expect(screen).toMatch(/The datum is now 1.00 NM from the middle of this pattern/)
+    expect(screen).toContain('Lay it again')
+    // The steering card comes first, the form is folded away under it.
+    expect(screen.indexOf('Point 3 of 8')).toBeLessThan(screen.indexOf('Plan another pattern'))
+    // Kept: not asked again until it has moved on.
+    useSearchPlan.getState().keep(projectPosition(L.lat, L.lon, 90, 2))
+    expect(patternScreen()).not.toContain('Lay it again')
+  })
+
+  it('says on every other screen that a pattern is being steered', () => {
+    steer(L.lat, L.lon)
+    useSection.setState({ tab: 'clues' } as never)
+    expect(html(PatternSteerBanner as never)).toContain('Start point')
+    useSection.setState({ tab: 'search' } as never)
+    expect(html(PatternSteerBanner as never)).toBe('')
+  })
+})
+
+describe('what the pattern covers', () => {
+  const L = { lat: 29.5, lon: -94.8 }
+  it('forty legs in a wide area: how much they reach, and what would cover it', () => {
+    // 1 kn for 15 h: 4.5 NM of drift error, so about 9.9 NM across.
+    put([lkp(L.lat, L.lon, NOW - 15 * H, NOW - 15 * H), conditions(NOW - 15 * H, { current_toward_deg: 90, current_kts: 1 })])
+    useSearchPlan.getState().setPattern(null, { code: 'PS', spacing: '0.05', hours: '10', speed: '20' })
+    const screen = patternScreen()
+    expect(screen).toContain('Covers 2.00 NM of 9.90 NM across')
+    expect(screen).toMatch(/Covers 2\d % of the area/)
+    expect(screen).toContain('cover the whole area in')
+    expect(screen).not.toContain('Covers the whole area')
+  })
+  it('a plan longer than the crew has is said to be', () => {
+    put([lkp(L.lat, L.lon, NOW - 3 * H, NOW - 3 * H), conditions(NOW - 3 * H, { current_toward_deg: 90, current_kts: 1 })])
+    useSearchPlan.getState().setPattern(null, { code: 'PS', spacing: '0.05', speed: '6' })
+    expect(patternScreen()).toMatch(/This takes \d+ h \d+ min. You have 2 h 0 min/)
+  })
+})
+
+describe('one survival clock', () => {
+  const L = { lat: 29.5, lon: -94.8 }
+  // 55 °F: 1 to 6 hours in the table. Two hours in: up to 4 h left.
+  const warm = (row: Partial<SarRecord> = {}) => [
+    lkp(L.lat, L.lon, NOW - 2 * H, NOW - 2 * H, {}, row),
+    conditions(NOW - H, { water_temp_c: 12.7778 }, row),
+  ]
+  const strip = () => html(SurvivalBanner as never)
+
+  it('the strip and the card say the same, whatever was opened before', () => {
+    put(warm({ incident_id: 'inc' }), incident())
+    expect(strip()).toContain('up to 4 h left')
+    expect(patternScreen()).toContain('Up to 4 h left')
+    expect(strip()).toContain('life jacket not known')
+    useVictims.setState({ people: { inc: [{ id: 'v', incident_id: 'inc', created_at: iso(NOW), has_life_jacket: false, life_jacket_type: 'none', status: 'missing' }] } } as never)
+    // Confirmed none: half the window, 3 h, so one is left.
+    expect(strip()).toContain('up to 1 h left')
+    expect(strip()).toContain('no life jacket')
+    expect(patternScreen()).toContain('Up to 1 h left')
+  })
+
+  it('an answer given on the card reaches the strip', () => {
+    put(warm())
+    useSearchPlan.getState().setJacket(null, 'no')
+    expect(strip()).toContain('up to 1 h left')
+    expect(patternScreen()).toContain('Up to 1 h left')
+  })
+
+  it('without a water temperature the box to type it stays, with its own Save', () => {
+    put([lkp(L.lat, L.lon, NOW - 2 * H, NOW - 2 * H)])
+    expect(strip()).toBe('')
+    expect(patternScreen()).toMatch(/aria-label="Water temperature"[^>]*>.*?Save/)
+    expect(patternScreen()).toContain('Needs the water temperature')
+  })
+
+  it('75 °F water is "3 h or more", not a countdown from 72 hours', () => {
+    put([lkp(L.lat, L.lon, NOW - 4 * H, NOW - 4 * H), conditions(NOW - H, { water_temp_c: 23.8889 })])
+    expect(strip()).toContain('no set limit')
+    expect(patternScreen()).toContain('3 h or more')
+  })
+})

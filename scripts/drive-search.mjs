@@ -3,9 +3,8 @@
  * steering instrument, and the survival banner.
  *
  * Three things here can only be answered in a browser. Whether changing an
- * input actually moves every number that depends on it — the page recomputed
- * its plan but kept the point number it was steering to, which is how "point
- * 9 of 6" appeared. Whether the steering card turns a bearing into an
+ * input actually moves every number that depends on it, while a pattern being
+ * steered stays where it was laid, on every screen. Whether the steering card turns a bearing into an
  * instruction a coxswain can follow without doing arithmetic at the wheel.
  * And whether the survival clock reaches the screens a crew is actually on,
  * rather than the one page they are not looking at.
@@ -21,8 +20,9 @@ const { chromium } = await import('playwright').catch(
 import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { join, extname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const DIST = '/home/user/RescueGPS_NavMate_App/dist'
+const DIST = fileURLToPath(new URL('../dist', import.meta.url))
 const TYPES = { '.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.svg':'image/svg+xml','.webmanifest':'application/manifest+json' }
 const server = createServer(async (req,res)=>{ let p=join(DIST,decodeURIComponent(req.url.split('?')[0]))
   try{ if((await stat(p)).isDirectory()) p=join(p,'index.html') }catch{ p=join(DIST,'index.html') }
@@ -63,7 +63,20 @@ await page.getByRole('button',{name:/^Record LKP$/}).click()
 await page.waitForTimeout(700)
 ok('an LKP is recorded', (await page.locator('body').innerText()).includes('LKP'))
 
-await page.getByLabel(/Water temperature/i).fill('55')
+// The box used to vanish after one digit, and 55 became 5 °F.
+await openTab(/^Search pattern\b/)
+await page.getByLabel(/^Water temperature$/i).pressSequentially('55', { delay: 80 })
+ok('both digits of the water temperature go in the box',
+   await page.getByLabel(/^Water temperature$/i).inputValue() === '55')
+await page.getByRole('button',{name:/^Save$/}).click()
+await page.waitForTimeout(700)
+
+// Wind and current on their own: the water temperature must stay.
+await openTab(/^Search datum\b/)
+await page.getByLabel(/Wind from/i).first().fill('270')
+await page.getByLabel(/Wind speed/i).first().fill('10')
+await page.getByLabel(/Current toward/i).first().fill('90')
+await page.getByLabel(/Current speed/i).first().fill('1')
 await page.getByRole('button',{name:/^Record conditions$/}).click()
 await page.waitForTimeout(700)
 
@@ -73,7 +86,7 @@ await page.waitForTimeout(700)
  * from — a banner that only appeared beside its own inputs would pass a
  * sloppier check and be useless.
  */
-const banner = () => page.getByRole('status').filter({ hasText: /Survival window|Past the survival estimate/ })
+const banner = () => page.getByRole('status').filter({ hasText: /Survival: |Past the survival window/ })
 await openTab(/^Home\b/)
 ok('the survival clock is on a page that is not the one it was typed on',
    await banner().count() > 0,
@@ -83,7 +96,7 @@ ok('and it says the water temperature it is working from',
    (await banner().first().textContent() ?? '').trim())
 // Nobody has said there is a life jacket, and the estimate must not assume one.
 ok('with the life jacket reported as unknown rather than assumed',
-   /PFD unknown/.test(await banner().first().textContent() ?? ''))
+   /life jacket not known/.test(await banner().first().textContent() ?? ''))
 
 const footerBottom = await page.evaluate(() => {
   const el = document.querySelector('.safe-bottom')
@@ -187,8 +200,8 @@ await page.getByRole('button',{name:/Hide upcoming turns/i}).click()
 await page.waitForTimeout(300)
 
 /*
- * The bug this exists for: re-plan while steering and the point number stayed
- * where it was, counting to a point the new plan does not have.
+ * The bugs this exists for: the pattern was laid again under the boat as time
+ * passed, and leaving the page to log a clue lost it altogether.
  */
 const pointLabel = async () =>
   (await bodyText()).match(/Point (\d+) of (\d+)/)?.slice(1).join(' of ') ?? ''
@@ -197,23 +210,19 @@ await page.waitForTimeout(400)
 await page.getByRole('button',{name:/Skip to next/i}).click()
 await page.waitForTimeout(400)
 const movedOn = await pointLabel()
-/*
- * A different pattern, not a different spacing. Spacing is clamped into a leg
- * count, so two spacings can legitimately produce the same shape — and a
- * check that cannot tell "the plan did not change" from "the steering did not
- * follow it" is testing nothing. Switching the pattern type always changes
- * the shape.
- */
+await openTab(/^Clues\b/)
+ok('another screen says a pattern is being steered', (await bodyText()).includes(`Point ${movedOn}`), movedOn)
+await page.reload({ waitUntil: 'networkidle' })
+await openTab(/^Search pattern\b/)
+ok('and it is still on the same point after that screen and a restart', await pointLabel() === movedOn, await pointLabel())
+
+await page.getByText('Plan another pattern').click()
 await page.getByRole('button',{name:/Parallel track/i}).first().click()
 await page.waitForTimeout(900)
-const afterReplan = await pointLabel()
-const [ptNow, ptOf] = afterReplan.split(' of ').map(Number)
-ok('re-planning the pattern restarts the steering on the new plan',
-   afterReplan !== movedOn && ptNow === 1,
-   `${movedOn} → ${afterReplan}`)
-ok('and never counts to a point the plan does not have',
-   Number.isFinite(ptNow) && Number.isFinite(ptOf) && ptNow <= ptOf,
-   afterReplan)
+ok('planning another pattern leaves the one being steered alone', await pointLabel() === movedOn, await pointLabel())
+await page.getByRole('button',{name:/Steer this one instead/i}).click()
+await page.waitForTimeout(900)
+ok('until it is steered instead, from its start', /To the start point/i.test(await bodyText()))
 
 // --- the units setting actually reaches the screens -------------------------
 /*
@@ -240,6 +249,7 @@ ok('and converts the stored temperature rather than relabelling it',
    /1[23]\s*°C/.test(bannerText), bannerText.trim())
 
 await openTab(/^Search pattern\b/)
+await page.getByText('Plan another pattern').click()
 await page.waitForTimeout(600)
 const afterUnits = await patternText()
 ok('and the pattern distances follow the setting on another screen',

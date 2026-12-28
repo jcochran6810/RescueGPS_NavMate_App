@@ -1,5 +1,5 @@
 /**
- * Cold-water survival clock — the field cut of RescueGPS's USCG/NOAA-aligned
+ * Cold-water survival clock: the field cut of RescueGPS's USCG/NOAA-aligned
  * survivability model (v3.0, three clocks: airway, functional capability,
  * hypothermia).
  *
@@ -7,21 +7,43 @@
  * water temperature, how long the person has been in, and whether they had a
  * life jacket. The full model's other multipliers (age, body, clothing, sea
  * state, activity) need answers a field crew rarely has; leaving them out
- * keeps the clock honest instead of precise-looking.
+ * keeps the clock honest instead of precise-looking. With those answers left
+ * out, both systems give the same figures: the table, the life jackets and
+ * the words for the time left are the command system's
+ * (frontend/src/utils/survival.js, survivalOutlook.js), and
+ * survival.shared.test.ts holds them to it.
  *
  * The governing rule carries over verbatim: drowning kills faster than
- * hypothermia, so airway risk — cold shock, then swim failure — always
+ * hypothermia, so airway risk (cold shock, then swim failure) always
  * outranks the temperature clock. That is why the phase line is shown above
  * the time estimate.
  */
 
+/** Is a life jacket worn? 'unknown' when nobody has said: never read as 'no'. */
 export type PfdStatus = 'yes' | 'no' | 'unknown'
+
+/** The life jacket as both systems keep it (`victims.life_jacket_type`). */
+export type JacketCode =
+  | 'none'
+  | 'type_i'
+  | 'type_ii'
+  | 'type_iii'
+  | 'type_v'
+  | 'inflatable'
+  /** Worn, type not known. */
+  | 'worn'
+  /** A throwable: held, not worn. */
+  | 'type_iv'
+  | 'unknown'
 
 /**
  * USCG baseline exhaustion/survival windows by water temperature, minutes.
- * Rows are upper bounds in °F, matched first-fit — RescueGPS's
- * SURVIVAL_TABLE, carried unchanged.
+ * Rows are upper bounds in °F, matched first-fit. RescueGPS's SURVIVAL_TABLE,
+ * carried unchanged. Infinity is the table's "indefinite": 70 to 80 °F reads
+ * "exhaustion 3 to 12 hours, survival 3 hours to indefinite", and above that
+ * both are indefinite.
  */
+const NO_LIMIT = Number.POSITIVE_INFINITY
 const BASELINE: {
   maxTempF: number
   exhaustionMin: number
@@ -34,18 +56,61 @@ const BASELINE: {
   { maxTempF: 50, exhaustionMin: 30, exhaustionMax: 60, survivalMin: 60, survivalMax: 180 },
   { maxTempF: 60, exhaustionMin: 60, exhaustionMax: 120, survivalMin: 60, survivalMax: 360 },
   { maxTempF: 70, exhaustionMin: 120, exhaustionMax: 420, survivalMin: 120, survivalMax: 2400 },
-  { maxTempF: 80, exhaustionMin: 120, exhaustionMax: 720, survivalMin: 180, survivalMax: 4320 },
+  { maxTempF: 80, exhaustionMin: 180, exhaustionMax: 720, survivalMin: 180, survivalMax: NO_LIMIT },
+  { maxTempF: NO_LIMIT, exhaustionMin: NO_LIMIT, exhaustionMax: NO_LIMIT, survivalMin: NO_LIMIT, survivalMax: NO_LIMIT },
 ]
 
 /**
- * PFD multipliers from the same model: a confirmed life jacket buys survival
- * time (type II figure); confirmed none halves it and cuts functional time
- * to 0.55; unknown stays neutral rather than guessing either way.
+ * What a life jacket does to the window, from the same model: a confirmed one
+ * of a known type stretches it, confirmed none halves it and cuts the time
+ * they can help themselves to 0.55. These are RescueGPS estimates, not
+ * published figures. Everything else stays at 1: a jacket whose type is not
+ * known has no figure of its own, and "nobody has said" is neither a yes nor
+ * a no.
  */
-const PFD_MULT: Record<PfdStatus, { functional: number; survival: number }> = {
-  yes: { functional: 1.0, survival: 1.2 },
-  no: { functional: 0.55, survival: 0.5 },
-  unknown: { functional: 1.0, survival: 1.0 },
+const JACKET_MULT: Record<JacketCode, { functional: number; survival: number }> = {
+  none: { functional: 0.55, survival: 0.5 },
+  type_i: { functional: 1, survival: 1.3 },
+  type_ii: { functional: 1, survival: 1.2 },
+  type_iii: { functional: 1, survival: 1.15 },
+  type_v: { functional: 1, survival: 1 },
+  inflatable: { functional: 1, survival: 1 },
+  worn: { functional: 1, survival: 1 },
+  type_iv: { functional: 1, survival: 1 },
+  unknown: { functional: 1, survival: 1 },
+}
+
+const WORN = new Set<JacketCode>(['type_i', 'type_ii', 'type_iii', 'type_v', 'inflatable', 'worn'])
+
+/** Worn, not worn, or nobody has said. */
+export const pfdOf = (jacket: JacketCode): PfdStatus =>
+  jacket === 'none' ? 'no' : WORN.has(jacket) ? 'yes' : 'unknown'
+
+/**
+ * The life jacket of a `victims` row, read the way the command system reads
+ * it. `has_life_jacket` alone cannot say "no": it starts at false for
+ * everybody nobody was asked about. "No" is false together with the type
+ * 'none'. Two answers that disagree are 'unknown'.
+ */
+export function jacketOf(row: object): JacketCode {
+  const { has_life_jacket: has, life_jacket_type } = row as { has_life_jacket?: unknown; life_jacket_type?: unknown }
+  const type = String(life_jacket_type ?? '') as JacketCode
+  if (type === 'none') return has === true ? 'unknown' : 'none'
+  if (type === 'type_iv') return has === false ? 'unknown' : 'type_iv'
+  if (WORN.has(type) && type !== 'worn') return has === false ? 'unknown' : type
+  return has === true ? 'worn' : 'unknown'
+}
+
+/** The columns an answer is kept in, together. */
+export function jacketColumns(
+  answer: PfdStatus,
+  before: object = {},
+): { has_life_jacket: boolean; life_jacket_type: string } {
+  if (answer === 'no') return { has_life_jacket: false, life_jacket_type: 'none' }
+  const type = String((before as { life_jacket_type?: unknown }).life_jacket_type ?? '')
+  return answer === 'yes'
+    ? { has_life_jacket: true, life_jacket_type: type === 'none' ? '' : type }
+    : { has_life_jacket: false, life_jacket_type: '' }
 }
 
 export type ImmersionPhase =
@@ -67,24 +132,35 @@ export interface SurvivalEstimate {
   functionalMax: number
   survivalMin: number
   survivalMax: number
-  /** Midpoint survival estimate, minutes — the countdown number. */
-  estimateMinutes: number
-  /** Minutes left of the midpoint estimate. ≤ 0 means past it — which is a
-   *  reason to keep searching with urgency, not to stop. */
+  /**
+   * Minutes to the long end of the window, as command counts it. 0 means past
+   * it, which is a reason to keep searching with urgency, not to stop.
+   * Infinity: the table gives no end.
+   */
   remainingMinutes: number
+  window: SurvivalWindow
 }
+
+/** Where the time in the water falls in the survival window. */
+export type SurvivalWindow =
+  /** Before its short end. */
+  | 'within'
+  /** Between its short and long end. */
+  | 'inside'
+  /** Beyond its long end. */
+  | 'past'
+  /** Past the short end of a window with no long end. */
+  | 'open_ended'
+  /** Water this warm has no limit in the table at all. */
+  | 'no_limit'
 
 const PHASE_LABELS: Record<ImmersionPhase, string> = {
-  cold_shock: 'Cold shock (0–3 min) — gasping and panic; drowning risk peaks',
-  swim_failure: 'Swim failure (3–30 min) — limbs fail long before core cools',
-  hypothermia: 'Hypothermia phase (30 min +) — core temperature now falling',
-  beyond_estimate: 'Beyond the estimate — people have survived far longer',
+  cold_shock: 'Cold shock (first 3 minutes): gasping and panic. The risk of drowning is highest now.',
+  swim_failure: 'Swim failure (3 to 30 minutes): arms and legs give out long before the body cools.',
+  hypothermia: 'After 30 minutes: the body itself is cooling.',
+  beyond_estimate: 'Past the window. People have lived far longer: keep searching.',
 }
 
-/**
- * The survival clock. `elapsedMinutes` is time since the person went in —
- * normally now minus the LKP time.
- */
 /**
  * Celsius to Fahrenheit, and back.
  *
@@ -107,48 +183,51 @@ export function fToC(f: number): number {
   return ((f - 32) * 5) / 9
 }
 
+/** The survival clock. `elapsedMinutes` is time since the person went in. */
 export function survivalEstimate(input: {
   waterTempC: number
   elapsedMinutes: number
-  pfd: PfdStatus
+  jacket: JacketCode
 }): SurvivalEstimate {
-  const waterTempF = cToF(input.waterTempC)
+  // Rounded, so that 40 °F typed and stored in Celsius is still 40 °F and
+  // not a hair over it, in the next row of the table.
+  const waterTempF = Math.round(cToF(input.waterTempC) * 100) / 100
   const coldWater = waterTempF < 77
+  const row = BASELINE.find((r) => waterTempF <= r.maxTempF)!
 
-  const row =
-    BASELINE.find((r) => waterTempF <= r.maxTempF) ?? {
-      maxTempF: Number.POSITIVE_INFINITY,
-      exhaustionMin: Number.POSITIVE_INFINITY,
-      exhaustionMax: Number.POSITIVE_INFINITY,
-      survivalMin: Number.POSITIVE_INFINITY,
-      survivalMax: Number.POSITIVE_INFINITY,
-    }
-
-  const mult = PFD_MULT[input.pfd]
+  const mult = JACKET_MULT[input.jacket]
   const functionalMin = Math.round(row.exhaustionMin * mult.functional)
   const functionalMax = Math.round(row.exhaustionMax * mult.functional)
   const survivalMin = Math.round(row.survivalMin * mult.survival)
   const survivalMax = Math.round(row.survivalMax * mult.survival)
-  const estimateMinutes = Math.round((survivalMin + survivalMax) / 2)
 
   const elapsed = Math.max(0, input.elapsedMinutes)
-  let phase: ImmersionPhase
-  if (elapsed > estimateMinutes && Number.isFinite(estimateMinutes)) {
-    phase = 'beyond_estimate'
-  } else if (coldWater && elapsed <= 3) {
-    phase = 'cold_shock'
-  } else if (coldWater && elapsed <= 30) {
-    phase = 'swim_failure'
-  } else {
-    phase = 'hypothermia'
-  }
+  const window: SurvivalWindow =
+    survivalMin === NO_LIMIT
+      ? 'no_limit'
+      : elapsed < survivalMin
+        ? 'within'
+        : survivalMax === NO_LIMIT
+          ? 'open_ended'
+          : elapsed > survivalMax
+            ? 'past'
+            : 'inside'
 
-  // Drowning beats hypothermia: in the early phases — and any time there is
-  // confirmed no PFD in cold water — the airway is the primary threat.
+  const phase: ImmersionPhase =
+    window === 'past'
+      ? 'beyond_estimate'
+      : coldWater && elapsed <= 3
+        ? 'cold_shock'
+        : coldWater && elapsed <= 30
+          ? 'swim_failure'
+          : 'hypothermia'
+
+  // Drowning beats hypothermia: in the early phases, and any time there is
+  // confirmed no life jacket in cold water, the airway is the primary threat.
   const primaryThreat: SurvivalEstimate['primaryThreat'] =
     phase === 'cold_shock' ||
     phase === 'swim_failure' ||
-    (coldWater && input.pfd === 'no')
+    (coldWater && input.jacket === 'none')
       ? 'drowning'
       : waterTempF >= 80
         ? 'exposure'
@@ -158,24 +237,48 @@ export function survivalEstimate(input: {
     waterTempF,
     coldWater,
     phase,
-    phaseLabel: PHASE_LABELS[phase],
+    phaseLabel:
+      phase === 'hypothermia' && !coldWater
+        ? 'Warm water: tiredness and thirst come before cold.'
+        : PHASE_LABELS[phase],
     primaryThreat,
     functionalMin,
     functionalMax,
     survivalMin,
     survivalMax,
-    estimateMinutes,
-    remainingMinutes: Number.isFinite(estimateMinutes)
-      ? estimateMinutes - elapsed
-      : Number.POSITIVE_INFINITY,
+    remainingMinutes: Math.max(0, survivalMax - elapsed),
+    window,
   }
+}
+
+/** The time left, in the words the command system uses. */
+export function timeLeftText(est: SurvivalEstimate, elapsedMinutes: number): string {
+  switch (est.window) {
+    case 'past':
+      return 'Past the window'
+    case 'no_limit':
+    case 'open_ended':
+      return 'No set limit'
+    default:
+      return Number.isFinite(est.remainingMinutes)
+        ? `Up to ${formatSurvivalMinutes(est.remainingMinutes)} left`
+        : `At least ${formatSurvivalMinutes(est.survivalMin - Math.max(0, elapsedMinutes))} more`
+  }
+}
+
+/** "1 h to 6 h", "3 h or more", "no practical limit". */
+export function formatSurvivalRange(min: number, max: number): string {
+  if (!Number.isFinite(min)) return 'no practical limit'
+  return Number.isFinite(max)
+    ? `${formatSurvivalMinutes(min)} to ${formatSurvivalMinutes(max)}`
+    : `${formatSurvivalMinutes(min)} or more`
 }
 
 /** Minutes as "about 2 h", "45 min", "no practical limit". */
 export function formatSurvivalMinutes(min: number): string {
   if (!Number.isFinite(min)) return 'no practical limit'
-  if (min < 60) return `${Math.max(0, Math.round(min))} min`
+  if (Math.round(min) < 60) return `${Math.max(0, Math.round(min))} min`
   const h = min / 60
-  if (h < 10) return `${h.toFixed(h < 3 ? 1 : 0)} h`
-  return `${Math.round(h)} h`
+  // Tenths only where they mean something, and never "1.0 h".
+  return `${h < 3 ? Number(h.toFixed(1)) : Math.round(h)} h`
 }
