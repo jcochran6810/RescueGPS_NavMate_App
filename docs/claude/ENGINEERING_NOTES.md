@@ -302,3 +302,33 @@ The rules every session needs stayed in CLAUDE.md.
 - **Day or night is read from the sun, not the clock.** `isDaylight`
   (`src/lib/sun.ts`) takes its height at that moment and place, so a phone set to
   another zone, and a place where it does not set, are both right.
+- **Everything pressed is 44 px, and one rule sees to it.** `src/index.css` sets
+  the smallest height and width of every button, select and file input outside
+  Tailwind's layers, so a size class cannot make one smaller. `short:` is a phone
+  held sideways: bars slim, maps no higher than what is left. The bottom bar is
+  in the flow of the page, so nothing needs to leave room for it.
+  `scripts/drive-screens.mjs` measures all of this in a browser on four sizes.
+- **A number a person types is read by `readNumber`** (`src/lib/typedNumber.ts`):
+  "1,5" is one and a half, "1,500" is asked about, words are not zero. A value no
+  sea has is asked about by `askAboutConditions`, never changed.
+- **The waypoints of a search are command's too.** Command saves one with the
+  search and no team. A screen that lists or picks waypoints asks
+  `useWaypointsHere`, never the team filter alone.
+- **A clue says how its place is known.** `position_source` is `gps`, `map` or
+  `typed`; the last two are estimates and the description says so
+  (`src/lib/clues.ts`). A clue without a place keeps asking for one.
+- **A task for any crew is taken on the server, not in the queue.** `take`
+  (`src/store/useAssignments.ts`) calls `navmate_take_task`
+  (`database/integration/s76d_nav_take_a_task.sql`), where one statement decides
+  who has it. Out of signal two crews would both believe it is theirs, so it is
+  never kept to send later.
+- **KML writes longitude first.** `src/lib/kmlImport.ts` reads it through the same
+  strict parser as every other file; lines follow the rule for GPX above. Areas
+  are counted and said, not read.
+- **A photo has no place or time of its own.** The strip under a saved one
+  (`src/lib/photoExport.ts`) says whose they are, the waypoint's or the clue's.
+- **The track is sent by the app, not the page.** Android slows the page's
+  network after about five minutes with the screen off. `src/lib/pocketFetch.ts`
+  takes the track and the hourly sign-in renewal past it, and answers like
+  `fetch`, "Failed to fetch" included, because the queues tell no signal from a
+  refusal by it. Nothing else goes that way.
