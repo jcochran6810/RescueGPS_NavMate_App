@@ -68,6 +68,41 @@ describe('a plan belongs to one search and one person', () => {
     state().bindSearch('inc')
     expect(state().run).not.toBeNull()
   })
+  it('made with no incident days ago, it stays out of today\'s search', () => {
+    // A pattern from a training day, and its "life jacket: yes".
+    const day = 24 * 3_600_000
+    vi.useFakeTimers({ now: Date.parse('2026-12-20T10:00:00Z') })
+    try {
+      for (const next of ['inc', null]) {
+        state().setJacket(null, 'yes')
+        go(null)
+        vi.advanceTimersByTime(day - 60_000)
+        state().bindSearch(next)
+        expect(state()).toMatchObject({ jacket: 'yes', run: { target: 0 } })
+        state().reset()
+        state().setJacket(null, 'yes')
+        go(null)
+        vi.advanceTimersByTime(day + 60_000)
+        state().bindSearch(next)
+        expect(state()).toMatchObject({ searchId: next, jacket: null, run: null })
+        state().reset()
+      }
+      // Opening the app is not using the plan, and a new choice does not bring an old one back.
+      state().setJacket(null, 'yes')
+      vi.advanceTimersByTime(day / 2)
+      state().bindSearch(null)
+      vi.advanceTimersByTime(day)
+      state().setPattern(null, { spacing: '0.2' })
+      expect(state()).toMatchObject({ jacket: null, pattern: { spacing: '0.2' } })
+      // A search that is open may run for days.
+      go('long')
+      vi.advanceTimersByTime(5 * day)
+      state().bindSearch('long')
+      expect(state().run).not.toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
   it('another search, or the end of this one, clears it', () => {
     for (const next of ['other', null]) {
       go('inc')

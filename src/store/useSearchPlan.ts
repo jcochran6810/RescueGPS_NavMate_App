@@ -92,6 +92,8 @@ interface SearchPlanState {
   jacket: PfdStatus | null
   pattern: PatternChoices
   run: PatternRun | null
+  /** The last time this plan was made or changed. */
+  changedMs: number | null
 
   /** The search this phone is on now. A plan made before it was opened goes with it. */
   bindSearch: (searchId: string | null) => void
@@ -115,27 +117,37 @@ const BLANK = {
   jacket: null as PfdStatus | null,
   pattern: NO_CHOICES,
   run: null as PatternRun | null,
+  changedMs: null as number | null,
 }
 
 /** Is what is stored for the search on screen? A plan from before any incident is. */
 export const isFor = (stored: string | null, searchId: string | null) => stored === searchId || stored === null
 
+/** A plan made with no incident open is for that day's search, like its records (lib/adopt). */
+const LOOSE_PLAN_MS = 24 * 3_600_000
+
 export const useSearchPlan = create<SearchPlanState>()(
   persist(
     (set, get) => {
+      const tooOld = () => {
+        const { searchId, changedMs } = get()
+        return searchId === null && Date.now() - (changedMs ?? 0) > LOOSE_PLAN_MS
+      }
       /** The stored plan if it is for this search, else an empty one for it. */
       const base = (searchId: string | null) => {
-        const s = get()
-        return isFor(s.searchId, searchId)
-          ? { searchId, lkpChoice: s.lkpChoice, ownCentre: s.ownCentre, jacket: s.jacket, pattern: s.pattern, run: s.run }
+        const { lkpChoice, ownCentre, jacket, pattern, run, changedMs, ...s } = get()
+        return isFor(s.searchId, searchId) && !tooOld()
+          ? { searchId, lkpChoice, ownCentre, jacket, pattern, run, changedMs }
           : { ...BLANK, searchId }
       }
+      const write = (searchId: string | null, patch: Partial<SearchPlanState>) =>
+        set({ ...base(searchId), ...patch, changedMs: Date.now() })
       return {
         ownerId: null,
         ...BLANK,
 
         bindSearch: (searchId) => {
-          if (get().searchId !== searchId) set(base(searchId))
+          if (get().searchId !== searchId || tooOld()) set(base(searchId))
         },
         bindOwner: (uid) => {
           const owner = get().ownerId
@@ -144,31 +156,29 @@ export const useSearchPlan = create<SearchPlanState>()(
         },
 
         setLkpChoice: (searchId, patch) => {
-          const b = base(searchId)
-          set({ ...b, lkpChoice: { ...b.lkpChoice, ...patch } })
+          write(searchId, { lkpChoice: { ...base(searchId).lkpChoice, ...patch } })
         },
-        setOwnCentre: (searchId, at) => set({ ...base(searchId), ownCentre: at }),
-        setJacket: (searchId, answer) => set({ ...base(searchId), jacket: answer }),
+        setOwnCentre: (searchId, at) => write(searchId, { ownCentre: at }),
+        setJacket: (searchId, answer) => write(searchId, { jacket: answer }),
         setPattern: (searchId, patch) => {
-          const b = base(searchId)
-          set({ ...b, pattern: { ...b.pattern, ...patch } })
+          write(searchId, { pattern: { ...base(searchId).pattern, ...patch } })
         },
 
         start: (searchId, run) =>
-          set({ ...base(searchId), run: { ...run, target: 0, startedMs: Date.now(), keptAt: null } }),
+          write(searchId, { run: { ...run, target: 0, startedMs: Date.now(), keptAt: null } }),
         setTarget: (i) => {
           const run = get().run
           if (!run) return
-          set({ run: i === null ? null : { ...run, target: Math.max(0, Math.min(i, run.plan.points.length - 1)) } })
+          set({ run: i === null ? null : { ...run, target: Math.max(0, Math.min(i, run.plan.points.length - 1)) }, changedMs: Date.now() })
         },
         keep: (centre) => {
           const run = get().run
-          if (run) set({ run: { ...run, keptAt: { lat: centre.lat, lon: centre.lon } } })
+          if (run) set({ run: { ...run, keptAt: { lat: centre.lat, lon: centre.lon } }, changedMs: Date.now() })
         },
         onFix: (fix, arrivalFt) => {
           const run = get().run
           if (run && shouldAdvance(run.plan, run.target, fix, arrivalFt)) {
-            set({ run: { ...run, target: run.target + 1 } })
+            set({ run: { ...run, target: run.target + 1 }, changedMs: Date.now() })
           }
         },
         reset: () => set({ ...BLANK, ownerId: null }),
@@ -185,6 +195,7 @@ export const useSearchPlan = create<SearchPlanState>()(
         jacket: s.jacket,
         pattern: s.pattern,
         run: s.run,
+        changedMs: s.changedMs,
       }),
     },
   ),
