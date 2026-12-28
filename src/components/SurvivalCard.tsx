@@ -79,6 +79,12 @@ export function SurvivalCard() {
         </EmptyState>
       )}
 
+      {s.suit && est && (
+        <p className="mt-2 rounded-xl bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
+          An immersion suit is recorded. This clock does not count it, so the real time is likely longer than shown.
+        </p>
+      )}
+
       {waterTemp && (
         <p className="tnum mt-2 text-xs text-slate-300">
           Water {fmt.temp(waterTemp.c)},{' '}

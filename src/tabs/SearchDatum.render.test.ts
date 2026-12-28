@@ -445,6 +445,18 @@ describe('one survival clock', () => {
     expect(patternScreen()).toContain('Up to 1 h left')
   })
 
+  it('says that an immersion suit is not counted, on the strip and on the card', () => {
+    put(warm({ incident_id: 'inc' }), incident())
+    const ana = (clothing_type: string) =>
+      useVictims.setState({ people: { inc: [{ id: 'v', incident_id: 'inc', created_at: iso(NOW), clothing_type, status: 'missing' }] } } as never)
+    ana('light')
+    expect(strip() + patternScreen()).not.toContain('mmersion suit')
+    ana('immersion_suit')
+    expect(strip()).toContain('Immersion suit not counted: likely longer')
+    expect(patternScreen()).toContain('An immersion suit is recorded. This clock does not count it')
+    expect(strip()).toContain('up to 4 h left')
+  })
+
   it('an answer given on the card reaches the strip', () => {
     put(warm())
     useSearchPlan.getState().setJacket(null, 'no')

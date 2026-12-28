@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { phoneStorage } from '@/lib/phoneStorage'
 import { supabase, errorMessage } from '@/lib/supabase'
-import { prependFrom, setAsideFor, takeUnsent } from '@/lib/accountStash'
+import { mapOf, prependFrom, setAsideFor, takeUnsent } from '@/lib/accountStash'
 import { currentUserId, signedInId } from '@/lib/currentUser'
 import { newId } from '@/lib/newId'
 import { briefly, drain, putBack, thrownAway, type FailedOp as Failed } from '@/lib/opQueue'
@@ -47,7 +47,11 @@ interface VictimState {
   failed: FailedOp[]
   syncing: boolean
   ownerId: string | null
+  /** What was typed on a person's form and not saved, by `formKey`. Never sent. */
+  typed: Record<string, Partial<VictimDraft>>
 
+  /** Keep what is on a form, or with nothing in it let go of it. */
+  keepTyped: (key: string, typed: Partial<VictimDraft>) => void
   /**
    * False when nobody is signed in and nothing was kept. `firstOnIt`: this
    * phone just opened the incident, so nobody else is on the list.
@@ -61,6 +65,9 @@ interface VictimState {
   discardFailed: () => void
   clearLocal: () => void
 }
+
+/** The form of one person on a search, or of the next one to be added. */
+export const formKey = (incidentId: string, personId: string | null) => `${incidentId}:${personId ?? 'new'}`
 
 const online = () => typeof navigator === 'undefined' || navigator.onLine
 
@@ -187,6 +194,13 @@ export const useVictims = create<VictimState>()(
       failed: [],
       syncing: false,
       ownerId: null,
+      typed: {},
+
+      keepTyped: (key, typed) => {
+        const rest = { ...get().typed }
+        delete rest[key]
+        set({ typed: Object.keys(typed).length > 0 ? { ...rest, [key]: typed } : rest })
+      },
 
       add: async (incidentId, rows, firstOnIt = false) => {
         const uid = await currentUserId()
@@ -260,6 +274,9 @@ export const useVictims = create<VictimState>()(
                 // Corrected on the server instead of added: `send` has shown it.
                 ...(op.kind === 'create' && known ? {} : { [incidentId]: applyOps(list, [here], incidentId) }),
               },
+              typed: get().typed[formKey(incidentId, rowOf(op))] && rowOf(op) !== id
+                ? Object.fromEntries(Object.entries(get().typed).map(([k, v]) => [k === formKey(incidentId, rowOf(op)) ? formKey(incidentId, id) : k, v]))
+                : get().typed,
               // Later corrections go to the person it turned out to be.
               pending: get().pending.map((p) => (p !== op && p.kind === 'update' && p.id === rowOf(op) && p.id !== id ? { ...p, id } : p)),
             })
@@ -281,14 +298,14 @@ export const useVictims = create<VictimState>()(
 
       clearLocal: () => {
         entered.clear()
-        set({ people: {}, pending: [], failed: [], ownerId: null })
+        set({ people: {}, pending: [], failed: [], ownerId: null, typed: {} })
       },
     }),
     {
       name: 'navmate.victims.v1',
       version: 1,
       storage: createJSONStorage(() => phoneStorage),
-      partialize: (s) => ({ people: s.people, pending: s.pending, failed: s.failed, ownerId: s.ownerId }),
+      partialize: (s) => ({ people: s.people, pending: s.pending, failed: s.failed, ownerId: s.ownerId, typed: s.typed }),
       migrate: (stored, version) => (version === 0 ? fromOneDraftPerIncident(stored) : (stored as VictimState)) as VictimState,
     },
   ),
@@ -298,14 +315,20 @@ export const useVictims = create<VictimState>()(
 function takeOver(uid: string): boolean {
   const s = useVictims.getState()
   if (s.ownerId && s.ownerId !== uid) {
-    if (!setAsideFor('victims', s.ownerId, { pending: s.pending, failed: s.failed })) return false
+    if (!setAsideFor('victims', s.ownerId, { pending: s.pending, failed: s.failed, typed: s.typed })) return false
     s.clearLocal()
   }
   const back = takeUnsent('victims', uid)
   const now = useVictims.getState()
   useVictims.setState({
     ownerId: uid,
-    ...(back ? { pending: prependFrom(back, 'pending', now.pending), failed: prependFrom(back, 'failed', now.failed) } : {}),
+    ...(back
+      ? {
+          pending: prependFrom(back, 'pending', now.pending),
+          failed: prependFrom(back, 'failed', now.failed),
+          typed: { ...mapOf<Partial<VictimDraft>>(back, 'typed'), ...now.typed },
+        }
+      : {}),
   })
   return true
 }

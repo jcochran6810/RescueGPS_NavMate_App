@@ -12,7 +12,7 @@ import {
 } from '@/lib/survival'
 import { commandConditions } from '@/lib/commandConditions'
 import { wentInMs } from '@/lib/searchDatum'
-import { inTheWater, leastTime, type VictimRow } from '@/lib/victim'
+import { inSuits, inTheWater, leastTime, type VictimRow } from '@/lib/victim'
 import { isFor, useSearchPlan } from '@/store/useSearchPlan'
 import { useCommandConditions } from '@/store/useCommandConditions'
 import { useVictims } from '@/store/useVictims'
@@ -28,6 +28,8 @@ export interface SurvivalPicture {
   /** Minutes in the water; null while `since` is not known or lies more than a minute ahead. */
   elapsedMin: number | null
   jacket: JacketCode
+  /** An immersion suit is recorded, which this clock does not count: the time shown is short. */
+  suit: boolean
   /** Whose time this is, when there are several people. */
   who: string | null
   estimate: SurvivalEstimate | null
@@ -90,6 +92,7 @@ export function useSurvival(nowMs: number): SurvivalPicture {
       since,
       elapsedMin,
       jacket,
+      suit: inSuits(people),
       who: least?.who ?? null,
       estimate,
       left: estimate ? timeLeftText(estimate, elapsedMin!) : null,

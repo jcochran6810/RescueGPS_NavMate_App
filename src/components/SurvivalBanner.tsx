@@ -47,6 +47,7 @@ export function SurvivalBanner() {
         <span className="font-semibold">
           {past ? 'Past the survival window. Keep searching' : `Survival: ${s.left.toLowerCase()}`}
           {s.who && <span className="block text-[11px] font-normal">For {s.who}</span>}
+          {s.suit && <span className="block text-[11px] font-normal">Immersion suit not counted: likely longer</span>}
         </span>
         <span className="tnum shrink-0 text-right text-[11px] opacity-80">
           Water {fmt.temp(s.waterTemp.c)}

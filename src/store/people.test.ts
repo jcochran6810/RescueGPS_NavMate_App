@@ -3,10 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/supabase', async () => (await import('@/test/fakeServer')).supabaseModule())
 
 import { ME, server, type Asked } from '@/test/fakeServer'
-import { draftOf, EMPTY_VICTIM, foundOf, foundPatch, leastTime, victimChanges, victimRow, victimSummary, type VictimRow } from '@/lib/victim'
+import { draftOf, EMPTY_VICTIM, foundOf, foundPatch, inSuits, leastTime, typedOn, victimChanges, victimRow, victimSummary, type VictimRow } from '@/lib/victim'
 import { incidentHandoff } from '@/lib/incident'
 import { useAuth } from './useAuth'
-import { peopleOf, takeOldWizardQueue, useVictims } from './useVictims'
+import { formKey, peopleOf, takeOldWizardQueue, useVictims } from './useVictims'
 
 /**
  * Everybody being looked for is on the phone, not only the first person
@@ -301,6 +301,73 @@ describe('what an older version of the app left on the phone', () => {
     expect(localStorage.getItem('navmate-wizard-victims')).toBeNull()
     await useVictims.getState().flush()
     expect(table.map((r) => r.id)).toEqual(['1', '2'])
+  })
+})
+
+describe('a form that was closed by the back button or a stray tap', () => {
+  const key = formKey(INC, '1')
+  const typed = () => useVictims.getState().typed
+
+  it('keeps what was typed, also after the app was closed, and sends none of it', async () => {
+    table = [row('1', 'Ana')]
+    await load()
+    const opened = draftOf(people()[0])
+    useVictims.getState().keepTyped(key, typedOn(opened, { ...opened, hair_color: 'grey, long' }))
+    expect(typed()).toEqual({ [key]: { hair_color: 'grey, long' } })
+    expect(JSON.parse(localStorage.getItem('navmate.victims.v1')!).state.typed).toEqual({ [key]: { hair_color: 'grey, long' } })
+    await useVictims.getState().flush()
+    expect(server.asked.filter((a) => a.method !== 'GET')).toEqual([])
+  })
+
+  it('opens again over what command has put there since', async () => {
+    table = [row('1', 'Ana')]
+    await load()
+    const opened = draftOf(people()[0])
+    useVictims.getState().keepTyped(key, typedOn(opened, { ...opened, hair_color: 'grey' }))
+    table = [row('1', 'Ana', { age: 41 })]
+    await load()
+    const now = draftOf(people()[0])
+    const again = { ...now, ...typed()[key] }
+    expect(again).toMatchObject({ name: 'Ana', age: '41', hair_color: 'grey' })
+    expect(victimChanges(now, again)).toEqual({ hair_color: 'grey' })
+  })
+
+  it('a box put back as it was is not a change', () => {
+    const opened = { ...EMPTY_VICTIM, name: 'Ana' }
+    useVictims.getState().keepTyped(key, typedOn(opened, { ...opened }))
+    expect(typed()).toEqual({})
+  })
+
+  it('stays with the person who typed it when the phone is handed over', async () => {
+    useVictims.setState({ ownerId: 'someone-else', typed: { [key]: { hair_color: 'grey' } } })
+    await load()
+    expect(typed()).toEqual({})
+    expect(JSON.parse(localStorage.getItem('navmate.stash.victims.someone-else')!).typed).toEqual({ [key]: { hair_color: 'grey' } })
+  })
+
+  it('follows a person who turned out to be on the list already', async () => {
+    signal(false)
+    await useVictims.getState().add(INC, [victimRow({ ...EMPTY_VICTIM, name: 'Ana' }, INC)])
+    const here = people()[0].id
+    useVictims.getState().keepTyped(formKey(INC, here), { hair_color: 'grey' })
+    table = [row('1', 'Ana')]
+    signal(true)
+    await useVictims.getState().flush()
+    expect(typed()).toEqual({ [key]: { hair_color: 'grey' } })
+  })
+})
+
+describe('an immersion suit, which the clock does not count', () => {
+  const p = (name: string, clothing_type: string, over: object = {}) => row('1', name, { clothing_type, ...over })
+  it.each([
+    ['worn by the one person', [p('Ana', 'immersion_suit')], true],
+    ['other clothing', [p('Ana', 'heavy')], false],
+    ['worn by one of two alike: the other has less time', [p('Ana', 'immersion_suit'), p('Ben', 'light')], false],
+    ['worn by the one with the least time', [p('Ana', 'immersion_suit', { life_jacket_type: 'none' }), p('Ben', 'light')], true],
+    ['worn by somebody who is out of the water', [p('Ana', 'immersion_suit', { status: 'rescued' })], false],
+    ['nobody described', [], false],
+  ])('%s', (_what, list, expected) => {
+    expect(inSuits(list as VictimRow[])).toBe(expected)
   })
 })
 

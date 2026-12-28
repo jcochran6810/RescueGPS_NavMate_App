@@ -262,14 +262,40 @@ export const inTheWater = (people: VictimRow[]): VictimRow[] =>
  */
 export function leastTime(people: VictimRow[]): { jacket: JacketCode; who: string | null } | null {
   if (people.length === 0) return { jacket: 'unknown', who: null }
-  const left = inTheWater(people).map((p) => ({ name: personName(p, people.indexOf(p)), jacket: jacketOf(p) }))
-  if (left.length === 0) return null
-  const jacket = LEAST_TIME.find((j) => left.some((p) => p.jacket === j))!
-  const those = left.filter((p) => p.jacket === jacket)
+  const those = withLeastTime(people)
+  if (those.length === 0) return null
   return {
-    jacket,
-    who: people.length === 1 ? null : those.length === 1 ? those[0].name : `${those.length} of ${people.length} people`,
+    jacket: jacketOf(those[0]),
+    who:
+      people.length === 1
+        ? null
+        : those.length === 1
+          ? personName(those[0], people.indexOf(those[0]))
+          : `${those.length} of ${people.length} people`,
   }
+}
+
+/** Those the clock runs for: still in the water, with the least time by their life jacket. */
+function withLeastTime(people: VictimRow[]): VictimRow[] {
+  const left = inTheWater(people)
+  const jacket = LEAST_TIME.find((j) => left.some((p) => jacketOf(p) === j))
+  return left.filter((p) => jacketOf(p) === jacket)
+}
+
+/**
+ * Everybody the clock runs for wears an immersion suit. The clock does not
+ * count clothing, so with one the time shown is short, and the screen says so.
+ */
+export function inSuits(people: VictimRow[]): boolean {
+  const those = withLeastTime(people)
+  return those.length > 0 && those.every((p) => p.clothing_type === 'immersion_suit')
+}
+
+/** What was typed on the form and is not saved: the boxes that differ from what it opened with. */
+export function typedOn(opened: VictimDraft, now: VictimDraft): Partial<VictimDraft> {
+  return Object.fromEntries(
+    Object.entries(now).filter(([k, v]) => v !== opened[k as keyof VictimDraft]),
+  ) as Partial<VictimDraft>
 }
 
 /** Is there anything here worth writing a row for? */

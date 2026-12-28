@@ -7,7 +7,7 @@ import { usePeople } from '@/hooks/usePeople'
 import { useCoordFormat } from '@/store/useCoordFormat'
 import { formatPosition } from '@/lib/coords'
 import { clockOf } from '@/lib/localTime'
-import { useVictims } from '@/store/useVictims'
+import { formKey, useVictims } from '@/store/useVictims'
 import { toast } from '@/store/useToast'
 import {
   BODY_TYPES,
@@ -22,6 +22,7 @@ import {
   hasNote,
   personName,
   statusLabel,
+  typedOn,
   victimChanges,
   victimIsEmpty,
   victimRow,
@@ -49,6 +50,8 @@ import { jacketColumns, jacketOf, pfdOf, type PfdStatus } from '@/lib/survival'
 export function VictimCard({ incidentId }: { incidentId: string }) {
   const people = usePeople(incidentId)
   const load = useVictims((s) => s.load)
+  const typed = useVictims((s) => s.typed)
+  const keepTyped = useVictims((s) => s.keepTyped)
   /** The person whose form is open, or 'new'. */
   const [open, setOpen] = useState<VictimRow | 'new' | null>(null)
   /** The person whose "found" form is open. */
@@ -59,10 +62,26 @@ export function VictimCard({ incidentId }: { incidentId: string }) {
     void load(incidentId)
   }, [incidentId, load])
 
+  const key = open ? formKey(incidentId, open === 'new' ? null : open.id) : ''
+  const onServer = open && open !== 'new' ? draftOf(open) : EMPTY_VICTIM
+  const waiting = typed[formKey(incidentId, null)] !== undefined
+
+  /** Back, or a tap beside the form. Nothing typed is lost, and nothing half typed is sent. */
+  function putDown() {
+    setOpen(null)
+    if (useVictims.getState().typed[key]) toast('Not saved yet. What you typed is kept: open the form again to go on.')
+  }
+
+  function cancel() {
+    if (typed[key] && !confirm('Throw away what you typed?')) return
+    keepTyped(key, {})
+    setOpen(null)
+  }
+
   async function save(draft: VictimDraft) {
     const { add, edit, failed } = useVictims.getState()
     if (open === 'new') {
-      if (victimIsEmpty(draft)) return
+      if (victimIsEmpty(draft)) return cancel()
       if (!(await add(incidentId, [victimRow(draft, incidentId)]))) {
         toast('Not saved. Sign in again first.', 'error')
         return
@@ -70,6 +89,8 @@ export function VictimCard({ incidentId }: { incidentId: string }) {
     } else if (open) {
       await edit(open, victimChanges(draftOf(open), draft))
     }
+    keepTyped(key, {})
+    setOpen(null)
     sayKept(failed.length)
   }
 
@@ -111,6 +132,9 @@ export function VictimCard({ incidentId }: { incidentId: string }) {
                         : 'position not known'}
                     </span>
                   )}
+                  {typed[formKey(incidentId, p.id)] && (
+                    <span className="block text-xs font-semibold text-amber-300">Changes typed here are not saved yet. Tap Edit to go on.</span>
+                  )}
                 </div>
                 <div className="flex shrink-0 gap-2">
                   <button onClick={() => setFinding(p)} aria-label={`${found ? 'Change' : 'Found'}: ${personName(p, i)}`} className={button}>
@@ -126,24 +150,31 @@ export function VictimCard({ incidentId }: { incidentId: string }) {
         </ul>
       ) : (
         <p className="mb-2 text-xs text-slate-400">
-          Clothing colour and whether there is a life jacket are what a
-          searcher scans for; build, clothing weight and swimming ability are
-          what the survival estimate runs on.
+          Clothing colour and a life jacket are what a searcher looks for.
+          The survival clock on this phone counts the life jacket only.
+          Command's also counts age, build and clothing.
+        </p>
+      )}
+      {waiting && (
+        <p className="mt-2 text-xs font-semibold text-amber-300">
+          A description typed here is not saved yet. Nobody else can see it.
         </p>
       )}
       <Button
-        variant={people.length > 0 ? 'ghost' : 'primary'}
+        variant={people.length > 0 && !waiting ? 'ghost' : 'primary'}
         className="mt-2 w-full"
         onClick={() => setOpen('new')}
       >
-        {people.length > 0 ? 'Add another person' : 'Add victim details'}
+        {waiting ? 'Go on with the description' : people.length > 0 ? 'Add another person' : 'Add victim details'}
       </Button>
 
       {open && (
         <VictimSheet
-          initial={open === 'new' ? EMPTY_VICTIM : draftOf(open)}
+          initial={{ ...onServer, ...typed[key] }}
+          onType={(v) => keepTyped(key, typedOn(onServer, v))}
           onSave={save}
-          onDismiss={() => setOpen(null)}
+          onCancel={cancel}
+          onDismiss={putDown}
         />
       )}
       {finding && (
@@ -159,26 +190,33 @@ export function VictimCard({ incidentId }: { incidentId: string }) {
 }
 
 /**
- * The form on its own.
- *
- * `onSave` rather than a hard-wired store write, because this is filled in
- * twice in different circumstances: against an incident that exists, and —
- * more often, since it is what the caller is being asked — while one is being
- * opened, where there is no id to key it on yet. The second case keeps the
- * draft and writes it the moment the incident has an id.
+ * The form on its own. Everything typed goes out through `onType` at once, so
+ * the back button, a tap beside the form or a closed app loses none of it.
+ * `onSave` returns when it is done with the form; `onCancel` gives it up.
  */
-export function VictimSheet({
+function VictimSheet({
   initial,
+  onType,
   onSave,
+  onCancel,
   onDismiss,
 }: {
   initial: VictimDraft
+  onType: (draft: VictimDraft) => void
   onSave: (draft: VictimDraft) => void | Promise<void>
+  onCancel: () => void
   onDismiss: () => void
 }) {
   const [v, setV] = useState<VictimDraft>(initial)
+  /** A second tap while it is being sent would add the person twice. */
+  const [saving, setSaving] = useState(false)
+  const change = (patch: Partial<VictimDraft>) => {
+    const next = { ...v, ...patch }
+    setV(next)
+    onType(next)
+  }
   const set = <K extends keyof VictimDraft>(k: K, value: VictimDraft[K]) =>
-    setV((d) => ({ ...d, [k]: value }))
+    change({ [k]: value })
 
   return (
     <Sheet label="Victim details" onDismiss={onDismiss}>
@@ -299,7 +337,7 @@ export function VictimSheet({
           value={v.clothing_type}
           options={CLOTHING_TYPES}
           onChange={(x) => set('clothing_type', x)}
-          hint="Heavy clothing shortens the survival window; an immersion suit lengthens it."
+          hint="For command's survival estimate. The clock on this phone does not count clothing."
         />
       </div>
 
@@ -310,9 +348,7 @@ export function VictimSheet({
           value={pfdOf(jacketOf(v))}
           options={LIFE_JACKET}
           onChange={(x) => {
-            const jacket = jacketColumns(x as PfdStatus, v)
-            set('has_life_jacket', jacket.has_life_jacket)
-            set('life_jacket_type', jacket.life_jacket_type)
+            change(jacketColumns(x as PfdStatus, v))
           }}
         />
         {v.has_life_jacket && (
@@ -355,14 +391,19 @@ export function VictimSheet({
       </div>
 
       <div className="mt-3 grid grid-cols-2 gap-2">
-        <Button variant="ghost" onClick={onDismiss}>
+        <Button variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
         <Button
           variant="primary"
+          disabled={saving}
           onClick={async () => {
-            await onSave(v)
-            onDismiss()
+            setSaving(true)
+            try {
+              await onSave(v)
+            } finally {
+              setSaving(false)
+            }
           }}
         >
           Save details
