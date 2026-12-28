@@ -223,18 +223,21 @@ export interface SosStatus {
   detail: string
 }
 
+/** The server ended the sign-in: it takes nothing from this phone until there is a new one. */
+const SIGN_IN_FIRST = 'You are signed out, so this phone cannot send it. It goes out when you sign in, at the top of the page.'
+
 /** What the crew is told, in one line and one sentence. */
-export function sosStatus(e: SosEntry, outbox: SosOut[]): SosStatus {
+export function sosStatus(e: SosEntry, outbox: SosOut[], signedOut = false): SosStatus {
   if (e.cancelledAt) {
     return outbox.some((o) => o.sosId === e.id && o.what === 'cancel')
-      ? { tone: 'alert', title: 'False alarm not sent yet', detail: 'Tell command on the radio. This phone keeps trying.' }
+      ? { tone: 'alert', title: 'False alarm not sent yet', detail: `Tell command on the radio. ${signedOut ? SIGN_IN_FIRST : 'This phone keeps trying.'}` }
       : { tone: 'good', title: 'SOS cancelled', detail: 'Command has the message that it was a false alarm. Tell them on the radio as well.' }
   }
   if (!e.sentAt) {
     return {
       tone: 'alert',
       title: 'Not sent yet: call on channel 16 or 911',
-      detail: 'This phone keeps trying to send your SOS. Keep the app open.',
+      detail: signedOut ? SIGN_IN_FIRST : 'This phone keeps trying to send your SOS. Keep the app open.',
     }
   }
   if (e.confirmed) {

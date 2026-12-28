@@ -44,8 +44,9 @@ export function SosBanner() {
   const close = useCallback(() => setOpen(false), [])
   const entry = useMySos()
   const outbox = useSos((s) => s.outbox)
+  const signedOut = useAuth((s) => s.signedOut)
   if (!entry) return null
-  const status = sosStatus(entry, outbox)
+  const status = sosStatus(entry, outbox, signedOut)
   return (
     <>
       <button
@@ -76,6 +77,7 @@ function SosSheet({ onDismiss }: { onDismiss: () => void }) {
   const outbox = useSos((s) => s.outbox)
   const { raise, cancel, hide } = useSos.getState()
   const userId = useAuth((s) => s.user?.id ?? null)
+  const signedOut = useAuth((s) => s.signedOut)
   const fix = useTracker((s) => s.fix)
   // Ticks every second, so what is read outside a hook below keeps up.
   const now = useClock()
@@ -83,7 +85,7 @@ function SosSheet({ onDismiss }: { onDismiss: () => void }) {
   const search = sosSearch()
   const incident = search?.incident
 
-  const status = entry ? sosStatus(entry, outbox) : null
+  const status = entry ? sosStatus(entry, outbox, signedOut) : null
   const nowIso = new Date(now).toISOString()
   const here = fix
     ? positionWords(
@@ -94,15 +96,21 @@ function SosSheet({ onDismiss }: { onDismiss: () => void }) {
     : null
   const about = (
     <div className="mt-3 space-y-1 text-sm text-slate-200">
-      <p>
-        {!incident
-          ? 'No search is open, so it may be that nobody sees it.'
-          : search.ended
-            ? `${incident.incident_number} is over, so it may be that nobody sees it.`
-            : incident.current_ic_id && incident.current_ic_id !== userId
-              ? `Goes to command on ${incident.incident_number}.`
-              : `You are running ${incident.incident_number} yourself, so it may be that nobody else sees it.`}
-      </p>
+      {signedOut ? (
+        <p className="font-semibold text-amber-200">
+          You are signed out. An SOS from this phone reaches nobody until you sign in, at the top of the page.
+        </p>
+      ) : (
+        <p>
+          {!incident
+            ? 'No search is open, so it may be that nobody sees it.'
+            : search.ended
+              ? `${incident.incident_number} is over, so it may be that nobody sees it.`
+              : incident.current_ic_id && incident.current_ic_id !== userId
+                ? `Goes to command on ${incident.incident_number}.`
+                : `You are running ${incident.incident_number} yourself, so it may be that nobody else sees it.`}
+        </p>
+      )}
       <p>
         Your position goes with it:{' '}
         {here ?? 'none yet. The phone looks for one for 8 seconds, then the SOS goes without.'}

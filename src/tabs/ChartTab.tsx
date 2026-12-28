@@ -160,6 +160,7 @@ export function ChartTab() {
   const [base, setBase] = useState<MapBase>('chart')
   const [seamarks, setSeamarks] = useState(true)
   const [editing, setEditing] = useState(false)
+  const [adding, setAdding] = useState(false)
   const mayChange = useMayChange()
   const [showSaved, setShowSaved] = useState(false)
   const savedCount = useSavedRoutes((s) => s.routes.length)
@@ -475,9 +476,19 @@ export function ChartTab() {
         </div>
       )}
 
+      {/* A wrong draft plans a wrong route: a crew that may not change the
+          team's boat can still plan with its own. */}
       {!ourBoat && (
-        <p className="mt-2 text-[11px] text-slate-400">Wrong figures? A team admin can change this boat.</p>
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <p className="text-xs text-slate-400">
+            Wrong figures? A team admin can change this boat. You can add your own and plan with that.
+          </p>
+          <Button variant="ghost" className="shrink-0 px-3" onClick={() => setAdding((v) => !v)}>
+            {adding ? 'Cancel' : 'Add boat'}
+          </Button>
+        </div>
       )}
+      {!ourBoat && adding && <VesselForm key="add" vessel={null} teamId={activeTeamId} onDone={() => setAdding(false)} />}
 
       {((editing && ourBoat) || scopeBoats.length === 0) && (
         <VesselForm

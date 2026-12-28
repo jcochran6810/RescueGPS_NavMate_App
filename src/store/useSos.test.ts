@@ -133,6 +133,15 @@ describe('sending an SOS', () => {
     expect(status().title).toMatch(/^Sent, command has it/)
   })
 
+  it('signed out by the server: says that it cannot go, and what to press', async () => {
+    signal = 'none'
+    await useSos.getState().raise()
+    const told = sosStatus(mine(), useSos.getState().outbox, true)
+    expect(told).toMatchObject({ tone: 'alert', title: 'Not sent yet: call on channel 16 or 911' })
+    expect(told.detail).toMatch(/signed out.*sign in/i)
+    expect(told.detail).not.toMatch(/keeps trying/)
+  })
+
   it('a try that hangs is given up after 10 s and tried again', async () => {
     signal = 'hangs'
     const raised = useSos.getState().raise()
