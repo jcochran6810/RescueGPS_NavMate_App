@@ -80,6 +80,10 @@ const JACKET_MULT: Record<JacketCode, { functional: number; survival: number }> 
   unknown: { functional: 1, survival: 1 },
 }
 
+/** Does this answer change the times? A jacket of no known type adds nothing. */
+export const jacketCounts = (jacket: JacketCode): boolean =>
+  JACKET_MULT[jacket].functional !== 1 || JACKET_MULT[jacket].survival !== 1
+
 const WORN = new Set<JacketCode>(['type_i', 'type_ii', 'type_iii', 'type_v', 'inflatable', 'worn'])
 
 /** Worn, not worn, or nobody has said. */

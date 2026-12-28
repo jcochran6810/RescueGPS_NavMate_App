@@ -4,7 +4,7 @@ import { useFormat } from '@/hooks/useFormat'
 import { useNow } from '@/hooks/useNow'
 import { answerLifeJacket, useSurvival } from '@/hooks/useSurvival'
 import { formatDuration } from '@/lib/geo'
-import { formatSurvivalRange, pfdOf, type PfdStatus } from '@/lib/survival'
+import { formatSurvivalRange, jacketCounts, pfdOf, type PfdStatus } from '@/lib/survival'
 import { TEMP_SUFFIX, tempToCelsius } from '@/lib/units'
 import { useSarRecords } from '@/store/useSarRecords'
 import { goTo } from '@/store/useSection'
@@ -129,7 +129,7 @@ export function SurvivalCard() {
       <p className="mt-2 text-xs text-slate-400">
         {est?.primaryThreat === 'drowning' ? 'Drowning is the danger now, before the cold. ' : ''}
         Coast Guard table for the water temperature
-        {pfd === 'unknown' ? ', with nothing added or taken off for a life jacket' : ', changed for the life jacket answer'}
+        {jacketCounts(s.jacket) ? ', changed for the life jacket answer' : ', with nothing added or taken off for a life jacket'}
         . A planning figure, not a reason to stop. Command also counts clothing,
         age and build where it knows them, so its figure can differ.
       </p>

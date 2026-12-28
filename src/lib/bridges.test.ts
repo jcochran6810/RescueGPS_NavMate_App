@@ -34,8 +34,12 @@ const LAYERS = [
   { id: 6, name: 'Harbor.Cable_Overhead_line', geometryType: 'esriGeometryPolyline' },
 ]
 
+const WATER = rect(-94.86, 29.26, -94.74, 29.34)
+/** For a search that finds no way, which looks at every bit of water: less of it. */
+const LESS_WATER = rect(-94.826, 29.291, -94.774, 29.309)
+
 /** `gaps`: the south and north edge of each opening in the strip of land. */
-async function chart(spans: Span[], gaps = [[29.2985, 29.3015], [29.318, 29.321]], bands = ['harbour']): Promise<ChartFeatures> {
+async function chart(spans: Span[], gaps = [[29.2985, 29.3015], [29.318, 29.321]], bands = ['harbour'], water = WATER): Promise<ChartFeatures> {
   const land: unknown[] = []
   let at = 29.25
   for (const [s, n] of [...gaps, [29.35, 29.35]]) {
@@ -49,7 +53,7 @@ async function chart(spans: Span[], gaps = [[29.2985, 29.3015], [29.318, 29.321]
       if (url.includes('/layers?')) return { layers: LAYERS }
       const id = Number(/\/(\d+)\/query/.exec(url)?.[1])
       const layer = LAYERS.find((l) => l.id === id)!.name
-      if (id === 1) return { features: [poly(rect(-94.86, 29.26, -94.74, 29.34), { DRVAL1: 5 })] }
+      if (id === 1) return { features: [poly(water, { DRVAL1: 5 })] }
       if (id === 2) return { features: land }
       return {
         features: spans
@@ -106,7 +110,7 @@ describe('a bridge the boat does not fit under', () => {
   })
 
   it('says so when it is the only way, instead of a bare "no route"', async () => {
-    const plan = planRoute(boat(await chart([bridge({ VERCLR: 3, OBJNAM: 'Cut Road Bridge' })], [[29.2985, 29.3015]])))
+    const plan = planRoute(boat(await chart([bridge({ VERCLR: 3, OBJNAM: 'Cut Road Bridge' })], [[29.2985, 29.3015]], undefined, LESS_WATER)))
     expect(plan.source).toBe('none')
     expect(plan.points).toHaveLength(0)
     expect(plan.failure).toBe(
@@ -117,7 +121,7 @@ describe('a bridge the boat does not fit under', () => {
   })
 
   it('still gives the ordinary reason when no bridge is in the way', async () => {
-    const plan = planRoute(boat(await chart([bridge({ VERCLR: 3 })], [])))
+    const plan = planRoute(boat(await chart([bridge({ VERCLR: 3 })], [], undefined, LESS_WATER)))
     expect(plan.source).toBe('none')
     expect(plan.failure).not.toMatch(/bridge \(|under a bridge/)
   })

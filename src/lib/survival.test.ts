@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  survivalEstimate, formatSurvivalMinutes, formatSurvivalRange, jacketColumns, jacketOf, pfdOf, timeLeftText, cToF, fToC,
+  survivalEstimate, formatSurvivalMinutes, formatSurvivalRange, jacketColumns, jacketCounts, jacketOf, pfdOf, timeLeftText, cToF, fToC,
   type JacketCode,
 } from './survival'
 
@@ -96,6 +96,13 @@ describe('the life jacket answer', () => {
     ['no, with a type left over', { has_life_jacket: false, life_jacket_type: 'type_i' }, 'unknown'],
   ])('%s', (_what, row, code) => {
     expect(jacketOf(row)).toBe(code)
+  })
+  it('only a known type, or none at all, changes the times', () => {
+    const base = survivalEstimate({ waterTempC: 13, elapsedMinutes: 0, jacket: 'unknown' }).survivalMax
+    for (const j of ['unknown', 'worn', 'none', 'type_i', 'type_iv'] as const) {
+      expect(jacketCounts(j)).toBe(survivalEstimate({ waterTempC: 13, elapsedMinutes: 0, jacket: j }).survivalMax !== base)
+    }
+    expect([jacketCounts('worn'), jacketCounts('none')]).toEqual([false, true])
   })
   it('an answer comes back as it was given', () => {
     for (const a of ['yes', 'no', 'unknown'] as const) expect(pfdOf(jacketOf(jacketColumns(a)))).toBe(a)
