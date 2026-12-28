@@ -346,10 +346,12 @@ function tellGone(id: string, takenOff = false): void {
     cache: cache.filter((i) => i.id !== id),
     currentIncidentId: currentIncidentId === id ? null : currentIncidentId,
   })
+  const at = new Date().toISOString()
   useAlerts.getState().tell([
     {
-      id: `gone:${id}`,
-      at: new Date().toISOString(),
+      // They can join again and be taken off again: that is news too.
+      id: takenOff ? `off:${id}:${at}` : `gone:${id}`,
+      at,
       title: takenOff
         ? `You are no longer on ${known?.incident_number ?? 'your search'}`
         : `${known?.incident_number ?? 'Your search'} is no longer there`,

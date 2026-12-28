@@ -140,6 +140,11 @@ describe('command removed the search the crew is on', () => {
     await useIncidents.getState().refresh('now')
     expect(useIncidents.getState().currentIncidentId).toBeNull()
     expect(useAlerts.getState().list).toMatchObject([{ title: 'You are no longer on INC-now', urgent: true, section: 'incident' }])
+    // Joined again, and taken off again later.
+    await new Promise((r) => setTimeout(r, 5))
+    useIncidents.setState({ cache: [theirs], currentIncidentId: 'now' })
+    await useIncidents.getState().refresh('now')
+    expect(useAlerts.getState().list).toHaveLength(2)
   })
 
   it('not when nobody answered, and not for one that is still to be sent', async () => {
