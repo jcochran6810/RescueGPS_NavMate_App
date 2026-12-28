@@ -234,3 +234,9 @@ The rules every session needs stayed in CLAUDE.md.
   courses 0, 120, 240, 240, 0, 120, 120, 240, 0 from the first leg. The shared
   numbers, worked by hand, are in `src/lib/search.test.ts`. An expanding square
   laid on the phone from command's outline sets off east, as command's does.
+- **Two answers sit among the medical conditions without being one.** "age is an
+  estimate" and "body size: child" have no column of their own. The Person card
+  says them with the age and the size ("about 9 · child size"). NavMate asks the
+  database only who has those two entries and never reads the medical list
+  itself, so nobody's medical detail is kept on a phone. The same words are in
+  the command system's `incidentStore.js`.

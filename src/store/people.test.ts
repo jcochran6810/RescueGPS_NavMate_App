@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/supabase', async () => (await import('@/test/fakeServer')).supabaseModule())
 
 import { ME, server, type Asked } from '@/test/fakeServer'
-import { draftOf, EMPTY_VICTIM, foundOf, foundPatch, leastTime, victimChanges, victimRow, type VictimRow } from '@/lib/victim'
+import { draftOf, EMPTY_VICTIM, foundOf, foundPatch, leastTime, victimChanges, victimRow, victimSummary, type VictimRow } from '@/lib/victim'
 import { incidentHandoff } from '@/lib/incident'
 import { useAuth } from './useAuth'
 import { peopleOf, takeOldWizardQueue, useVictims } from './useVictims'
@@ -66,6 +66,33 @@ describe('several people on one search', () => {
     expect(query).not.toMatch(/select=\*/)
   })
 
+  it('an estimated age and a child size are said with the age and the size, and the medical list stays on the server', async () => {
+    const list = ['cardiac_history', 'about: seen off the pier', 'age is an estimate', 'body size: child']
+    table = [row('1', 'Ana', { age: 9, medical_conditions: list }), row('2', 'Ben', { age: 40, medical_conditions: ['cardiac_history'] })]
+    const answers = (a: Asked) => {
+      const asked = /medical_conditions=cs\.\{([^}]*)\}/.exec(a.query)?.[1].replace(/\+/g, ' ')
+      if (!asked) {
+        // The database sends the columns asked for and no others.
+        const cols = /select=([^&]*)/.exec(a.query)?.[1].split(',')
+        const answer = database(a)
+        return cols && Array.isArray(answer?.body)
+          ? { ...answer, body: (answer.body as VictimRow[]).map((r) => Object.fromEntries(cols.map((c) => [c, r[c]]))) }
+          : answer
+      }
+      return { status: 200, body: table.filter((r) => (r.medical_conditions as string[]).includes(asked)).map((r) => ({ id: r.id })) }
+    }
+    server.answer = answers
+    await load()
+    const said = () => people().map((p) => victimSummary(draftOf(p), p))
+    expect(said()[0]).toMatch(/^Ana · about 9 · child size · /)
+    expect(said()[1]).toMatch(/^Ben · 40 · /)
+    expect(JSON.stringify(localStorage.getItem('navmate.victims.v1'))).not.toMatch(/cardiac|pier/)
+    // Those two questions unanswered: what the phone knew stays.
+    server.answer = (a) => (/medical_conditions=cs/.test(a.query) ? { status: 500, body: '' } : answers(a))
+    await load()
+    expect(said()[0]).toContain('child size')
+  })
+
   it('a correction goes to the person it is about, and carries only what was changed', async () => {
     table = [row('1', 'Ana'), row('2', 'Ben', { upper_clothing_color: 'red', has_life_jacket: true })]
     await load()
@@ -109,7 +136,7 @@ describe('several people on one search', () => {
     expect(table.map((r) => r.status)).toEqual(['missing', 'rescued', 'missing'])
     expect(foundOf(people()[1])).toEqual({ at: '2026-08-01T12:00:00.000Z', position: { lat: 29.3, lon: -94.7 } })
     // The next phone reads it too.
-    expect(server.asked.find((a) => a.table === 'victims' && a.method === 'GET')!.query).toMatch(/located_at.*located_lat.*located_lng/)
+    expect(server.asked.some((a) => a.method === 'GET' && /select=[^&]*located_at,located_lat,located_lng/.test(a.query))).toBe(true)
   })
 
   it('a correction the server does not make is said, not lost', async () => {

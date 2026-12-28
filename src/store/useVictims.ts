@@ -12,8 +12,11 @@ import {
   EMPTY_VICTIM,
   foundOf,
   foundPatch,
+  hasNote,
+  SIDE_NOTES,
   victimRow,
   victimUpdatePatch,
+  type SideNote,
   type VictimDraft,
   type VictimRow,
 } from '@/lib/victim'
@@ -81,9 +84,14 @@ export function peopleOf(s: Pick<VictimState, 'people' | 'pending' | 'failed'>, 
   return applyOps(s.people[incidentId] ?? [], [...s.failed.map((f) => f.op), ...s.pending], incidentId)
 }
 
-/** Only the columns this app shows are kept on the phone. */
+const NOTES = Object.keys(SIDE_NOTES) as SideNote[]
+
+/** Only what this app shows is kept on the phone. */
 const kept = (row: VictimRow): VictimRow =>
-  Object.fromEntries(VICTIM_COLUMNS.map((k) => [k, row[k] ?? null])) as unknown as VictimRow
+  ({
+    ...Object.fromEntries(VICTIM_COLUMNS.map((k) => [k, row[k] ?? null])),
+    ...Object.fromEntries(NOTES.map((n) => [n, hasNote(row, n)])),
+  }) as unknown as VictimRow
 
 const read = (incidentId: string) =>
   supabase
@@ -91,6 +99,21 @@ const read = (incidentId: string) =>
     .select(VICTIM_COLUMNS.join(', '))
     .eq('incident_id', incidentId)
     .order('created_at', { ascending: true })
+
+/** Who has which side note. No answer: as this phone had it. */
+async function readNotes(incidentId: string): Promise<(row: VictimRow) => VictimRow> {
+  const has = await Promise.all(
+    NOTES.map(async (note) => {
+      const { data, error } = await supabase
+        .from('victims').select('id').eq('incident_id', incidentId).contains('medical_conditions', [SIDE_NOTES[note]])
+      const ids = error
+        ? (useVictims.getState().people[incidentId] ?? []).filter((r) => hasNote(r, note))
+        : ((data ?? []) as { id: string }[])
+      return [note, new Set(ids.map((r) => r.id))] as const
+    }),
+  )
+  return (row) => ({ ...row, ...Object.fromEntries(has.map(([note, ids]) => [note, ids.has(row.id)])) })
+}
 
 /** Entered here, and it turned out command already had them under this id. */
 const became = new Map<string, string>()
@@ -206,12 +229,13 @@ export const useVictims = create<VictimState>()(
         if (!online()) return
         await get().flush()
         if (!(await signedInId())) return
-        const { data, error } = await read(incidentId)
+        // Together: a second wait would put an older list over what was sent meanwhile.
+        const [{ data, error }, noted] = await Promise.all([read(incidentId), readNotes(incidentId)])
         if (error) {
           console.warn('people load failed', errorMessage(error))
           return
         }
-        set({ people: { ...get().people, [incidentId]: (data ?? []) as unknown as VictimRow[] } })
+        set({ people: { ...get().people, [incidentId]: ((data ?? []) as unknown as VictimRow[]).map(noted) } })
       },
 
       flush: async () => {

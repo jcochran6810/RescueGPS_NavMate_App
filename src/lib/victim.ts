@@ -157,6 +157,18 @@ export const VICTIM_COLUMNS = [
   'id', 'incident_id', 'created_at', ...Object.keys(EMPTY_VICTIM), 'located_at', 'located_lat', 'located_lng',
 ] as const
 
+/**
+ * Two answers without a column of their own. Both apps keep them as an entry
+ * among the medical conditions, where a crew must not read them as one: they
+ * are said with the age and the size. Only whether the entry is there is
+ * asked for, never the list, which is medical.
+ */
+export const SIDE_NOTES = { age_estimated: 'age is an estimate', child_size: 'body size: child' } as const
+export type SideNote = keyof typeof SIDE_NOTES
+
+export const hasNote = (row: Record<string, unknown>, note: SideNote): boolean =>
+  row[note] === true || (Array.isArray(row.medical_conditions) && row.medical_conditions.includes(SIDE_NOTES[note]))
+
 /** One person as the database has them. */
 export interface VictimRow {
   id: string
@@ -354,12 +366,14 @@ export function victimUpdatePatch(
   return out
 }
 
-/** One line for the card: what a crew would say over the radio. */
-export function victimSummary(v: VictimDraft): string {
+/** One line for the card: what a crew would say over the radio. `row`: the person it is, for the side notes. */
+export function victimSummary(v: VictimDraft, row: Record<string, unknown> = {}): string {
   const bits: string[] = []
   if (v.name.trim()) bits.push(v.name.trim())
-  const who = [v.age.trim() ? `${v.age.trim()}` : '', v.gender].filter(Boolean)
+  const age = v.age.trim()
+  const who = [age && hasNote(row, 'age_estimated') ? `about ${age}` : age, v.gender].filter(Boolean)
   if (who.length > 0) bits.push(who.join(' '))
+  if (hasNote(row, 'child_size')) bits.push('child size')
   if (v.height_ft.trim()) {
     bits.push(`${v.height_ft.trim()}'${v.height_in.trim() || '0'}"`)
   }
