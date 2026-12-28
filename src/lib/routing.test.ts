@@ -17,6 +17,7 @@ import {
   makeGrid,
   passability,
   passable,
+  crossesDateLine,
   planningBounds,
   chartStateAt,
   depthMarginFor,
@@ -1077,6 +1078,32 @@ describe('planningBounds', () => {
       expect(p.maxLat).toBeGreaterThanOrEqual(r.maxLat)
       expect(p.maxLon).toBeGreaterThanOrEqual(r.maxLon)
     }
+  })
+})
+
+describe('a passage over the 180 degree line', () => {
+  it('is the one whose ends are more than half the world apart by their numbers', () => {
+    expect(crossesDateLine({ lat: 51.86, lon: -176.64 }, { lat: 52.85, lon: 173.19 })).toBe(true)
+    expect(crossesDateLine({ lat: 52.85, lon: 173.19 }, { lat: 51.86, lon: -176.64 })).toBe(true)
+    // Both on the same side of it, and nowhere near it.
+    expect(crossesDateLine({ lat: 52.85, lon: 173.19 }, { lat: 52, lon: 179.9 })).toBe(false)
+    expect(crossesDateLine({ lat: 29.3, lon: -94.8 }, { lat: 29.4, lon: -94.7 })).toBe(false)
+    // Greenwich is an ordinary line.
+    expect(crossesDateLine({ lat: 50, lon: -1 }, { lat: 50, lon: 1 })).toBe(false)
+  })
+
+  it('gets no route, and says why, rather than a search most of the way round the world', () => {
+    const plan = planRoute({
+      from: { lat: 51.86, lon: -176.64 },
+      to: { lat: 52.85, lon: 173.19 },
+      safeDepthM: 1.5,
+      clearanceM: 30,
+      speedKn: 20,
+      features: sea(),
+    })
+    expect(plan.source).toBe('none')
+    expect(plan.points).toEqual([])
+    expect(plan.failure).toMatch(/180 degree line/)
   })
 })
 

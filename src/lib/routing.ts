@@ -969,6 +969,21 @@ export function toLatLon(g: RouteGrid, col: number, row: number): LatLon {
   }
 }
 
+/**
+ * Whether the short way between two positions goes over the 180 degree line.
+ *
+ * Every box here runs from the smaller longitude to the larger, so for such a
+ * passage it would be the long way round: Adak to Attu asked for a chart 350
+ * degrees wide, over the wrong ocean. Nothing is planned across it.
+ */
+export function crossesDateLine(from: LatLon, to: LatLon): boolean {
+  return Math.abs(from.lon - to.lon) > 180
+}
+
+export const DATE_LINE_TEXT =
+  'This passage crosses the 180 degree line, where west longitude turns into east, and routes ' +
+  'cannot be planned across it. Plan to a place on your side of the line, then plan again once you are over it.'
+
 function boxAround(from: LatLon, to: LatLon, marginM: number): Bounds {
   const midLat = (from.lat + to.lat) / 2
   const mpd = metersPerDegree(midLat)
@@ -4102,6 +4117,7 @@ function corridorOpts(ctx: Ctx, mode: Mode): { corridorM: number; centre: Channe
  * them is why there is no sound route, the plan says so.
  */
 export function planRoute(req: RouteRequest): RoutePlan {
+  if (crossesDateLine(req.from, req.to)) return nonePlan(req, DATE_LINE_TEXT)
   const { features, heightM } = req
   const closed = chartForHeight(features, heightM)
   let plan = planOn({ ...req, features: closed })

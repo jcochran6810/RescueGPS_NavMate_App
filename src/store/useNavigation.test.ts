@@ -301,6 +301,29 @@ describe('planning', () => {
     expect(useNavigation.getState().error).toMatch(/boat/)
   })
 
+  it('refuses a passage over the 180 degree line in plain words, and reads no chart for it', async () => {
+    // Adak to Attu, Alaska: 176.6 W to 173.2 E is 10 degrees apart and was
+    // asked for as a box 350 degrees wide, most of the way round the world.
+    useTracker.setState({ fix: fixAt({ lat: 51.86, lon: -176.64 }) })
+    const load = vi.mocked(useChartData.getState().load)
+    await useNavigation.getState().setDestination({ lat: 52.85, lon: 173.19, label: 'Attu' }, null)
+    expect(useNavigation.getState().status).toBe('failed')
+    expect(useNavigation.getState().error).toMatch(/180 degree line/)
+    expect(load).not.toHaveBeenCalled()
+    expect(planRouteMock).not.toHaveBeenCalled()
+
+    // Nor for a saved route whose ends are either side of it.
+    await useNavigation.getState().openRoute({
+      plan: mkPlan([{ lat: 51.86, lon: -176.64 }, { lat: 52.85, lon: 173.19 }]),
+      dest: { lat: 52.85, lon: 173.19, label: 'Attu' },
+      origin: { lat: 51.86, lon: -176.64, label: 'Adak' },
+      name: 'West',
+    })
+    expect(useNavigation.getState().status).toBe('failed')
+    expect(useNavigation.getState().error).toMatch(/180 degree line/)
+    expect(load).not.toHaveBeenCalled()
+  })
+
   it('plans from a start chosen by hand, without the GPS', async () => {
     useTracker.setState({ fix: null })
     const origin = { ...go(A, 270, 1), label: 'Pier 21' }

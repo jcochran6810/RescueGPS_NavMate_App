@@ -14,6 +14,8 @@ import {
   liveRayClear,
   livePathShortcut,
   liveShortcut,
+  crossesDateLine,
+  DATE_LINE_TEXT,
   planningBounds,
   planAlternatives,
   planRoute,
@@ -1540,6 +1542,8 @@ export const useNavigation = create<NavigationState>()(
         live: boolean,
         my: number,
       ): Promise<{ features: ChartFeatures; loads: ChartLoadRecord[]; fromMemory: boolean } | null> {
+        // Before anything is asked for: the box would go round the world.
+        if (crossesDateLine(from, to)) throw new Error(DATE_LINE_TEXT)
         const box = planningBounds(from, to)
         const detailAround = [from, to]
         // One time limit for the whole attempt, however many loads it takes.
