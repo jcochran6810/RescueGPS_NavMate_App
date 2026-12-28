@@ -240,6 +240,17 @@ async function send(op: PendingOp) {
   return { error: changedNothing(answer, NOT_YOURS) ?? answer.error, status: answer.status }
 }
 
+async function readBack(id: string): Promise<void> {
+  const seqBefore = flushSeq
+  const { data, error } = await supabase.from('incidents').select(INCIDENT_COLUMNS).eq('id', id).maybeSingle()
+  if (error || !data) return
+  // A change landed while this was on its way: what came back is older.
+  if (flushSeq !== seqBefore) return readBack(id)
+  const row = normalizeIncident(data as Incident)
+  const { cache } = useIncidents.getState()
+  if (cache.some((r) => r.id === id)) useIncidents.setState({ cache: cache.map((r) => (r.id === id ? row : r)) })
+}
+
 /**
  * Opened on this phone and not on the server yet, or refused by it. Whatever
  * belongs to it waits: sent before it, it is refused.
@@ -433,6 +444,7 @@ export const useIncidents = create<IncidentState>()(
       },
 
       flush: async () => {
+        const sentNow: string[] = []
         const progressed = await drain<PendingOp>({
           name: 'incidents',
           get,
@@ -440,9 +452,16 @@ export const useIncidents = create<IncidentState>()(
           signedInId,
           row: rowOf,
           send,
-          landed: (op) => set({ cache: applyOps(get().cache, [op]) }),
+          landed: (op) => {
+            set({ cache: applyOps(get().cache, [op]) })
+            if (op.kind === 'create') sentNow.push(op.incident.id)
+          },
         })
         if (progressed) flushSeq++
+        // The save may have been a repeat of one whose answer was lost, and
+        // command has worked on the incident since: show it as it is there.
+        // What this phone still has to send stays on top (`visible`).
+        for (const id of sentNow) void readBack(id)
       },
 
       openIncident: async (input) => {

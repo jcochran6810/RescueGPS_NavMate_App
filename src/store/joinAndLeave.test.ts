@@ -53,3 +53,32 @@ describe('the list of searches to join', () => {
     expect(html).toMatch(/Try again/)
   })
 })
+
+describe('an incident whose first save went through without an answer', () => {
+  it('shows what command has made of it since, not what this phone sent first', async () => {
+    server.answer = (a) => {
+      if (a.table !== 'incidents') return undefined
+      // The row is there already: the repeated save is skipped.
+      if (a.method === 'POST') return { status: 201, body: [] }
+      return { status: 200, body: [incident({ id: 'new', status: 'suspended', lkp_lat: 29.9, lkp_lng: -94.1, updated_at: '2026-12-01T11:00:00.000Z' })] }
+    }
+    useIncidents.setState({ cache: [], currentIncidentId: 'new', pending: [{ kind: 'create', incident: incident({ id: 'new', created_by: ME, lkp_lat: 29.5 }) }] })
+    await useIncidents.getState().flush()
+    await vi.waitFor(() => expect(useIncidents.getState().visible()[0]).toMatchObject({ status: 'suspended', lkp_lat: 29.9 }))
+  })
+
+  it('a change made here meanwhile still goes out, and stays on screen', async () => {
+    let first = true
+    server.answer = (a) => {
+      if (a.table !== 'incidents') return undefined
+      if (a.method === 'PATCH') return first ? ((first = false), down()) : undefined
+      return a.method === 'POST' ? { status: 201, body: [] } : { status: 200, body: [incident({ id: 'new', status: 'suspended', incident_name: 'Command' })] }
+    }
+    useIncidents.setState({
+      cache: [], currentIncidentId: 'new',
+      pending: [{ kind: 'create', incident: incident({ id: 'new', created_by: ME }) }, { kind: 'update', id: 'new', patch: { incident_name: 'Crew' } }],
+    })
+    await useIncidents.getState().flush()
+    await vi.waitFor(() => expect(useIncidents.getState().visible()[0]).toMatchObject({ status: 'suspended', incident_name: 'Crew' }))
+  })
+})
