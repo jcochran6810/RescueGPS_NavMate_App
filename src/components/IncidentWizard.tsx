@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Sheet } from '@/components/Sheet'
 import { Button, Field } from '@/components/ui'
 import { CoordInput } from '@/components/CoordInput'
@@ -6,7 +6,7 @@ import { useTracker } from '@/store/useTracker'
 import { useUnits } from '@/store/useUnits'
 import { formatAccuracy } from '@/lib/units'
 import { confirmFar } from '@/lib/positionCheck'
-import { sayFixLoaded } from '@/lib/sayFix'
+import { describeFix, sayFixLoaded } from '@/lib/sayFix'
 import { toast } from '@/store/useToast'
 import type { Answers } from '@/lib/wizard/rows'
 import {
@@ -394,6 +394,15 @@ function PositionInput({
   /** Bumped to empty the boxes. */
   const [round, setRound] = useState(0)
   const key = field.lat!
+  // The answers as they are now. A cold GPS takes half a minute, and the crew
+  // goes on filling in the page; null once they have left it.
+  const now = useRef<Answers | null>(answers)
+  useEffect(() => {
+    now.current = answers
+    return () => {
+      now.current = null
+    }
+  }, [answers])
 
   function put(p: { lat: number; lon: number }, hasText: boolean) {
     setPos(p)
@@ -408,9 +417,15 @@ function PositionInput({
       toast('No GPS fix yet. Type the position, or try again in a moment.', 'error')
       return
     }
-    const next = withTypedPosition(answers, field, f)
+    if (!now.current) {
+      toast(`The GPS position came after you left the page. It was not put in "${field.label}".`, 'info')
+      return
+    }
+    const next = withTypedPosition(now.current, field, f)
     // Where the crew is standing: say so, unless a source was given.
     if (key === 'lkpLat' && !next.positionSource) next.positionSource = 'gps_device'
+    // A mile-wide fix is an approximate area; the wizard has no box for the feet.
+    if (key === 'lkpLat' && !next.confidenceLevel && !describeFix(f).ok) next.confidenceLevel = 'medium'
     setPos({ lat: f.lat, lon: f.lon })
     setTyped(true)
     onChange(next)
@@ -426,7 +441,7 @@ function PositionInput({
         label={field.label}
         value={pos}
         onChange={put}
-        onUseFix={() => void useFix()}
+        onUseFix={useFix}
         fixLabel={`Use my GPS position${fix?.accuracy != null ? ` (${formatAccuracy(fix.accuracy, altitudeUnit)})` : ''}`}
       />
       {typed ? (

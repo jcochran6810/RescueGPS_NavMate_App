@@ -68,7 +68,8 @@ import { useIncidents } from './useIncidents'
 import { useIncidentShare } from './useIncidentShare'
 import { useTeams } from './useTeams'
 import { useTracker } from './useTracker'
-import { openCrewSos, sosStatus, type SosEvent } from '@/lib/sos'
+import type { FieldMessage } from '@/lib/command'
+import { crewSos, openAlarms, sosStatus, type SosEvent } from '@/lib/sos'
 
 const incident = { id: 'inc', client_id: 'inc', incident_number: 'INC-7', status: 'active', team_id: 't', current_ic_id: 'ic', created_by: 'ic' } as Incident
 const fix = (over: Partial<Fix> = {}): Fix => ({
@@ -165,9 +166,45 @@ describe('sending an SOS', () => {
     refuseMessages = true
     await useSos.getState().raise()
     expect(mine().sentAt).not.toBeNull()
-    await vi.advanceTimersByTimeAsync(60_000)
+    // The report is in, but the person in charge may not be able to read it.
+    expect(status()).toMatchObject({ tone: 'alert', title: expect.stringMatching(/nobody sees it/) })
+    expect(status().detail).toMatch(/has not got through yet.*channel 16 or 911/)
+    await vi.advanceTimersByTimeAsync(11 * 60_000)
     expect(useSos.getState().outbox).toEqual([])
     expect(db.field_messages).toEqual([])
+    expect(status().detail).toMatch(/was refused.*channel 16 or 911/)
+  })
+
+  it('the message gets through when it takes minutes to be put on the search', async () => {
+    refuseMessages = true
+    await useSos.getState().raise()
+    await vi.advanceTimersByTimeAsync(3 * 60_000)
+    refuseMessages = false
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(db.field_messages).toHaveLength(1)
+    expect(status().title).toMatch(/^Sent, command has it/)
+  })
+
+  it('still goes to whoever ran the search when that has just been closed, and says that it is over', async () => {
+    useIncidents.setState({ cache: [{ ...incident, status: 'closed', ended_at: '2026-12-28T13:00:00Z' } as Incident] })
+    await useSos.getState().raise()
+    expect(db.field_events[0]).toMatchObject({ incident_id: 'inc' })
+    expect(db.field_messages[0]).toMatchObject({ recipient_id: 'ic', priority: 'emergency' })
+    expect(status()).toMatchObject({ tone: 'alert', detail: 'This search is over. Call on channel 16 or 911.' })
+    // Not yesterday's.
+    useIncidents.setState({ cache: [{ ...incident, status: 'closed', ended_at: '2026-12-26T13:00:00Z' } as Incident] })
+    await useSos.getState().raise()
+    expect(db.field_events[1]).toMatchObject({ incident_id: null })
+  })
+
+  it('a second one is a second alarm, also straight after a false alarm', async () => {
+    await useSos.getState().raise()
+    const first = mine().id
+    await useSos.getState().cancel(first)
+    await useSos.getState().raise()
+    expect(mine().id).not.toBe(first)
+    expect(db.field_events.map((r) => r.event_type)).toEqual(['sos', 'status_update', 'sos'])
+    expect(status().title).toMatch(/^Sent, command has it/)
   })
 
   it('with no search open it is sent, and the crew is told nobody may see it', async () => {
@@ -224,6 +261,7 @@ describe('the position', () => {
     await vi.advanceTimersByTimeAsync(8_100)
     await raised
     expect((db.field_events[0].extras as Row).position_at).toBe('2026-12-28T13:56:00.000Z')
+    expect(db.field_events[0].description).toMatch(/The position is an old one, from /)
     expect(db.field_messages[0].body).toMatch(/within 8 m, from /)
   })
 })
@@ -246,6 +284,7 @@ describe('after it is sent', () => {
     db.field_messages[0].read_at = '2026-12-28T14:04:00Z'
     await vi.advanceTimersByTimeAsync(20_000)
     expect(mine().confirmed).toEqual({ by: null, at: '2026-12-28T14:04:00Z' })
+    expect(status().title).toBe('Command has seen your SOS')
   })
 
   it('a false alarm is a second report; the first stays', async () => {
@@ -281,24 +320,59 @@ describe('other crews\' SOS', () => {
     id: 'e1', client_id: 'c1', user_id: 'them', asset_id: null, incident_id: 'inc', event_type: 'sos',
     description: 'SOS', lat: '29.3', lng: '-94.8', extras: {}, recorded_at: '2026-12-28T14:00:00Z', ...over,
   })
+  const message = (over: Partial<FieldMessage> = {}): FieldMessage => ({
+    id: 'm1', client_id: 'sos:c1', incident_id: 'inc', sender_id: 'them', recipient_id: 'me', recipient_asset_id: null,
+    body: 'SOS: this crew needs help now.', priority: 'emergency', thread_id: null, in_reply_to: null,
+    delivered_at: null, read_at: null, created_at: '2026-12-28T14:00:00Z', ...over,
+  })
+  const alarms = (events: SosEvent[], messages: FieldMessage[] = [], seen: Record<string, string> = {}, userId = 'me') => {
+    const a = openAlarms({ events, messages, seen, userId, unitId: null, nowMs: now })
+    return { sos: a.sos.map((s) => s.key), orders: a.orders.map((m) => m.id), answered: a.answered.map((m) => m.id) }
+  }
 
   it('each stands on its own until it is put away, and mine is not an alarm to me', () => {
     const events = [event({}), event({ id: 'e2', client_id: 'c2', user_id: 'other' }), event({ id: 'e3', client_id: 'c3', user_id: 'me' })]
-    expect(openCrewSos(events, {}, 'me', now).map((s) => s.key)).toEqual(['c1', 'c2'])
+    expect(alarms(events).sos).toEqual(['c1', 'c2'])
     useSos.getState().markSeen('me', 'c1')
-    expect(openCrewSos(events, useSos.getState().seen, 'me', now).map((s) => s.key)).toEqual(['c2'])
+    expect(alarms(events, [], useSos.getState().seen).sos).toEqual(['c2'])
     // The next person on this phone has not seen it.
-    expect(openCrewSos(events, useSos.getState().seen, 'mate', now).map((s) => s.key)).toEqual(['c1', 'c2', 'c3'])
+    expect(alarms(events, [], useSos.getState().seen, 'mate').sos).toEqual(['c1', 'c2', 'c3'])
   })
 
   it('a position that follows belongs to the first alarm, and a cancelled one is over', () => {
     const first = event({ lat: null, lng: null })
     const follow = event({ id: 'e2', client_id: 'c2', extras: { follows_sos: 'c1', accuracy_m: 12 }, recorded_at: '2026-12-28T14:01:00Z' })
-    const open = openCrewSos([follow, first], {}, 'me', now)
+    const open = crewSos([follow, first], [], 'me', now)
     expect(open).toHaveLength(1)
     expect(open[0]).toMatchObject({ key: 'c1', position: { lat: 29.3, lon: -94.8, accuracyM: 12 } })
-    expect(openCrewSos([follow, first], { 'me:c1': 'x' }, 'me', now)).toEqual([])
+    expect(alarms([follow, first], [], { 'me:c1': 'x' }).sos).toEqual([])
     const cancel = event({ id: 'e4', client_id: 'c4', event_type: 'status_update', extras: { cancels_sos: 'c1' } })
-    expect(openCrewSos([follow, first, cancel], {}, 'me', now)).toEqual([])
+    expect(alarms([follow, first, cancel]).sos).toEqual([])
+  })
+
+  it('the report and the message are one alarm, answered once, in either order', () => {
+    const none = { sos: [], orders: [], answered: [] }
+    expect(alarms([event({})], [message()])).toEqual({ ...none, sos: ['c1'] })
+    // Before the report can be read, the message is the alarm.
+    expect(alarms([], [message()])).toEqual({ ...none, orders: ['m1'] })
+    // Report answered, message in later: no second alarm, and it counts as read.
+    expect(alarms([event({})], [message()], { 'me:c1': 'x' })).toEqual({ ...none, answered: ['m1'] })
+    // Message read, report in later.
+    expect(alarms([event({})], [message({ read_at: '2026-12-28T14:01:00Z' })])).toEqual(none)
+  })
+
+  it('a false alarm silences both, by report or by message, but only from the crew that sent it', () => {
+    const none = { sos: [], orders: [], answered: [] }
+    const report = event({ id: 'e4', client_id: 'c4', event_type: 'status_update', extras: { cancels_sos: 'c1' } })
+    const word = message({ id: 'm2', client_id: 'sos-cancel:c1', priority: 'urgent' })
+    expect(alarms([event({}), report], [message()])).toEqual(none)
+    expect(alarms([event({})], [message(), word])).toEqual(none)
+    expect(alarms([], [message(), word])).toEqual(none)
+    expect(alarms([event({}), { ...report, user_id: 'other' }], [message(), { ...word, sender_id: 'other' }]).sos).toEqual(['c1'])
+  })
+
+  it('an emergency from days ago does not cover the screen of a crew that has just joined', () => {
+    const old = message({ id: 'm3', client_id: 'x', created_at: '2026-12-26T14:00:00Z' })
+    expect(alarms([], [old, message({ id: 'm4', client_id: 'y', created_at: '2026-12-28T02:00:00Z' })]).orders).toEqual(['m4'])
   })
 })

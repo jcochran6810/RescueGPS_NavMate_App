@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { EMPTY_BOXES, explodeCoord, hasText, hemispheresAt, needsHemisphere, readBoxes, type Boxes } from './coordBoxes'
-import { accuracyNote, farAwayNM, fixErrorNM, fixQuality, withAccuracy } from './positionCheck'
+import { accuracyNote, farAwayNM, fixErrorNM, fixQuality, oddPosition, withAccuracy } from './positionCheck'
 import type { CoordFormat } from '@/store/useCoordFormat'
 import type { Axis } from './coords'
 
@@ -68,6 +68,19 @@ describe('a position a long way off', () => {
     expect(farAwayNM({ lat: 29.3, lon: 94.8 }, null)).toBeNull()
     expect(farAwayNM({ lat: NaN, lon: NaN }, galveston)).toBeNull()
   })
+  it('without a fix, the side of the world this phone was last on is what it is held against', () => {
+    const side = hemispheresAt(galveston)
+    expect(oddPosition({ lat: 29.3, lon: 94.8 }, null, side, 'dd')).toMatch(/94\.80000 East.*last North and West.*minus sign/)
+    expect(oddPosition({ lat: 29.3, lon: 94.8 }, null, side, 'ddm')).toMatch(/last North and West\.$/)
+    expect(oddPosition(galveston, null, side, 'dd')).toBeNull()
+  })
+  it('on a phone that has never known where it is, decimal degrees with no minus sign are asked about', () => {
+    expect(oddPosition({ lat: 29.3, lon: 94.8 }, null, null, 'dd')).toMatch(/29\.30000 North, 94\.80000 East.*minus sign/)
+    // A minus sign was typed, or E was pressed: the crew has said which side it is.
+    expect(oddPosition(galveston, null, null, 'dd')).toBeNull()
+    expect(oddPosition({ lat: 29.3, lon: 94.8 }, null, null, 'ddm')).toBeNull()
+    expect(oddPosition({ lat: NaN, lon: 94.8 }, null, null, 'dd')).toBeNull()
+  })
 })
 
 describe('how good a fix is', () => {
@@ -76,7 +89,8 @@ describe('how good a fix is', () => {
     expect(fixErrorNM(1800)).toBe(0.98)
     expect(fixErrorNM(1852)).toBe(1)
     expect(fixErrorNM(5)).toBe(0.1)
-    expect(fixErrorNM(null)).toBe(0.1)
+    // Not said, or a receiver's way of saying so: unknown, never the best there is.
+    for (const m of [null, 0, -1]) expect(fixErrorNM(m)).toBeNull()
   })
   it('says rough against the crew\'s own limit, and unknown when the phone did not say', () => {
     expect(fixQuality(20, 25)).toBe('good')

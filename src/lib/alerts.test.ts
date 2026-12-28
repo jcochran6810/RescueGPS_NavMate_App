@@ -30,7 +30,7 @@ const incident = (over: Partial<Incident> = {}) =>
 
 const input = (over: Partial<AlertInput> = {}): AlertInput => ({
   userId: 'me', unitId: 'unit-1', incidents: [incident()], tasks: [], messages: [], events: [], records: [],
-  icId: 'ic', nameOf: () => null, nowMs: NOW,
+  icId: 'ic', nameOf: () => null, sosAnswered: () => false, nowMs: NOW,
   ...over,
 })
 
@@ -78,6 +78,9 @@ describe('tasks', () => {
     expect(tell({ tasks: [task()] }, { tasks: [task({ status: 'cancelled' })] })[1]).toEqual([
       'Command has taken a task back | Box 4. Do not start it.',
     ])
+    expect(tell({ tasks: [task({ status: 'searching' })] }, { tasks: [task({ status: 'cancelled' })] })[1]).toEqual([
+      'Command has taken a task back | Box 4. Stop, and ask command what to do next.',
+    ])
     expect(tell({ tasks: [task()] }, { tasks: [task({ asset_id: 'unit-9' })] })[1]).toEqual([
       'Task given to another unit | Box 4. It is no longer yours.',
     ])
@@ -105,6 +108,39 @@ describe('messages', () => {
     ]) {
       expect(tell({ messages: [m] })).toEqual([[]])
     }
+  })
+})
+
+describe('after an SOS', () => {
+  const event = (over: Partial<SosEvent> = {}): SosEvent => ({
+    id: 's1', client_id: 's1', user_id: 'other', asset_id: null, incident_id: 'inc', event_type: 'sos',
+    description: 'SOS', lat: null, lng: null, extras: {}, recorded_at: '2026-12-28T11:58:00Z', ...over,
+  })
+  const taken = event({
+    id: 'x1', client_id: 'x1', event_type: 'status_update', description: 'False alarm.', extras: { cancels_sos: 's1' },
+  })
+  const place = event({ id: 'p1', client_id: 'p1', lat: 29.3, lng: '-94.8', extras: { follows_sos: 's1', accuracy_m: 12 } })
+  const sosAnswered = (key: string) => key === 's1'
+
+  it('says it was a false alarm once, by report or by message, and only to who had the SOS', () => {
+    const word = message({ client_id: 'sos-cancel:s1', sender_id: 'other', recipient_id: 'me', body: 'False alarm.' })
+    expect(tell({ events: [event()] }, { events: [taken, event()] }, { events: [taken, event()], messages: [word] })).toEqual([
+      [], ['False alarm from another crew: the SOS is off | False alarm.'], [],
+    ])
+    expect(tell({ events: [event()], messages: [word] }, { events: [taken, event()], messages: [word] })).toEqual([
+      ['Urgent message from the search | False alarm.'], [],
+    ])
+    expect(tell({ events: [taken, event()] })).toEqual([[]])
+    // Somebody else cannot call it off.
+    expect(tell({ events: [event()] }, { events: [{ ...taken, user_id: 'third' }, event()] })[1]).toEqual([])
+  })
+
+  it('gives the position that came later to who has answered the alarm already', () => {
+    expect(tell({ events: [event()] }, { events: [place, event()], sosAnswered }, { events: [place, event()], sosAnswered })).toEqual([
+      [], ['SOS from another crew: there is a position now | 29.30000, -94.80000 (within 12 m). It is on the chart.'], [],
+    ])
+    // Still on the screen: the alarm itself shows it.
+    expect(tell({ events: [event()] }, { events: [place, event()] })[1]).toEqual([])
   })
 })
 

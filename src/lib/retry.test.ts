@@ -79,6 +79,14 @@ describe('isOffline', () => {
     expect(isOffline(new TypeError('Load failed'))).toBe(true)
   })
 
+  it('recognises it as supabase-js hands it back: a plain object, the name inside the message', () => {
+    // postgrest-js: { message: `${name}: ${message}`, details, hint: '', code: '' }, status 0
+    for (const message of ['TypeError: Failed to fetch', 'TypeError: Load failed', 'TypeError: NetworkError when attempting to fetch resource.']) {
+      expect(isOffline({ message, details: '', hint: '', code: '' })).toBe(true)
+    }
+    expect(isOffline({ message: 'function failed to fetch rows', code: 'P0001' })).toBe(false)
+  })
+
   it('does not mistake a server error for being offline', () => {
     expect(isOffline(SCHEMA_CACHE)).toBe(false)
   })

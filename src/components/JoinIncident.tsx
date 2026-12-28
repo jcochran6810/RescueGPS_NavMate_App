@@ -100,11 +100,16 @@ function JoinIncidentSheet({ onDismiss }: { onDismiss: () => void }) {
       onDismiss()
       return
     }
-    // Kept and watched: the answer comes later, on whatever screen is open.
-    if (result === 'request_pending') useJoinRequests.getState().wait(row.id, row.incident_number)
+    // Kept and watched: the answer comes later, on whatever screen is open. This
+    // sheet would cover it, and its button would ask a second time after a no.
+    if (result === 'request_pending') {
+      useJoinRequests.getState().wait(row.id, row.incident_number)
+      toast(explain(result, row), 'info')
+      onDismiss()
+      return
+    }
     setNote(explain(result, row))
-    // A wrong word is worth clearing so the next attempt starts clean; a
-    // request that is now pending is not something to retype.
+    // A wrong word is worth clearing so the next attempt starts clean.
     if (result === 'wrong_password') setPassword('')
   }
 

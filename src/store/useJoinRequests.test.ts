@@ -164,6 +164,17 @@ describe('answering, as the person in charge', () => {
     expect(told()).toEqual([])
   })
 
+  it('puts the news away when the crew takes the request back', async () => {
+    requests = [ask({ requester_id: 'crew' }), ask({ id: 'r2', requester_id: 'crew2', created_at: '2026-12-28T12:01:00Z' })]
+    await store().loadIncoming('inc')
+    expect(told()).toHaveLength(2)
+    requests[0].status = 'cancelled'
+    // The phone was restarted meanwhile: the news is kept, the list is not.
+    useJoinRequests.setState({ incoming: [] })
+    await store().loadIncoming('inc')
+    expect(told()).toEqual(['Another crew asks to join | INC-7. Say yes or no.'])
+  })
+
   it('does not say saved when the database changed nothing', async () => {
     requests = [ask({ requester_id: 'crew' })]
     await store().loadIncoming('inc')

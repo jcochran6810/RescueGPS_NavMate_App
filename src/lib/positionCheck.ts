@@ -1,8 +1,10 @@
+import { hemispheresAt, type Hemispheres } from '@/lib/coordBoxes'
 import { haversineNM, NM_TO_METERS } from '@/lib/geo'
+import { useCoordFormat, type CoordFormat } from '@/store/useCoordFormat'
 
 /**
- * Two checks on a position before anything is searched around it: is it
- * anywhere near this boat, and how good was the GPS fix it came from.
+ * Two checks on a position before anything is searched around it: can it be
+ * where this boat works, and how good was the GPS fix it came from.
  *
  * Neither ever refuses a position. They say what is odd and let the crew
  * decide, because the odd one is sometimes right.
@@ -24,11 +26,45 @@ export function farAwayText(nm: number): string {
   return `This is ${Math.round(nm).toLocaleString('en-US')} NM from this phone. Check N or S, and E or W (a minus sign in decimal degrees).`
 }
 
-/** True to go on. Asks only when the position is a long way from the phone. */
-export function confirmFar(p: Point, here: Point | null | undefined): boolean {
-  const nm = farAwayNM(p, here)
-  return nm === null || window.confirm(`${farAwayText(nm)}\n\nUse it anyway?`)
+/**
+ * What is odd about a position, in words, or null.
+ *
+ * With a fix it is the distance. Without one it is the side of the world: the
+ * other one from where this phone last was, or, for a phone that has never
+ * known, decimal degrees with no minus sign at all. "94.81" is a valid East
+ * longitude, and a forgotten minus puts a Gulf Coast search in Asia.
+ */
+export function oddPosition(
+  p: Point,
+  here: Point | null | undefined,
+  side: Hemispheres | null,
+  format: CoordFormat,
+): string | null {
+  const is = hemispheresAt(p)
+  if (!is) return null
+  if (here) {
+    const nm = farAwayNM(p, here)
+    return nm === null ? null : farAwayText(nm)
+  }
+  const reads = `This is ${Math.abs(p.lat).toFixed(5)} ${is.lat === 'N' ? 'North' : 'South'}, ${Math.abs(p.lon).toFixed(5)} ${is.lon === 'E' ? 'East' : 'West'}.`
+  const minus = format === 'dd' ? ' In decimal degrees, South and West need a minus sign.' : ''
+  if (side) {
+    return side.lat === is.lat && side.lon === is.lon
+      ? null
+      : `${reads} This phone was last ${side.lat === 'N' ? 'North' : 'South'} and ${side.lon === 'E' ? 'East' : 'West'}.${minus}`
+  }
+  return format === 'dd' && is.lat === 'N' && is.lon === 'E' ? `${reads}${minus} This phone does not know where it is, so it cannot check.` : null
 }
+
+/** True to go on. Asks only when something about the position is odd. */
+export function confirmFar(p: Point, here: Point | null | undefined): boolean {
+  const { side, format } = useCoordFormat.getState()
+  const odd = oddPosition(p, here, side, format)
+  return odd === null || window.confirm(`${odd}\n\nUse it anyway?`)
+}
+
+/** Some receivers say 0 or -1 for "not known". */
+const isAccuracy = (m: number | null | undefined): m is number => m != null && Number.isFinite(m) && m > 0
 
 /** A phone fix is taken as no better than this, whatever it claims. */
 const BEST_FIX_ERROR_NM = 0.1
@@ -36,9 +72,10 @@ const BEST_FIX_ERROR_NM = 0.1
 /**
  * The position error to search with, nautical miles, from the accuracy the
  * phone reported in metres: rounded UP to the next hundredth, never below 0.1.
+ * Null when the phone did not say how good the fix is: nobody knows then.
  */
-export function fixErrorNM(accuracyM: number | null | undefined): number {
-  if (accuracyM == null || !Number.isFinite(accuracyM) || accuracyM <= 0) return BEST_FIX_ERROR_NM
+export function fixErrorNM(accuracyM: number | null | undefined): number | null {
+  if (!isAccuracy(accuracyM)) return null
   return Math.max(BEST_FIX_ERROR_NM, Math.ceil((accuracyM / NM_TO_METERS) * 100 - 1e-9) / 100)
 }
 
@@ -49,7 +86,7 @@ export type FixQuality = 'good' | 'rough' | 'unknown'
 
 /** How far to trust a fix. `limitM` is the crew's accuracy limit; 0 means they take any. */
 export function fixQuality(accuracyM: number | null | undefined, limitM = 0): FixQuality {
-  if (accuracyM == null || !Number.isFinite(accuracyM)) return 'unknown'
+  if (!isAccuracy(accuracyM)) return 'unknown'
   return accuracyM > (limitM > 0 ? limitM : ROUGH_M) ? 'rough' : 'good'
 }
 

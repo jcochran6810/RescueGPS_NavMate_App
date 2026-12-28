@@ -8,7 +8,7 @@ import {
   readBoxes,
   type Boxes,
 } from '@/lib/coordBoxes'
-import { farAwayNM, farAwayText } from '@/lib/positionCheck'
+import { oddPosition } from '@/lib/positionCheck'
 import {
   COORD_FORMATS,
   useCoordFormat,
@@ -73,7 +73,7 @@ export function CoordInput({
   /** What this position is, for screen readers: 'Destination', 'LKP', … */
   label: string
   /** Renders a one-tap fill from the current GPS fix when given. */
-  onUseFix?: () => void
+  onUseFix?: () => void | Promise<void>
   fixLabel?: string
   /** Renders a pick-on-map control when given. */
   onPickOnMap?: () => void
@@ -85,12 +85,7 @@ export function CoordInput({
   const setFormat = useCoordFormat((s) => s.setFormat)
   const fix = useTracker((s) => s.fix)
   const lastSide = useCoordFormat((s) => s.side)
-  const setSide = useCoordFormat((s) => s.setSide)
   const near = hemispheresAt(fix) ?? lastSide
-  useEffect(() => {
-    const now = hemispheresAt(fix)
-    if (now) setSide(now)
-  }, [fix, setSide])
 
   const [boxes, setBoxes] = useState<{ lat: Boxes; lon: Boxes }>(() => ({
     lat: explodeCoord(value.lat, 'lat', format),
@@ -98,6 +93,8 @@ export function CoordInput({
   }))
   /** Which axes have been typed in — an untouched empty box is not an error. */
   const [touched, setTouched] = useState({ lat: false, lon: false })
+  /** A cold receiver can take half a minute, and the boxes keep the old position until then. */
+  const [finding, setFinding] = useState(false)
 
   /**
    * What we last told the parent. Re-seeding the boxes from `value` on every
@@ -142,7 +139,7 @@ export function CoordInput({
     !Number.isFinite(axis === 'lat' ? value.lat : value.lon)
 
   const both = Number.isFinite(value.lat) && Number.isFinite(value.lon)
-  const farNM = both ? farAwayNM(value, fix) : null
+  const odd = both ? oddPosition(value, fix, lastSide, format) : null
 
   return (
     <div className="space-y-2">
@@ -202,9 +199,9 @@ export function CoordInput({
         </div>
       ) : null}
 
-      {farNM !== null ? (
+      {odd !== null ? (
         <p role="alert" className="rounded-xl bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-          {farAwayText(farNM)}
+          {odd}
         </p>
       ) : null}
 
@@ -213,8 +210,20 @@ export function CoordInput({
         // where is it — and stacking them reads as two separate steps.
         <div className={onUseFix && onPickOnMap ? 'grid grid-cols-2 gap-2' : ''}>
           {onUseFix ? (
-            <Button variant="ghost" className="w-full" onClick={onUseFix}>
-              {fixLabel}
+            <Button
+              variant="ghost"
+              className="w-full"
+              disabled={finding}
+              onClick={async () => {
+                setFinding(true)
+                try {
+                  await onUseFix()
+                } finally {
+                  setFinding(false)
+                }
+              }}
+            >
+              {finding ? 'Looking for GPS…' : fixLabel}
             </Button>
           ) : null}
           {onPickOnMap ? (

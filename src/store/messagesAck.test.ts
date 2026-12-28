@@ -11,6 +11,8 @@ import type { FieldMessage } from '@/lib/command'
 let readsTable: 'missing' | 'there' = 'missing'
 /** Runs once while the next write is on its way. */
 let meanwhile: (() => void) | null = null
+/** The phone thinks it is online and nothing gets out. */
+let deadSignal = false
 const writes: { table: string; op: string; row: Record<string, unknown>; opts?: unknown }[] = []
 
 vi.mock('@/lib/supabase', () => ({
@@ -19,6 +21,8 @@ vi.mock('@/lib/supabase', () => ({
     auth: { getSession: async () => ({ data: { session: { user: { id: 'me' } } } }) },
     from: (table: string) => ({
       upsert: async (row: Record<string, unknown>, opts: unknown) => {
+        // As supabase-js hands it back: not thrown, and not a TypeError.
+        if (deadSignal) return { error: { message: 'TypeError: Failed to fetch', details: '', hint: '', code: '' } }
         writes.push({ table, op: 'upsert', row, opts })
         const now = meanwhile
         meanwhile = null
@@ -59,6 +63,7 @@ const alarm = () => pendingEmergency(shown(), 'me', 'unit-1')
 beforeEach(() => {
   writes.length = 0
   readsTable = 'missing'
+  deadSignal = false
   vi.stubGlobal('navigator', { onLine: true })
   useMessages.setState({
     byIncident: { inc: [message()] }, outbox: [], receipts: [], failed: [], seen: {}, noReadsTable: false,
@@ -100,6 +105,18 @@ describe('an emergency to everybody', () => {
       expect(w.opts).toEqual({ onConflict: 'message_id,user_id' })
     }
     expect(writes.some((w) => w.table === 'field_messages')).toBe(false)
+  })
+
+  it('command learns of an answer given on a weak signal, however many tries it takes', async () => {
+    readsTable = 'there'
+    deadSignal = true
+    useMessages.getState().markRead(shown()[0])
+    for (let i = 0; i < 10; i += 1) await useMessages.getState().flush()
+    expect(alarm()).toBeNull()
+    deadSignal = false
+    await useMessages.getState().flush()
+    expect(writes.some((w) => w.table === 'field_message_reads' && w.row.read_at)).toBe(true)
+    expect(useMessages.getState().receipts).toEqual([])
   })
 
   it('is not marked delivered over and over', async () => {

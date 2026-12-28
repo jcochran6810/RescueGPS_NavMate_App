@@ -835,6 +835,8 @@ export function buildIncidentLayer(input: {
   unitId: string | null
   nowMs: number
   catchPoints?: CatchPoint[]
+  /** Crews that have sent an SOS and not taken it back, with where they were. */
+  sos?: { id: string; lat: number; lon: number; accuracyM: number | null; label: string }[]
   /** The crew's own units, for the labels. */
   fmt?: LabelUnits
 }): MapIncidentLayer {
@@ -882,7 +884,15 @@ export function buildIncidentLayer(input: {
   return {
     areas,
     tracks,
-    hazards,
+    hazards: [
+      ...hazards,
+      // Last, so nothing is drawn over it.
+      ...(input.sos ?? []).map((s) => ({
+        id: `sos:${s.id}`, lat: s.lat, lon: s.lon, radiusM: s.accuracyM,
+        // The brighter red: it is read at night, on a dark chart.
+        color: SEVERITY_COLOR.high, label: s.label,
+      })),
+    ],
     lkp: input.lkp ? { lat: input.lkp.lat, lon: input.lkp.lon, label: 'LKP (command)' } : null,
     catchPoints: (input.catchPoints ?? [])
       .filter((p) => !p.deleted_at && validPoint(p.lat, p.lng))

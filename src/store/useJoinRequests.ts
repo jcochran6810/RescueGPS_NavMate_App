@@ -69,6 +69,9 @@ interface JoinState {
 const online = () => typeof navigator === 'undefined' || navigator.onLine
 const me = () => useAuth.getState().user?.id ?? null
 
+/** The news that somebody asks to join, by search and request. */
+const askId = (r: { id: string; incident_id: string }) => `join-ask:${r.incident_id}:${r.id}`
+
 let checking: Promise<void> | null = null
 
 export const useJoinRequests = create<JoinState>()(
@@ -173,10 +176,15 @@ export const useJoinRequests = create<JoinState>()(
         }
         const incoming = rows.map((r) => ({ ...r, name: known.get(r.id) ?? names.get(r.requester_id) ?? null }))
         set({ incoming })
+        // Taken back, or answered on another screen: no longer news.
+        const open = new Set(rows.map((r) => askId(r)))
+        for (const a of useAlerts.getState().list) {
+          if (a.id.startsWith(`join-ask:${incidentId}:`) && !open.has(a.id)) useAlerts.getState().dismiss(a.id)
+        }
         const number = useIncidents.getState().visible().find((i) => i.id === incidentId)?.incident_number ?? 'your search'
         useAlerts.getState().tell(
           incoming.map((r) => ({
-            id: `join:${r.id}`,
+            id: askId(r),
             at: r.created_at,
             title: `${r.name ?? 'Another crew'} asks to join`,
             body: `${number}. Say yes or no.`,
@@ -198,7 +206,7 @@ export const useJoinRequests = create<JoinState>()(
         const ok = !error && (data ?? []).length > 0
         if (ok) set({ incoming: get().incoming.filter((r) => r.id !== request.id) })
         else await get().loadIncoming(request.incident_id)
-        useAlerts.getState().dismiss(`join:${request.id}`)
+        useAlerts.getState().dismiss(askId(request))
         return ok
       },
 

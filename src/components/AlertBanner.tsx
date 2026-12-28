@@ -22,7 +22,8 @@ export function AlertBanner() {
           dismiss(first.id)
           goTo(first.section)
         }}
-        className="flex min-h-14 min-w-0 flex-1 items-center gap-3 px-4 py-2 text-left"
+        // The Stamp button stands a little above the bar: keep the last line clear of it.
+        className="flex min-h-14 min-w-0 flex-1 items-center gap-3 px-4 pt-2 pb-5 text-left"
       >
         <BellRing className="size-5 shrink-0" aria-hidden />
         <span className="min-w-0">

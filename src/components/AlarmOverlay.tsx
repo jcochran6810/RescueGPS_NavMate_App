@@ -5,12 +5,13 @@ import { useFieldIdentity, useIncidentMessages } from '@/hooks/useIncidentFeeds'
 import { useClock } from '@/hooks/useNow'
 import { useFormat } from '@/hooks/useFormat'
 import { goTo } from '@/store/useSection'
+import { useIncidents } from '@/store/useIncidents'
 import { useIncidentShare, unitName } from '@/store/useIncidentShare'
 import { useMessages } from '@/store/useMessages'
 import { useSos } from '@/store/useSos'
 import { navigateTo } from '@/store/navigateTo'
-import { isStandDown, openEmergencies, standDownText, type FieldMessage } from '@/lib/command'
-import { openCrewSos, positionWords, type CrewSos, type SosEvent } from '@/lib/sos'
+import { isStandDown, standDownText, type FieldMessage } from '@/lib/command'
+import { isSosMessage, openAlarms, positionWords, type CrewSos, type SosEvent } from '@/lib/sos'
 import { setAlarm, soundBlocked, unlockSound, vibrate } from '@/lib/alarm'
 
 const NONE: SosEvent[] = []
@@ -37,14 +38,18 @@ export function AlarmOverlay() {
   const seen = useSos((s) => s.seen)
   const markSeen = useSos((s) => s.markSeen)
   const units = useIncidentShare((s) => s.units)
+  const icId = useIncidents((s) => s.visible().find((i) => i.id === incidentId)?.current_ic_id ?? null)
   const now = useClock()
   const fmt = useFormat()
 
-  const sos = useMemo(() => openCrewSos(events, seen, userId, now), [events, seen, userId, now])
-  const emergencies = useMemo(() => openEmergencies(messages, userId, unitId), [messages, userId, unitId])
-  // The message that goes with an SOS is the same alarm, not a second one.
-  const withSos = (s: CrewSos) => emergencies.find((m) => m.client_id === `sos:${s.key}`)
-  const orders = emergencies.filter((m) => !sos.some((s) => m.client_id === `sos:${s.key}`))
+  const { sos, orders, answered } = useMemo(
+    () => openAlarms({ events, messages, seen, userId, unitId, nowMs: now }),
+    [events, messages, seen, userId, unitId, now],
+  )
+  // The message of an SOS that was answered is read: that tells its sender so.
+  useEffect(() => {
+    for (const m of answered) markRead(m)
+  }, [answered, markRead])
 
   const count = sos.length + orders.length
   const on = count > 0
@@ -68,15 +73,11 @@ export function AlarmOverlay() {
 
   if (!on) return null
 
-  const nameOf = (id: string) => {
+  const nameOf = (id: string | null) => {
     const u = units.find((x) => x.user_id === id)
     return u ? unitName(u) : 'another crew'
   }
-  const seenSos = (s: CrewSos) => {
-    markSeen(userId, s.key)
-    const m = withSos(s)
-    if (m) markRead(m)
-  }
+  const seenSos = (s: CrewSos) => markSeen(userId, s.key)
 
   return createPortal(
     <div
@@ -126,7 +127,13 @@ export function AlarmOverlay() {
         ))}
 
         {orders.map((m) => (
-          <OrderCard key={m.id} m={m} nowMs={now} onDone={() => markRead(m)} />
+          <OrderCard
+            key={m.id}
+            m={m}
+            from={m.sender_id === icId ? 'command' : nameOf(m.sender_id)}
+            nowMs={now}
+            onDone={() => markRead(m)}
+          />
         ))}
       </div>
     </div>,
@@ -134,17 +141,22 @@ export function AlarmOverlay() {
   )
 }
 
-function OrderCard({ m, nowMs, onDone }: { m: FieldMessage; nowMs: number; onDone: () => void }) {
+function OrderCard({ m, from, nowMs, onDone }: { m: FieldMessage; from: string; nowMs: number; onDone: () => void }) {
   const standDown = isStandDown(m)
+  // The report itself is not readable for everybody; the message with it always is.
+  const sos = isSosMessage(m)
   return (
     <section className="rounded-2xl border-2 border-red-300 bg-red-800 px-4 py-5">
-      <h2 className="text-2xl font-bold text-white">{standDown ? 'Stand down' : 'Emergency message'}</h2>
+      <h2 className="text-2xl font-bold text-white">{standDown ? 'Stand down' : `${sos ? 'SOS' : 'Emergency message'} from ${from}`}</h2>
       <p className="mt-3 text-xl font-semibold whitespace-pre-wrap text-white">
         {standDown ? standDownText(m) : m.body}
       </p>
-      <p className="mt-2 text-sm text-red-50">Sent {when(m.created_at, nowMs)}</p>
+      <p className="mt-2 text-sm text-red-50">
+        Sent {when(m.created_at, nowMs)}
+        {standDown ? ` by ${from}` : ''}
+      </p>
       <Button variant="danger" className="mt-4 min-h-12 w-full border border-red-300 text-base" onClick={onDone}>
-        {standDown ? 'Understood, standing down' : 'I have read it'}
+        {standDown ? 'Understood, standing down' : sos ? 'I have seen it' : 'I have read it'}
       </Button>
     </section>
   )

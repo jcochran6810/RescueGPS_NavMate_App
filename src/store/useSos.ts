@@ -14,7 +14,8 @@ import {
   type SosOut,
   type SosPosition,
 } from '@/lib/sos'
-import type { Fix } from '@/lib/types'
+import { isFieldCreated } from '@/lib/incident'
+import type { Fix, Incident } from '@/lib/types'
 import { useAuth } from '@/store/useAuth'
 import { useIncidents } from '@/store/useIncidents'
 import { useIncidentShare } from '@/store/useIncidentShare'
@@ -43,7 +44,10 @@ const FIX_WAIT_MS = 8_000
 const FRESH_FIX_MS = 30_000
 /** The first of these is the one on screen; older ones are history. */
 const KEEP = 20
-const MESSAGE_TRIES = 5
+/** The message to the person in charge is refused until this crew is on the search, which can take minutes. */
+const MESSAGE_TRIES = 120
+/** For this long after a search was closed, an SOS still goes to whoever ran it. */
+const ENDED_MS = 24 * 3600_000
 
 interface SosState {
   entries: SosEntry[]
@@ -77,6 +81,20 @@ function toPosition(f: Fix | null): SosPosition | null {
   return f
     ? { lat: f.lat, lon: f.lon, accuracyM: f.accuracy, at: new Date(receivedMs(f)).toISOString() }
     : null
+}
+
+/** The search this SOS belongs to: the one that is open, else the one that has just ended. */
+export function sosSearch(): { incident: Incident; ended: boolean } | null {
+  const teamId = useTeams.getState().activeTeamId
+  const { activeIncident, visible, currentIncidentId, ownerId } = useIncidents.getState()
+  const open = activeIncident(teamId)
+  if (open) return { incident: open, ended: false }
+  const last = visible()
+    .filter((i) =>
+      i.id === currentIncidentId || (teamId ? i.team_id === teamId : i.created_by === ownerId && isFieldCreated(i)))
+    .filter((i) => Date.now() - Date.parse(i.ended_at ?? i.updated_at) < ENDED_MS)
+    .sort((a, b) => Date.parse(b.ended_at ?? b.updated_at) - Date.parse(a.ended_at ?? a.updated_at))[0]
+  return last ? { incident: last, ended: true } : null
 }
 
 const wait = (ms: number) => new Promise<null>((r) => setTimeout(() => r(null), ms))
@@ -203,11 +221,9 @@ export const useSos = create<SosState>()(
         // Only the extra message may be given up, and only when the database
         // refused it: the alarm itself is tried for as long as it takes.
         const refused = !isOffline(error) && !isTransient(error) && !!(error as { code?: unknown }).code
-        change((x) =>
-          refused && x.table === 'field_messages' && x.tries + 1 >= MESSAGE_TRIES
-            ? null
-            : { ...x, tries: x.tries + 1 },
-        )
+        const giveUp = refused && o.table === 'field_messages' && o.tries + 1 >= MESSAGE_TRIES
+        change((x) => (giveUp ? null : { ...x, tries: x.tries + 1 }))
+        if (giveUp && o.what === 'message') patch(o.sosId, { messageRefused: true })
       }
 
       return {
@@ -219,7 +235,8 @@ export const useSos = create<SosState>()(
         raise: async () => {
           const uid = useAuth.getState().user?.id
           if (!uid) return null
-          const incident = useIncidents.getState().activeIncident(useTeams.getState().activeTeamId)
+          const search = sosSearch()
+          const incident = search?.incident
           const now = Date.now()
           const had = useTracker.getState().fix
           const fresh = !!had && now - receivedMs(had) <= FRESH_FIX_MS
@@ -228,6 +245,7 @@ export const useSos = create<SosState>()(
             userId: uid,
             incidentId: incident?.id ?? null,
             incidentLabel: incident?.incident_number ?? null,
+            ended: search?.ended ?? false,
             unitId: incident ? (useIncidentShare.getState().unitIds[incident.id] ?? null) : null,
             icId: incident?.current_ic_id && incident.current_ic_id !== uid ? incident.current_ic_id : null,
             at: new Date(now).toISOString(),

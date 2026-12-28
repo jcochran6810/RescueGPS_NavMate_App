@@ -9,7 +9,7 @@ import { useSos } from '@/store/useSos'
 import { useFieldIdentity, useIncidentAssignments, useIncidentMessages } from '@/hooks/useIncidentFeeds'
 import { collectAlerts } from '@/lib/alerts'
 import { isIncoming, isMine } from '@/lib/command'
-import type { SosEvent } from '@/lib/sos'
+import { answeredSos, type SosEvent } from '@/lib/sos'
 
 const NONE: SosEvent[] = []
 
@@ -22,6 +22,7 @@ export function useAlertFeed(): void {
   const allRecords = useSarRecords((s) => s.visible())
   const incidents = useIncidents((s) => s.visible())
   const units = useIncidentShare((s) => s.units)
+  const seen = useSos((s) => s.seen)
 
   useEffect(() => {
     if (!userId) return
@@ -40,12 +41,13 @@ export function useAlertFeed(): void {
           const u = units.find((x) => x.user_id === id)
           return u ? unitName(u) : null
         },
+        sosAnswered: answeredSos(seen, messages, userId),
         nowMs: Date.now(),
       },
       useAlerts.getState().known,
     )
     useAlerts.getState().tell(alerts, learned)
-  }, [userId, unitId, incidentId, incidents, tasks, messages, events, allRecords, units])
+  }, [userId, unitId, incidentId, incidents, tasks, messages, events, allRecords, units, seen])
 
   // Answers to requests to join, and requests for the search this person runs
   // or opened. The database decides who may read them; the list is empty for others.

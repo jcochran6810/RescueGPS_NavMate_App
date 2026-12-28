@@ -12,6 +12,8 @@
  * nothing says a person has seen it before one has.
  */
 
+import { openEmergencies, type FieldMessage } from '@/lib/command'
+
 export interface SosPosition {
   lat: number
   lon: number
@@ -28,6 +30,8 @@ export interface SosEntry {
   incidentId: string | null
   /** The number the crew knows the search by. */
   incidentLabel: string | null
+  /** The search was already over when it was sent. */
+  ended?: boolean
   unitId: string | null
   /** Who is running the search, when that is not this person. */
   icId: string | null
@@ -38,6 +42,8 @@ export interface SosEntry {
   sentAt: string | null
   /** Sent, but not tied to the search: the search itself is not on the server yet. */
   detached: boolean
+  /** The database would not take the message to whoever runs the search. */
+  messageRefused?: boolean
   /** A second row with the position went out after a first one without. */
   positionFollowed: boolean
   /** Somebody at command confirmed it. */
@@ -116,7 +122,13 @@ export function sosRows(e: SosEntry): SosOut[] {
           {
             event_type: 'sos',
             severity: 'critical',
-            description: 'SOS: this crew needs help now.' + (e.position ? '' : ` ${positionWords(null, e.at)}`),
+            description:
+              'SOS: this crew needs help now.' +
+              (!e.position
+                ? ` ${positionWords(null, e.at)}`
+                : isOldPosition(e.position, e.at)
+                  ? ` The position is an old one, from ${clock(e.position.at)}.`
+                  : ''),
             recorded_at: e.at,
           },
           {},
@@ -228,17 +240,27 @@ export function sosStatus(e: SosEntry, outbox: SosOut[]): SosStatus {
   if (e.confirmed) {
     return {
       tone: 'good',
-      title: 'Command has confirmed your SOS',
+      title: e.confirmed.by ? 'Command has confirmed your SOS' : 'Command has seen your SOS',
       detail: `${[e.confirmed.by, clock(e.confirmed.at)].filter(Boolean).join(', ')}. Stay on the radio.`,
     }
   }
-  // No search, a search only this phone knows, or one this person is running
-  // alone: the database has it, but there is nobody it is sure to reach.
-  if (!e.incidentId || e.detached || !e.icId) {
+  // No search, a search only this phone knows, one that is over, or one this
+  // person is running alone: the database has it, but there is nobody it is
+  // sure to reach. The same when the message to the person in charge has not
+  // got through: they may not be able to read the alarm itself.
+  const why =
+    !e.incidentId || e.detached ? 'It is not tied to a search'
+      : e.ended ? 'This search is over'
+        : !e.icId ? 'Nobody else is running this search'
+          : e.messageRefused ? 'The message to the person in charge was refused'
+            : outbox.some((o) => o.sosId === e.id && o.what === 'message')
+              ? 'The message to the person in charge has not got through yet'
+              : null
+  if (why) {
     return {
       tone: 'alert',
       title: `Sent ${clock(e.sentAt)}, but it may be that nobody sees it`,
-      detail: `${e.incidentId && !e.detached ? 'Nobody else is running this search' : 'It is not tied to a search'}. Call on channel 16 or 911.`,
+      detail: `${why}. Call on channel 16 or 911.`,
     }
   }
   return {
@@ -277,12 +299,13 @@ export interface CrewSos {
 /** An SOS from longer ago than this does not take over the screen of a crew that has just joined. */
 export const CREW_SOS_MS = 24 * 3600_000
 
-const keyOf = (e: SosEvent) => {
+/** Which SOS a report belongs to: a later position names the first one. */
+export const sosKeyOf = (e: SosEvent) => {
   const first = e.extras?.follows_sos
   return typeof first === 'string' ? first : (e.client_id ?? e.id)
 }
 
-function eventPosition(e: SosEvent): SosPosition | null {
+export function eventPosition(e: SosEvent): SosPosition | null {
   if (e.lat == null || e.lng == null) return null
   const lat = Number(e.lat)
   const lon = Number(e.lng)
@@ -300,23 +323,53 @@ function eventPosition(e: SosEvent): SosPosition | null {
 /** A phone can be shared: what one person has put away still stands for the next. */
 export const seenKey = (userId: string | null, key: string) => `${userId ?? ''}:${key}`
 
-/** Other crews' SOS that this person has not put away, oldest first. */
-export function openCrewSos(
-  events: SosEvent[],
+/** The message that goes with an SOS, and the one that takes it back, name the SOS in their client_id. */
+const SOS_MESSAGE = 'sos:'
+export const SOS_CANCEL_MESSAGE = 'sos-cancel:'
+
+export const isSosMessage = (m: Pick<FieldMessage, 'client_id'>) => m.client_id?.startsWith(SOS_MESSAGE) ?? false
+
+/** `<who sent it>:<which SOS>` of every SOS taken back. Only the one who sent it can take it back. */
+function takenBack(events: SosEvent[], messages: FieldMessage[]): Set<string> {
+  const out = new Set<string>()
+  for (const e of events) {
+    if (typeof e.extras?.cancels_sos === 'string') out.add(`${e.user_id}:${e.extras.cancels_sos}`)
+  }
+  for (const m of messages) {
+    if (m.client_id?.startsWith(SOS_CANCEL_MESSAGE)) out.add(`${m.sender_id}:${m.client_id.slice(SOS_CANCEL_MESSAGE.length)}`)
+  }
+  return out
+}
+
+/** The SOS this person has answered: here, or by reading the message that went with it. */
+export function answeredSos(
   seen: Record<string, string>,
+  messages: FieldMessage[],
+  userId: string | null,
+): (key: string) => boolean {
+  const read = new Set(
+    messages.filter((m) => m.read_at && isSosMessage(m)).map((m) => m.client_id!.slice(SOS_MESSAGE.length)),
+  )
+  return (key) => read.has(key) || seen[seenKey(userId, key)] !== undefined
+}
+
+/** Other crews' SOS of the last day that were not taken back, oldest first. */
+export function crewSos(
+  events: SosEvent[],
+  messages: FieldMessage[],
   userId: string | null,
   nowMs: number,
 ): CrewSos[] {
-  const cancelled = new Set(
-    events.map((e) => e.extras?.cancels_sos).filter((x): x is string => typeof x === 'string'),
-  )
+  const back = takenBack(events, messages)
   const byKey = new Map<string, CrewSos>()
   const inOrder = [...events]
     .filter((e) => e.event_type === 'sos' && e.user_id !== userId)
     .sort((a, b) => Date.parse(a.recorded_at) - Date.parse(b.recorded_at))
   for (const e of inOrder) {
-    const key = keyOf(e)
-    if (seen[seenKey(userId, key)] || cancelled.has(key) || nowMs - Date.parse(e.recorded_at) > CREW_SOS_MS) continue
+    let key = sosKeyOf(e)
+    // A position for somebody else's SOS is an SOS of its own.
+    if (byKey.has(key) && byKey.get(key)?.userId !== e.user_id) key = e.client_id ?? e.id
+    if (back.has(`${e.user_id}:${key}`) || nowMs - Date.parse(e.recorded_at) > CREW_SOS_MS) continue
     const known = byKey.get(key)
     if (!known) {
       byKey.set(key, { key, userId: e.user_id, at: e.recorded_at, words: e.description ?? '', position: eventPosition(e) })
@@ -325,4 +378,42 @@ export function openCrewSos(
     }
   }
   return [...byKey.values()]
+}
+
+export interface Alarms {
+  /** Other crews' SOS. */
+  sos: CrewSos[]
+  /** Stand Downs and emergency messages, oldest first. */
+  orders: FieldMessage[]
+  /** Messages of an SOS this person has already answered: read, without another alarm. */
+  answered: FieldMessage[]
+}
+
+/**
+ * What takes over the screen. An SOS comes as a report and as a message, in
+ * either order and sometimes only one of them: it is one alarm, answered once.
+ */
+export function openAlarms(input: {
+  events: SosEvent[]
+  messages: FieldMessage[]
+  seen: Record<string, string>
+  userId: string | null
+  unitId: string | null
+  nowMs: number
+}): Alarms {
+  const { events, messages, seen, userId, nowMs } = input
+  const isAnswered = answeredSos(seen, messages, userId)
+  const back = takenBack(events, messages)
+  const sos = crewSos(events, messages, userId, nowMs).filter((s) => !isAnswered(s.key))
+  const orders: FieldMessage[] = []
+  const answered: FieldMessage[] = []
+  for (const m of openEmergencies(messages, userId, input.unitId)) {
+    const key = isSosMessage(m) ? m.client_id!.slice(SOS_MESSAGE.length) : null
+    if (key && isAnswered(key)) answered.push(m)
+    else if (key && (back.has(`${m.sender_id}:${key}`) || sos.some((s) => s.key === key))) continue
+    // As for an SOS: a crew that joins on the third day is not taken through
+    // every emergency since the first. They stay unread in the list.
+    else if (nowMs - Date.parse(m.created_at) <= CREW_SOS_MS) orders.push(m)
+  }
+  return { sos, orders, answered }
 }

@@ -229,7 +229,7 @@ export function roughFixText(
   accuracyM: number | null | undefined,
   unit: AltitudeUnit,
 ): string {
-  return accuracyM == null || !Number.isFinite(accuracyM)
+  return accuracyM == null || !Number.isFinite(accuracyM) || accuracyM <= 0
     ? 'This phone did not say how good its position is. Check it before you use it.'
     : `Rough GPS position: ${formatAccuracy(accuracyM, unit)}. Try again in the open, or keep it.`
 }

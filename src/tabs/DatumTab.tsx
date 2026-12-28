@@ -659,8 +659,10 @@ function LkpCard({
                 return
               }
               setPos({ lat: fix.lat, lon: fix.lon })
-              setSource('gps')
-              setErrorNM(String(fixErrorNM(fix.accuracy)))
+              const err = fixErrorNM(fix.accuracy)
+              // A fix that does not say how good it is counts as an estimate.
+              setSource(err === null ? 'estimated' : 'gps')
+              setErrorNM(String(err ?? LKP_ERROR_NM.estimated))
               sayFixLoaded(fix)
               setPicking(false)
             }}

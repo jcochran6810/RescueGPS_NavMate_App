@@ -4,10 +4,8 @@ import { Sheet } from '@/components/Sheet'
 import { HoldButton } from '@/components/HoldButton'
 import { Button } from '@/components/ui'
 import { useAuth } from '@/store/useAuth'
-import { useIncidents } from '@/store/useIncidents'
-import { useTeams } from '@/store/useTeams'
 import { useTracker } from '@/store/useTracker'
-import { currentSos, useSos } from '@/store/useSos'
+import { currentSos, sosSearch, useSos } from '@/store/useSos'
 import { useClock } from '@/hooks/useNow'
 import { useFormat } from '@/hooks/useFormat'
 import { positionWords, sosStatus, type SosEntry, type SosStatus } from '@/lib/sos'
@@ -77,12 +75,13 @@ function SosSheet({ onDismiss }: { onDismiss: () => void }) {
   const entry = useMySos()
   const outbox = useSos((s) => s.outbox)
   const { raise, cancel, hide } = useSos.getState()
-  const activeTeamId = useTeams((s) => s.activeTeamId)
-  const incident = useIncidents((s) => s.activeIncident(activeTeamId))
   const userId = useAuth((s) => s.user?.id ?? null)
   const fix = useTracker((s) => s.fix)
+  // Ticks every second, so what is read outside a hook below keeps up.
   const now = useClock()
   const fmt = useFormat()
+  const search = sosSearch()
+  const incident = search?.incident
 
   const status = entry ? sosStatus(entry, outbox) : null
   const nowIso = new Date(now).toISOString()
@@ -93,9 +92,26 @@ function SosSheet({ onDismiss }: { onDismiss: () => void }) {
         fmt.accuracy,
       )
     : null
+  const about = (
+    <div className="mt-3 space-y-1 text-sm text-slate-200">
+      <p>
+        {!incident
+          ? 'No search is open, so it may be that nobody sees it.'
+          : search.ended
+            ? `${incident.incident_number} is over, so it may be that nobody sees it.`
+            : incident.current_ic_id && incident.current_ic_id !== userId
+              ? `Goes to command on ${incident.incident_number}.`
+              : `You are running ${incident.incident_number} yourself, so it may be that nobody else sees it.`}
+      </p>
+      <p>
+        Your position goes with it:{' '}
+        {here ?? 'none yet. The phone looks for one for 8 seconds, then the SOS goes without.'}
+      </p>
+    </div>
+  )
 
   return (
-    <Sheet label="SOS" onDismiss={onDismiss}>
+    <Sheet label="SOS" onDismiss={onDismiss} onTop>
       <h2 className="text-xl font-bold text-white">SOS: this crew needs help</h2>
       <p className="mt-1 text-sm text-slate-200">
         Call on the radio first, channel 16, or 911. This button does not replace the radio.
@@ -138,22 +154,21 @@ function SosSheet({ onDismiss }: { onDismiss: () => void }) {
               </Button>
             )}
           </div>
+          {/* Help can be needed again: the last one never stands in the way of the next. */}
+          {(entry.sentAt || entry.cancelledAt) && (
+            <div className="mt-4 border-t border-white/10 pt-1">
+              {about}
+              <div className="mt-3">
+                <HoldButton key={entry.id} seconds={HOLD_S} onHeld={() => void raise()}>
+                  Hold {HOLD_S} seconds to send a new SOS
+                </HoldButton>
+              </div>
+            </div>
+          )}
         </>
       ) : (
         <>
-          <div className="mt-3 space-y-1 text-sm text-slate-200">
-            <p>
-              {incident
-                ? incident.current_ic_id && incident.current_ic_id !== userId
-                  ? `Goes to command on ${incident.incident_number}.`
-                  : `You are running ${incident.incident_number} yourself, so it may be that nobody else sees it.`
-                : 'No search is open, so it may be that nobody sees it.'}
-            </p>
-            <p>
-              Your position goes with it:{' '}
-              {here ?? 'none yet. The phone looks for one for 8 seconds, then the SOS goes without.'}
-            </p>
-          </div>
+          {about}
           <div className="mt-4">
             <HoldButton seconds={HOLD_S} onHeld={() => void raise()}>
               Hold {HOLD_S} seconds to send SOS

@@ -24,6 +24,9 @@ import { useAlertFeed } from '@/hooks/useAlertFeed'
 import { useNavigationEngine } from '@/hooks/useNavigationEngine'
 import { useNavigation } from '@/store/useNavigation'
 import { useNavUi } from '@/store/useNavUi'
+import { useCoordFormat } from '@/store/useCoordFormat'
+import { useTracker } from '@/store/useTracker'
+import { hemispheresAt } from '@/lib/coordBoxes'
 import { initialTab, showNavBanner } from '@/lib/navView'
 import { AlertBanner } from '@/components/AlertBanner'
 import { AlarmOverlay } from '@/components/AlarmOverlay'
@@ -103,6 +106,17 @@ export default function App() {
   const alertOpen = useAlerts((s) => s.list.length > 0)
   const sosOpen = useSos((s) => currentSos(s.entries, session?.user.id ?? null) !== null)
   const strips = [showBanner, steeringTask && tab !== 'search', alertOpen, sosOpen].filter(Boolean).length
+
+  // Which side of the world this phone is on: what a typed position is held
+  // against when there is no fix (lib/positionCheck).
+  useEffect(
+    () =>
+      useTracker.subscribe(({ fix }) => {
+        const side = hemispheresAt(fix)
+        if (side) useCoordFormat.getState().setSide(side)
+      }),
+    [],
+  )
 
   // Browsers allow sound only after a touch: the first one opens it.
   useEffect(() => unlockSoundOnTouch(), [])

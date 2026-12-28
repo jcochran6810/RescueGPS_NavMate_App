@@ -22,6 +22,8 @@ import {
   type TileSource,
 } from '@/lib/tiles'
 import type { PathMarker } from '@/components/TrackPath'
+import { AlertBanner } from '@/components/AlertBanner'
+import { SosBanner, SosButton } from '@/components/Sos'
 import { CATCH_POINT_COLOR, type MapIncidentLayer } from '@/lib/command'
 import { formatPosition } from '@/lib/coords'
 import {
@@ -2056,8 +2058,17 @@ export function SatelliteMap({
         )}
       </div>
 
+      {/* Full screen covers the top bar and the strips above the bottom bar.
+          The SOS button and news from the search are on every screen, so they
+          come along. */}
+      {expanded && (
+        <div className="-mx-2">
+          <SosBanner />
+          <AlertBanner />
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[10px] text-slate-300">
+        <p className={'text-[10px] text-slate-300 ' + (expanded ? 'min-w-0 basis-full' : '')}>
           {[...baseSources, ...overlaySources].map((s) => s.attribution).join(' · ')}{' '}
           · z{zoom.toFixed(1)}
         </p>
@@ -2070,6 +2081,7 @@ export function SatelliteMap({
             ? `Saving ${saving.done}/${saving.total}…`
             : `Save ${SAVE_NOUN[base]} for offline`}
         </button>
+        {expanded && <SosButton />}
       </div>
     </div>
   )

@@ -18,11 +18,14 @@ export function Sheet({
   label,
   children,
   onDismiss,
+  onTop = false,
 }: {
   /** Announced to screen readers as the name of the dialog. */
   label: string
   children: ReactNode
   onDismiss: () => void
+  /** Over a full-screen map (z-50) as well, where this one can be opened from it. */
+  onTop?: boolean
 }) {
   // Back closes the sheet rather than changing the page behind it.
   useBackDismiss(true, onDismiss)
@@ -43,7 +46,7 @@ export function Sheet({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-40 flex items-end bg-black/60"
+      className={'fixed inset-0 flex items-end bg-black/60 ' + (onTop ? 'z-[60]' : 'z-40')}
       onClick={onDismiss}
       role="presentation"
     >

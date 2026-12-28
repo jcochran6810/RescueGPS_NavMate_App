@@ -6,7 +6,8 @@
  * `known` is what this phone has already told, kept through a restart.
  *
  * An SOS, a Stand Down and an emergency message are not here: they take the
- * whole screen (components/AlarmOverlay) and cannot be muted.
+ * whole screen (components/AlarmOverlay) and cannot be muted. What comes after
+ * an SOS is: the position when it arrives later, and that it was a false alarm.
  */
 import {
   isFinished,
@@ -21,7 +22,7 @@ import { incidentStatusLabel } from '@/lib/incident'
 import { readOrders } from '@/lib/taskOrders'
 import type { TabId } from '@/lib/sections'
 import type { CluePayload, Incident, SarRecord } from '@/lib/types'
-import type { SosEvent } from '@/lib/sos'
+import { eventPosition, positionWords, sosKeyOf, SOS_CANCEL_MESSAGE, type SosEvent } from '@/lib/sos'
 
 export interface Alert {
   id: string
@@ -46,6 +47,8 @@ export interface AlertInput {
   records: SarRecord[]
   icId: string | null
   nameOf: (userId: string) => string | null
+  /** Has this person answered this SOS (it no longer covers the screen)? */
+  sosAnswered: (key: string) => boolean
   nowMs: number
 }
 
@@ -105,7 +108,8 @@ export function collectAlerts(input: AlertInput, known: Known): { alerts: Alert[
   }
 
   for (const m of input.messages) {
-    const key = `message:${m.id}`
+    // The same key as the report of it: a false alarm is told once.
+    const key = m.client_id?.startsWith(SOS_CANCEL_MESSAGE) ? m.client_id : `message:${m.id}`
     if (m.priority === 'emergency' || isStandDown(m) || m.read_at) continue
     if (!isIncoming(m, input.userId, input.unitId) || !isNew(key) || age(m.created_at) > MESSAGE_NEWS_MS) continue
     learned[key] = '1'
@@ -140,15 +144,54 @@ export function collectAlerts(input: AlertInput, known: Known): { alerts: Alert[
   }
 
   for (const e of input.events) {
+    if (e.user_id === input.userId) continue
+    const from = input.nameOf(e.user_id) ?? 'another crew'
+    const taken = e.extras?.cancels_sos
+    if (typeof taken === 'string') {
+      const key = `${SOS_CANCEL_MESSAGE}${taken}`
+      if (!isNew(key)) continue
+      learned[key] = '1'
+      // Only a crew that has had the SOS needs to know that it is off.
+      if (known[`sos:${taken}:${e.user_id}`] === undefined) continue
+      alerts.push({
+        id: key,
+        at: e.recorded_at,
+        title: `False alarm from ${from}: the SOS is off`,
+        body: e.description?.trim() ?? '',
+        urgent: true,
+        section: 'incident',
+      })
+      continue
+    }
+    if (e.event_type === 'sos') {
+      const sos = sosKeyOf(e)
+      const had = `sos:${sos}:${e.user_id}`
+      if (isNew(had)) learned[had] = '1'
+      const key = `event:${e.id}`
+      const position = eventPosition(e)
+      if (!e.extras?.follows_sos || !position || !isNew(key)) continue
+      learned[key] = '1'
+      // While the alarm is still up it shows the position itself.
+      if (known[had] === undefined || !input.sosAnswered(sos)) continue
+      alerts.push({
+        id: key,
+        at: e.recorded_at,
+        title: `SOS from ${from}: there is a position now`,
+        body: `${positionWords(position, e.recorded_at)}. It is on the chart.`,
+        urgent: true,
+        section: 'chart',
+      })
+      continue
+    }
     if (e.event_type !== 'subject_found' && e.event_type !== 'clue_found') continue
     const key = `event:${e.id}`
-    if (e.user_id === input.userId || !isNew(key) || age(e.recorded_at) > FIND_NEWS_MS) continue
+    if (!isNew(key) || age(e.recorded_at) > FIND_NEWS_MS) continue
     learned[key] = '1'
     const found = e.event_type === 'subject_found'
     alerts.push({
       id: key,
       at: e.recorded_at,
-      title: `${found ? 'Found' : 'New clue'}, reported by ${input.nameOf(e.user_id) ?? 'another crew'}`,
+      title: `${found ? 'Found' : 'New clue'}, reported by ${from}`,
       body: e.description?.trim() || (found ? 'No details came with it.' : ''),
       urgent: found,
       section: found ? 'incident' : 'clues',
@@ -204,7 +247,10 @@ function taskNews(was: TaskSnap | null, now: TaskSnap): { title: string; body: s
   if (!was?.mine) return now.mine && now.status === 'assigned' ? fresh : null
   if (!now.mine) return { title: 'Task given to another unit', body: `${was.title}. It is no longer yours.` }
   if (now.status === 'cancelled') {
-    return was.status === 'cancelled' ? null : { title: 'Command has taken a task back', body: `${now.title}. Do not start it.` }
+    return was.status === 'cancelled' ? null : {
+          title: 'Command has taken a task back',
+          body: `${now.title}. ${was.status === 'assigned' ? 'Do not start it.' : 'Stop, and ask command what to do next.'}`,
+        }
   }
   if (now.status === 'assigned' && (over(was.status) || was.status === 'cancelled')) return fresh
   if (over(now.status)) return null
