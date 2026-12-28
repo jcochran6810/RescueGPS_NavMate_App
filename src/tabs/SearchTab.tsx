@@ -548,8 +548,8 @@ function PatternForm(props: {
         </Choice>
       </div>
 
-      <p className="mt-2 text-xs text-slate-300">How far you can see</p>
-      <div className="mt-1 grid grid-cols-3 gap-1.5">
+      <p id="seeing" className="mt-2 text-xs text-slate-300">How far you can see</p>
+      <div role="group" aria-labelledby="seeing" className="mt-1 grid grid-cols-3 gap-1.5">
         {SEEING.map((v) => (
           <Choice
             key={v.nm}
