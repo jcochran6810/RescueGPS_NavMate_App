@@ -218,7 +218,8 @@ export function wizardIncidentFromAnswers(
     vesselRegistration: fd.registrationNumber,
     activityAtIncident: fd.activityAtIncident || fd.activity,
     possiblyInjured: fd.possiblyInjured,
-    fallFromHeight: or(fd.fallFromHeight, false),
+    // Nobody asked is not "no": left out of what is saved.
+    fallFromHeight: fd.fallFromHeight ?? undefined,
     fallHeight: or(fd.fallHeight, null),
     fallHeightEstimated: or(fd.fallHeightEstimated, false),
     fallSource: or(fd.fallSource, null),

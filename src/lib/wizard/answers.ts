@@ -136,7 +136,7 @@ export function initialAnswers(): Answers {
     debrisType: '', debrisDescription: '', debrisQuantity: '', debrisSpread: '',
     reportingSource: '', reporterContact: '',
     victims: [emptyVictim()],
-    fallFromHeight: false, fallHeight: '', fallHeightEstimated: false, fallSource: '',
+    fallFromHeight: null, fallHeight: '', fallHeightEstimated: false, fallSource: '',
     impactPosition: '', waterType: 'salt', depthCalculation: null,
     activity: '', activityDescription: '',
     piwPossibility: null, piwDetails: '',

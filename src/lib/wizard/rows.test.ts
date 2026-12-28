@@ -9,7 +9,12 @@
  */
 process.env.TZ = 'UTC'
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { words } from '@/test/screen'
+
+vi.mock('@/lib/supabase', async () => (await import('@/test/fakeServer')).supabaseModule())
+
+import { SummaryStep } from '@/components/IncidentWizard'
 import fixtures from './wizardContract.fixtures.json'
 import schema from './wizardSchema.json'
 import { areaBoundsFromFormData, getCoordinatesFromFormData, wizardRowsFromAnswers, type Answers } from './rows'
@@ -114,6 +119,19 @@ describe('the wizard on this phone', () => {
     expect(missingAnswers(a).map((m) => m.key)).toEqual(
       expect.arrayContaining(['positionKnown', 'positionSource', 'activity', 'incidentTime', 'lastSeenTime']),
     )
+  })
+
+  it('a fall from height is "no" only when somebody said no', () => {
+    const base: Answers = { ...initialAnswers(), incidentType: 'missing_person_piw' }
+    const details = (x: Answers) => wizardRowsFromAnswers(x, { incidentNumber: 'INC-1', clientId: 'c' }).incident.details as Answers
+    const summary = (x: Answers) => words(SummaryStep, { answers: x, missing: missingAnswers(x) })
+    expect(base.fallFromHeight).toBeNull()
+    expect('fallFromHeight' in details(base)).toBe(false)
+    expect(summary(base)).toContain('Did they fall or jump from a height? Not answered')
+    for (const [said, shown] of [[true, 'Yes'], [false, 'No']] as const) {
+      expect(details({ ...base, fallFromHeight: said }).fallFromHeight).toBe(said)
+      expect(summary({ ...base, fallFromHeight: said })).toContain(`Did they fall or jump from a height? ${shown}`)
+    }
   })
 })
 

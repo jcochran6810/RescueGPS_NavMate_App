@@ -515,7 +515,7 @@ function PeopleInput({ answers, onChange }: { answers: Answers; onChange: (next:
 }
 
 /** Everything answered, and everything still missing, before the incident opens. */
-function SummaryStep({ answers, missing }: { answers: Answers; missing: MissingAnswer[] }) {
+export function SummaryStep({ answers, missing }: { answers: Answers; missing: MissingAnswer[] }) {
   const rows: { label: string; value: string }[] = []
   const add = (label: string, value: unknown) => {
     const v = str(value).trim()
@@ -529,7 +529,7 @@ function SummaryStep({ answers, missing }: { answers: Answers; missing: MissingA
       if (!fieldShown(answers, f) || f.kind === 'victims' || f.kind === 'password') continue
       if (f.kind === 'position') add(f.label, answers[f.lat!] !== '' && answers[f.lng!] !== '' ? `${str(answers[f.lat!])}, ${str(answers[f.lng!])}` : '')
       else if (f.kind === 'dateparts') add(f.label, answers[f.hour!] !== '' ? `${str(answers[f.date!])} ${str(answers[f.hour!]).padStart(2, '0')}:${str(answers[f.minute!]).padStart(2, '0')}` : '')
-      else if (f.kind === 'yesno') add(f.label, answers[f.key] === true ? f.yes ?? 'Yes' : answers[f.key] === false ? f.no ?? 'No' : '')
+      else if (f.kind === 'yesno') add(f.label, answers[f.key] === true ? f.yes ?? 'Yes' : answers[f.key] === false ? f.no ?? 'No' : missing.some((m) => m.key === f.key) ? '' : 'Not answered')
       else if (f.kind === 'select') add(f.label, optionsFor(f.options).find((o) => o.value === answers[f.key])?.label)
       else add(f.label, answers[f.key])
     }
