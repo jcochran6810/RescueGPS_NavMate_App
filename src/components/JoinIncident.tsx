@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { useFormat } from '@/hooks/useFormat'
 import { Sheet } from '@/components/Sheet'
 import { Button, Input, Label } from '@/components/ui'
-import { useIncidents } from '@/store/useIncidents'
+import { useOnline } from '@/hooks/useOnline'
+import { useIncidents, type JoinableAnswer } from '@/store/useIncidents'
 import { useJoinRequests } from '@/store/useJoinRequests'
 import { useTracker } from '@/store/useTracker'
 import { toast } from '@/store/useToast'
@@ -52,7 +53,10 @@ function JoinIncidentSheet({ onDismiss }: { onDismiss: () => void }) {
   const join = useIncidents((s) => s.joinIncident)
   const fix = useTracker((s) => s.fix)
 
-  const [rows, setRows] = useState<JoinableIncident[] | null>(null)
+  const [answer, setAnswer] = useState<JoinableAnswer | null>(null)
+  const [asked, setAsked] = useState(0)
+  const online = useOnline()
+  const rows = answer?.rows
   const [selected, setSelected] = useState<string | null>(null)
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -60,13 +64,14 @@ function JoinIncidentSheet({ onDismiss }: { onDismiss: () => void }) {
 
   useEffect(() => {
     let live = true
-    void list().then((r) => {
-      if (live) setRows(r)
+    void list().then((next) => {
+      // A later failure does not take away the list that is on screen.
+      if (live) setAnswer((was) => (next.error && was?.rows.length ? { ...next, rows: was.rows } : next))
     })
     return () => {
       live = false
     }
-  }, [list])
+  }, [list, asked, online])
 
   /** Nearest first, and an incident with no LKP yet by how new it is. */
   const sorted = useMemo(() => {
@@ -121,14 +126,13 @@ function JoinIncidentSheet({ onDismiss }: { onDismiss: () => void }) {
         clues — is shared with everyone else on it.
       </p>
 
-      {rows === null && <p className="py-4 text-sm text-slate-300">Looking…</p>}
-
-      {rows !== null && sorted.length === 0 && (
-        <p className="rounded-xl border border-white/10 px-3 py-4 text-sm text-slate-300">
-          No searches are running that you can join. A search you open yourself
-          appears here for everyone else.
-        </p>
-      )}
+      <JoinableNote
+        answer={answer}
+        onAgain={() => {
+          setAnswer((was) => (was?.rows.length ? was : null))
+          setAsked((n) => n + 1)
+        }}
+      />
 
       <ul className="space-y-1.5">
         {sorted.map(({ row, nm, deg }) => (
@@ -213,6 +217,34 @@ function JoinIncidentSheet({ onDismiss }: { onDismiss: () => void }) {
         Cancel
       </Button>
     </Sheet>
+  )
+}
+
+/** What stands in place of (or above) the list. Nobody is told "none" unless the server said it. */
+export function JoinableNote({ answer, onAgain }: { answer: JoinableAnswer | null; onAgain: () => void }) {
+  if (answer === null) return <p className="py-4 text-sm text-slate-300">Looking…</p>
+  if (answer.error)
+    return (
+      <div
+        role="status"
+        className="mb-2 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-3 text-sm text-amber-100"
+      >
+        <p>
+          {answer.error === 'offline'
+            ? 'No signal. This list needs a signal, so searches may be running that are not shown here.'
+            : 'Could not reach the server, so searches may be running that are not shown here.'}
+        </p>
+        <Button variant="ghost" className="mt-2 w-full" onClick={onAgain}>
+          Try again
+        </Button>
+      </div>
+    )
+  if (answer.rows.length > 0) return null
+  return (
+    <p className="rounded-xl border border-white/10 px-3 py-4 text-sm text-slate-300">
+      No searches are running that you can join. A search you open yourself
+      appears here for everyone else.
+    </p>
   )
 }
 

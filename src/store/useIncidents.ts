@@ -62,6 +62,12 @@ type PendingOp = (
 
 type FailedOp = QueuedFailure<PendingOp>
 
+/** An empty list means "none are running" only when `error` is null. */
+export interface JoinableAnswer {
+  rows: JoinableIncident[]
+  error: 'offline' | 'failed' | null
+}
+
 interface IncidentState {
   cache: Incident[]
   pending: PendingOp[]
@@ -98,7 +104,7 @@ interface IncidentState {
   clearLocal: () => void
 
   /** Searches that are running right now and can be asked to join. Online. */
-  listJoinable: () => Promise<JoinableIncident[]>
+  listJoinable: () => Promise<JoinableAnswer>
   /** Ask to join one. Never throws on a refusal — the refusal is the answer. */
   joinIncident: (id: string, password?: string) => Promise<JoinResult>
   /** False: only this phone has left. Command still has the crew on it. */
@@ -499,13 +505,13 @@ export const useIncidents = create<IncidentState>()(
       },
 
       listJoinable: async () => {
-        if (!online()) return []
+        if (!online()) return { rows: [], error: 'offline' }
         const { data, error } = await supabase.rpc('navmate_active_incidents')
         if (error) {
           console.warn('joinable incidents failed', errorMessage(error))
-          return []
+          return { rows: [], error: 'failed' }
         }
-        return (data ?? []) as JoinableIncident[]
+        return { rows: (data ?? []) as JoinableIncident[], error: null }
       },
 
       /*
