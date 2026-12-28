@@ -4,7 +4,8 @@ import { Button, Card, Input, Label, Spinner } from '@/components/ui'
 
 type Mode = 'signin' | 'signup' | 'reset'
 
-export function AuthScreen() {
+/** `onLater`: opened over the running app after the server ended the sign-in. */
+export function AuthScreen({ onLater }: { onLater?: () => void }) {
   const { signIn, signUp, sendReset, busy } = useAuth()
   const [mode, setMode] = useState<Mode>('signin')
   const [email, setEmail] = useState('')
@@ -176,6 +177,12 @@ export function AuthScreen() {
             )}
           </div>
         </Card>
+
+        {onLater && (
+          <Button className="mt-4 w-full" onClick={onLater}>
+            Not now
+          </Button>
+        )}
 
         <p className="mt-4 text-center text-xs text-slate-400">
           Location access requires HTTPS. Your waypoints are private to your

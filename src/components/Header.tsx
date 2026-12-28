@@ -1,6 +1,7 @@
 import { useTeams } from '@/store/useTeams'
 import { useTracker } from '@/store/useTracker'
-import { useWaypoints } from '@/store/useWaypoints'
+import { useUnsent } from '@/hooks/useUnsent'
+import { inWords, refusedCount, sum } from '@/lib/unsent'
 import { useOnline } from '@/hooks/useOnline'
 import { useClock } from '@/hooks/useNow'
 import { gpsChip, type GpsChip as GpsChipState } from '@/lib/navView'
@@ -18,7 +19,10 @@ export function Header() {
   const { teams, activeTeamId, setActiveTeam } = useTeams()
   const tab = useSection((s) => s.tab)
   const canGoBack = useSection((s) => s.canGoBack)
-  const pending = useWaypoints((s) => s.pending.length)
+  const held = useUnsent()
+  // The track goes out every few seconds; the incident card says so when it does not.
+  const pending = sum(held.waiting) - (held.waiting['track points'] ?? 0)
+  const refused = refusedCount(held)
   const online = useOnline()
 
   return (
@@ -66,13 +70,17 @@ export function Header() {
               Offline
             </span>
           )}
-          {pending > 0 && (
-            <span
-              title={`${pending} change${pending === 1 ? '' : 's'} waiting to sync`}
-              className="rounded-full bg-sky-500/15 px-2 py-1 text-[11px] font-semibold text-sky-300"
+          {pending + refused > 0 && (
+            <button
+              onClick={() => goTo('data')}
+              title={refused > 0 ? `${refused} not accepted by the server` : `Waiting to send: ${inWords(held.waiting)}`}
+              className={
+                'min-h-9 rounded-full px-2 text-[11px] font-semibold ' +
+                (refused > 0 ? 'bg-red-500/20 text-red-200' : 'bg-sky-500/15 text-sky-300')
+              }
             >
-              {pending} queued
-            </span>
+              {refused > 0 ? `${refused} refused` : `${pending} queued`}
+            </button>
           )}
           <GpsChip />
           <SosButton />

@@ -10,6 +10,7 @@ import {
   type MessagePriority,
   type MessageTarget,
 } from '@/lib/command'
+import { NotAccepted } from '@/components/NotAccepted'
 import { Button, Card, Input, Label, Segmented } from '@/components/ui'
 
 const AUDIENCE_LABEL = { me: 'To you', unit: 'To your unit', all: 'To everyone' } as const
@@ -33,8 +34,6 @@ export function MessagesCard() {
   const send = useMessages((s) => s.send)
   const markRead = useMessages((s) => s.markRead)
   const queued = useMessages((s) => s.outbox.length)
-  const failed = useMessages((s) => s.failed)
-  const discardFailed = useMessages((s) => s.discardFailed)
   const online = useOnline()
 
   const [openId, setOpenId] = useState<string | null>(null)
@@ -85,18 +84,7 @@ export function MessagesCard() {
           {queued} message{queued === 1 ? '' : 's'} waiting to send{online ? '' : ' — offline'}.
         </p>
       )}
-      {failed.length > 0 && (
-        <div className="mb-2 rounded-xl bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
-          {failed.length} message{failed.length === 1 ? '' : 's'} refused — {failed[0].reason}
-          <button
-            type="button"
-            onClick={discardFailed}
-            className="ml-2 rounded-lg border border-amber-400/30 px-2 py-0.5"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
+      <NotAccepted kind="messages" />
 
       {list.length === 0 ? (
         <p className="text-xs text-slate-400">Nothing yet from command on this search.</p>

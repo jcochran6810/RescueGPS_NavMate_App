@@ -3,9 +3,12 @@ import { stashPhotos, listStashed, removeStashed, asFile } from '@/lib/photoStas
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { supabase, errorMessage, PHOTO_BUCKET } from '@/lib/supabase'
-import { isOffline, isTransient, describeError } from '@/lib/retry'
+import { briefly, drain, putBack, thrownAway, type FailedOp as QueuedFailure } from '@/lib/opQueue'
+import { currentUserId, signedInId } from '@/lib/currentUser'
+import { newId } from '@/lib/newId'
+import { changedNothing, isIncidentGone } from '@/lib/retry'
 import type { NewWaypoint, Waypoint } from '@/lib/types'
-import { useIncidents } from '@/store/useIncidents'
+import { isUnsentIncident, useIncidents } from '@/store/useIncidents'
 import { useTeams } from '@/store/useTeams'
 
 /**
@@ -40,15 +43,7 @@ export type PendingOp = (
 
 /** An op the server has refused enough times that retrying it is pointless.
  *  Kept visible rather than silently dropped — the crew decides. */
-export interface FailedOp {
-  op: PendingOp
-  reason: string
-  failedAt: string
-}
-
-/** Definitive server refusals tolerated before an op is set aside. Covers a
- *  misclassified transient without letting one bad op block the queue forever. */
-const MAX_ATTEMPTS = 3
+export type FailedOp = QueuedFailure<PendingOp>
 
 interface WaypointState {
   cache: Waypoint[]
@@ -76,7 +71,7 @@ interface WaypointState {
   /** Tag an existing waypoint to an incident (or clear it with null). */
   attachToIncident: (id: string, incidentId: string | null) => Promise<void>
   importMany: (inputs: NewWaypoint[], teamId: string | null) => Promise<number>
-  /** Attach photos to a waypoint that already exists. Needs a connection. */
+  /** Attach photos to a waypoint that already exists: now, or when there is signal. */
   addPhotos: (id: string, files: File[]) => Promise<number>
   /** Upload now; which files went up and which did not (nothing is kept). */
   addPhotosDetailed: (id: string, files: File[]) => Promise<{ sent: number; notSent: File[] }>
@@ -87,7 +82,8 @@ interface WaypointState {
   /** Upload everything staged. Called on reconnect. Returns photos uploaded. */
   drainStagedPhotos: () => Promise<number>
   /** Put the failed ops back at the head of the queue for another try. */
-  retryFailed: () => Promise<void>
+  /** `which` picks by reason; without it, all of them. */
+  retryFailed: (which?: (reason: string) => boolean) => Promise<void>
   discardFailed: () => void
   /** A row another device wrote or changed (live feed); removed when deleted. */
   applyRemote: (row: Waypoint, removed?: boolean) => void
@@ -96,18 +92,6 @@ interface WaypointState {
 }
 
 const online = () => typeof navigator === 'undefined' || navigator.onLine
-
-function newId(): string {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
-    return crypto.randomUUID()
-  }
-  // Fallback for the rare browser without randomUUID.
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0
-    const v = c === 'x' ? r : (r & 0x3) | 0x8
-    return v.toString(16)
-  })
-}
 
 /**
  * Last result of `merge`, keyed on the exact inputs that produced it.
@@ -170,14 +154,6 @@ function mergeUncached(cache: Waypoint[], pending: PendingOp[]): Waypoint[] {
 }
 
 /**
- * A server answer that will not change on retry: not "no signal", not "the
- * database is waking up", but an actual refusal — RLS, a bad row, a constraint.
- */
-function isTerminal(e: unknown): boolean {
-  return !isOffline(e) && !isTransient(e)
-}
-
-/**
  * The search a new waypoint belongs to: the incident the crew is on right
  * now, in the scope the rest of the app decides it with. Read at creation,
  * so a waypoint stamped offline carries it in its queued op.
@@ -225,6 +201,30 @@ function restoreStaged(): Promise<void> {
   return restored
 }
 
+const rowOf = (op: PendingOp) => (op.kind === 'create' ? op.waypoint.id : op.id)
+
+const NOT_YOURS = 'This waypoint is not yours to change, or it was deleted. It is changed on this phone only.'
+
+async function send(op: PendingOp) {
+  if (op.kind === 'create') {
+    const { id, user_id, team_id, name, lat, lon, note, photos, created_at } = op.waypoint
+    const save = (incident_id: string | null) =>
+      supabase
+        .from('waypoints')
+        .upsert({ id, user_id, team_id, incident_id, name, lat, lon, note, photos, created_at }, { onConflict: 'id' })
+    const answer = await save(op.waypoint.incident_id ?? null)
+    // Command removed the incident meanwhile. What the database does with the
+    // waypoints it already has: kept, without the incident.
+    return isIncidentGone(answer.error) ? save(null) : answer
+  }
+  // Soft delete (N10): the command system reads waypoints by incident, and a
+  // row it has shown an IC must not simply vanish from under them. Photos stay
+  // with the row for the same reason.
+  const patch = op.kind === 'update' ? op.patch : { deleted_at: op.deletedAt ?? new Date().toISOString() }
+  const answer = await supabase.from('waypoints').update(patch).eq('id', op.id).select('id')
+  return { error: changedNothing(answer, NOT_YOURS) ?? answer.error, status: answer.status }
+}
+
 export const useWaypoints = create<WaypointState>()(
   persist(
     (set, get) => ({
@@ -241,10 +241,7 @@ export const useWaypoints = create<WaypointState>()(
       pendingCount: () => get().pending.length,
 
       load: async () => {
-        // getSession reads the locally stored session, so this works with no
-        // signal — which is exactly when a stale cache would otherwise show.
-        const uid =
-          (await supabase.auth.getSession()).data.session?.user?.id ?? null
+        const uid = await currentUserId()
         if (uid) {
           if (get().ownerId && get().ownerId !== uid) {
             // Another account: its unsent work is set aside under it, not lost.
@@ -263,6 +260,7 @@ export const useWaypoints = create<WaypointState>()(
         set({ loading: true })
         try {
           await get().flush()
+          if (!(await signedInId())) return
           // If a flush lands while the select is in flight, the snapshot can
           // predate ops that are no longer in the queue — a waypoint would
           // blink out of the list until the next load. Detect that and fetch
@@ -289,130 +287,30 @@ export const useWaypoints = create<WaypointState>()(
       },
 
       flush: async () => {
-        const queue = get().pending
-        if (queue.length === 0 || !online() || get().syncing) return
-
-        // Never replay a queue under a different account's session: an op
-        // written as user A would be refused (or worse, misattributed) sent
-        // with user B's JWT. The queue stays put until A signs back in.
-        const uid =
-          (await supabase.auth.getSession()).data.session?.user?.id ?? null
-        const owner = get().ownerId
-        if (!uid || (owner !== null && owner !== uid)) return
-
-        set({ syncing: true })
-
-        let remaining: PendingOp[] = []
-        const newlyFailed: FailedOp[] = []
-        // Ops the server accepted this pass. They leave the queue, so they
-        // must be folded into the cache — otherwise a successfully synced
-        // waypoint vanishes from the screen until the next load(). Found by
-        // driving the build against a stub that, unlike this sandbox's
-        // blocked network, actually accepts writes.
-        const completed: PendingOp[] = []
-        let progressed = false
-        try {
-          for (let i = 0; i < queue.length; i++) {
-            const op = queue[i]
-            try {
-              if (op.kind === 'create') {
-                const { id, user_id, team_id, name, lat, lon, note, photos, created_at } =
-                  op.waypoint
-                const incident_id = op.waypoint.incident_id ?? null
-                const { error } = await supabase
-                  .from('waypoints')
-                  .upsert(
-                    { id, user_id, team_id, incident_id, name, lat, lon, note, photos, created_at },
-                    { onConflict: 'id' },
-                  )
-                if (error) throw error
-              } else if (op.kind === 'update') {
-                const { error } = await supabase
-                  .from('waypoints')
-                  .update(op.patch)
-                  .eq('id', op.id)
-                if (error) throw error
-              } else {
-                // Soft delete (N10): the command system reads waypoints by
-                // incident, and a row it has shown an IC must not simply
-                // vanish from under them. Photos stay with the row for the
-                // same reason.
-                const { error } = await supabase
-                  .from('waypoints')
-                  .update({ deleted_at: op.deletedAt ?? new Date().toISOString() })
-                  .eq('id', op.id)
-                if (error) throw error
-              }
-              progressed = true
-              completed.push(op)
-            } catch (e) {
-              if (isTerminal(e)) {
-                // A refusal, not an outage. Retry a bounded number of times —
-                // then set the op aside so it stops blocking everything behind
-                // it, and keep going.
-                const attempts = (op.attempts ?? 0) + 1
-                if (attempts >= MAX_ATTEMPTS) {
-                  console.warn('op failed permanently', errorMessage(e))
-                  newlyFailed.push({
-                    op,
-                    reason: describeError(e),
-                    failedAt: new Date().toISOString(),
-                  })
-                  continue
-                }
-                remaining = [
-                  { ...op, attempts },
-                  ...queue.slice(i + 1),
-                ]
-              } else {
-                // No signal or a server that is coming back — keep this op
-                // queued and stop. Order matters between ops on the same row,
-                // so later ops must not run past a failure.
-                console.warn('sync failed, keeping queued', errorMessage(e))
-                remaining = queue.slice(i)
-              }
-              break
-            }
-          }
-        } finally {
-          // Ops appended while this flush was awaiting the network are in
-          // state but not in our snapshot. Losing them here was a real bug:
-          // stamp twice quickly and the second waypoint vanished.
-          const added = get().pending.slice(queue.length)
-          set({
-            cache:
-              completed.length > 0
-                ? mergeUncached(get().cache, completed)
-                : get().cache,
-            pending: [...remaining, ...added],
-            failed: [...get().failed, ...newlyFailed],
-            syncing: false,
-          })
-          if (progressed) flushSeq++
-        }
+        const progressed = await drain<PendingOp>({
+          name: 'waypoints',
+          get,
+          set,
+          signedInId,
+          row: rowOf,
+          waits: (op) => {
+            const id = op.kind === 'create' ? op.waypoint.incident_id : op.kind === 'update' ? op.patch.incident_id : null
+            return isUnsentIncident(id)
+          },
+          send,
+          // In the cache before it leaves the queue: without that a waypoint
+          // that had just been sent vanished from the screen until the next load.
+          landed: (op) => set({ cache: mergeUncached(get().cache, [op]) }),
+        })
+        if (progressed) flushSeq++
       },
 
       create: async (input, photos = []) => {
-        // getSession reads the stored session; getUser asks the server. This
-        // used to ask the server, which meant creating a waypoint failed
-        // outright with no signal — the one situation the offline queue below
-        // exists for. Nothing was queued, because the function returned before
-        // it got that far.
-        const uid = (await supabase.auth.getSession()).data.session?.user?.id
+        const uid = await currentUserId()
         if (!uid) return null
 
         const id = newId()
         const now = new Date().toISOString()
-        let photoPaths: string[] = []
-
-        // Photos that can't go up now (no signal, or a failed upload) are
-        // kept on the phone and attached on the next sync pass.
-        let keepForLater: File[] = photos
-        if (photos.length > 0 && online()) {
-          const up = await uploadPhotos(uid, id, photos)
-          photoPaths = up.paths
-          keepForLater = up.failed
-        }
 
         const waypoint: Waypoint = {
           id,
@@ -422,7 +320,7 @@ export const useWaypoints = create<WaypointState>()(
           lat: input.lat,
           lon: input.lon,
           note: input.note ?? '',
-          photos: photoPaths,
+          photos: [],
           incident_id:
             input.incident_id !== undefined ? input.incident_id : currentIncidentId(),
           created_at: now,
@@ -433,8 +331,10 @@ export const useWaypoints = create<WaypointState>()(
           ownerId: uid,
           pending: [...get().pending, { kind: 'create', waypoint }],
         })
-        if (keepForLater.length > 0) await get().stagePhotos(id, keepForLater)
-        await get().flush()
+        // The waypoint is saved before its photos start their way up: on a weak
+        // signal that takes minutes, and it was lost if the app was closed.
+        if (photos.length > 0) await get().stagePhotos(id, photos)
+        await briefly(get().flush().then(() => (photos.length > 0 ? get().drainStagedPhotos() : 0)))
         return waypoint
       },
 
@@ -449,7 +349,7 @@ export const useWaypoints = create<WaypointState>()(
             },
           ],
         })
-        await get().flush()
+        await briefly(get().flush())
       },
 
       remove: async (id) => {
@@ -459,7 +359,7 @@ export const useWaypoints = create<WaypointState>()(
             { kind: 'delete', id, deletedAt: new Date().toISOString() },
           ],
         })
-        await get().flush()
+        await briefly(get().flush())
       },
 
       attachToIncident: async (id, incidentId) => {
@@ -486,8 +386,11 @@ export const useWaypoints = create<WaypointState>()(
        * the waypoint id in the second path segment.
        */
       addPhotos: async (id, files) => {
-        const { sent, notSent } = await get().addPhotosDetailed(id, files)
-        // What did not go up is kept on the phone and goes on the next pass.
+        // What does not go up now is kept on the phone and goes on a later pass.
+        const { sent, notSent } =
+          online() && (await signedInId())
+            ? await get().addPhotosDetailed(id, files)
+            : { sent: 0, notSent: files }
         if (notSent.length) await get().stagePhotos(id, notSent)
         return sent
       },
@@ -496,7 +399,7 @@ export const useWaypoints = create<WaypointState>()(
         if (files.length === 0) return { sent: 0, notSent: [] }
         if (!online()) throw new Error('Photos need a connection to upload')
 
-        const uid = (await supabase.auth.getSession()).data.session?.user?.id
+        const uid = await signedInId()
         if (!uid) throw new Error('Sign in again to add photos')
 
         const before = get().visible().find((w) => w.id === id)
@@ -520,7 +423,7 @@ export const useWaypoints = create<WaypointState>()(
       stagePhotos: async (id, files) => {
         if (files.length === 0) return
         await restoreStaged()
-        const uid = (await supabase.auth.getSession()).data.session?.user?.id ?? null
+        const uid = await currentUserId()
         const current = stagedFiles.get(id) ?? []
         const room = Math.max(0, 8 - current.length)
         const kept = await stashPhotos('waypoint', id, uid, files.slice(0, room))
@@ -536,7 +439,8 @@ export const useWaypoints = create<WaypointState>()(
       drainStagedPhotos: async () => {
         await restoreStaged()
         if (!online() || stagedFiles.size === 0) return 0
-        const uid = (await supabase.auth.getSession()).data.session?.user?.id ?? null
+        const uid = await signedInId()
+        if (!uid) return 0
         let uploaded = 0
         for (const [id, all] of [...stagedFiles]) {
           // Another crew member's photos wait for them to sign in again.
@@ -569,20 +473,14 @@ export const useWaypoints = create<WaypointState>()(
         return uploaded
       },
 
-      retryFailed: async () => {
-        const failed = get().failed
-        if (failed.length === 0) return
-        set({
-          failed: [],
-          pending: [
-            ...failed.map((f) => ({ ...f.op, attempts: 0 })),
-            ...get().pending,
-          ],
-        })
+      retryFailed: async (which) => {
+        const next = putBack<PendingOp>(get(), which)
+        if (!next) return
+        set(next)
         await get().flush()
       },
 
-      discardFailed: () => set({ failed: [] }),
+      discardFailed: () => set(thrownAway<PendingOp>(get(), rowOf)),
 
       applyRemote: (row, removed = false) => {
         if (!row?.id) return

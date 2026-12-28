@@ -2,7 +2,10 @@ import { setAsideFor, takeUnsent, prependFrom, mapOf } from '@/lib/accountStash'
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { supabase, errorMessage } from '@/lib/supabase'
-import { isOffline, isTransient, describeError } from '@/lib/retry'
+import { currentUserId, signedInId } from '@/lib/currentUser'
+import { newId } from '@/lib/newId'
+import { briefly } from '@/lib/opQueue'
+import { isRefusal, refusalReason } from '@/lib/retry'
 import { isTableMissing } from '@/lib/dbMissing'
 import {
   isIncoming,
@@ -13,7 +16,7 @@ import {
   type MessagePriority,
   type MessageTarget,
 } from '@/lib/command'
-import { useIncidents } from '@/store/useIncidents'
+import { isUnsentIncident, useIncidents } from '@/store/useIncidents'
 
 /**
  * Messages between command and the field (`field_messages`, contract N6).
@@ -67,6 +70,12 @@ interface FailedSend {
   reason: string
 }
 
+/** A receipt the server refused: command does not know this was received or read. */
+interface FailedReceipt {
+  receipt: Receipt
+  reason: string
+}
+
 const MAX_ATTEMPTS = 3
 
 interface MessageState {
@@ -74,6 +83,7 @@ interface MessageState {
   outbox: Outgoing[]
   receipts: Receipt[]
   failed: FailedSend[]
+  failedReceipts: FailedReceipt[]
   seen: Record<string, Seen>
   /**
    * `field_message_reads` is not in this database yet: an acknowledgement
@@ -101,26 +111,12 @@ interface MessageState {
   /** Mark messages addressed to this crew as delivered (on receipt). */
   markDelivered: (incidentId: string, userId: string | null, unitId: string | null) => void
   markRead: (m: FieldMessage) => void
+  retryFailed: (which?: (reason: string) => boolean) => Promise<void>
   discardFailed: () => void
   clearLocal: () => void
 }
 
 const online = () => typeof navigator === 'undefined' || navigator.onLine
-
-function isTerminal(e: unknown): boolean {
-  return !isOffline(e) && !isTransient(e)
-}
-
-function newId(): string {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
-    return crypto.randomUUID()
-  }
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0
-    const v = c === 'x' ? r : (r & 0x3) | 0x8
-    return v.toString(16)
-  })
-}
 
 /** Receipts noted as this person's own, first time kept, oldest dropped. */
 function withSeen(seen: Record<string, Seen>, receipts: Receipt[]): Record<string, Seen> {
@@ -132,23 +128,23 @@ function withSeen(seen: Record<string, Seen>, receipts: Receipt[]): Record<strin
 }
 
 /** Write one receipt where it belongs. Null when it is in (or has nowhere to go). */
-async function sendReceipt(r: Receipt, userId: string): Promise<unknown> {
+async function sendReceipt(r: Receipt, userId: string): Promise<{ error: unknown; status?: number } | null> {
   if (r.to !== 'all') {
     // 0 rows here means somebody in the unit read it first, or the database
     // refused: neither is worth asking again, and `seen` holds either way.
-    const { error } = await supabase
+    const { error, status } = await supabase
       .from('field_messages')
       .update({ [r.field]: r.at })
       .eq('id', r.id)
       .is(r.field, null)
-    if (error) return error
+    if (error) return { error, status }
   }
   if ((r.to === 'all' || r.to === 'unit') && !useMessages.getState().noReadsTable) {
-    const { error } = await supabase
+    const { error, status } = await supabase
       .from('field_message_reads')
       .upsert({ message_id: r.id, user_id: userId, [r.field]: r.at }, { onConflict: 'message_id,user_id' })
     if (isTableMissing(error)) useMessages.setState({ noReadsTable: true })
-    else if (error) return error
+    else if (error) return { error, status }
   }
   return null
 }
@@ -238,26 +234,27 @@ export const useMessages = create<MessageState>()(
       outbox: [],
       receipts: [],
       failed: [],
+      failedReceipts: [],
       seen: {},
       noReadsTable: false,
       syncing: false,
       ownerId: null,
 
       load: async (incidentId) => {
-        const uid =
-          (await supabase.auth.getSession()).data.session?.user?.id ?? null
+        const uid = await currentUserId()
         if (uid && get().ownerId && get().ownerId !== uid) {
           // Another account: its unsent work is set aside under it, not lost.
-          if (!setAsideFor('messages', get().ownerId, { outbox: get().outbox, receipts: get().receipts, failed: get().failed, seen: get().seen })) return
+          if (!setAsideFor('messages', get().ownerId, { outbox: get().outbox, receipts: get().receipts, failed: get().failed, failedReceipts: get().failedReceipts, seen: get().seen })) return
           get().clearLocal()
         }
         if (uid) {
           const back = takeUnsent('messages', uid)
-          if (back) set({ ownerId: uid, outbox: prependFrom(back, 'outbox', get().outbox), receipts: prependFrom(back, 'receipts', get().receipts), failed: prependFrom(back, 'failed', get().failed), seen: { ...mapOf<Seen>(back, 'seen'), ...get().seen } })
+          if (back) set({ ownerId: uid, outbox: prependFrom(back, 'outbox', get().outbox), receipts: prependFrom(back, 'receipts', get().receipts), failed: prependFrom(back, 'failed', get().failed), failedReceipts: prependFrom(back, 'failedReceipts', get().failedReceipts), seen: { ...mapOf<Seen>(back, 'seen'), ...get().seen } })
         }
         if (uid) set({ ownerId: uid })
         if (!online()) return
         await get().flush()
+        if (!(await signedInId())) return
         // RLS returns only what this crew may read: to them, to their unit,
         // or to the whole incident — plus what they sent.
         const { data, error } = await supabase
@@ -329,7 +326,7 @@ export const useMessages = create<MessageState>()(
       send: async (incidentId, body, priority = 'normal', replyTo = null, to = 'command') => {
         const text = body.trim()
         if (!text) return false
-        const uid = (await supabase.auth.getSession()).data.session?.user?.id
+        const uid = await currentUserId()
         if (!uid) return false
         const ic =
           useIncidents.getState().visible().find((i) => i.id === incidentId)?.current_ic_id ?? null
@@ -355,7 +352,7 @@ export const useMessages = create<MessageState>()(
           created_at: new Date().toISOString(),
         }
         set({ ownerId: uid, outbox: [...get().outbox, { message }] })
-        await get().flush()
+        await briefly(get().flush())
         return true
       },
 
@@ -395,10 +392,25 @@ export const useMessages = create<MessageState>()(
         void get().flush()
       },
 
-      discardFailed: () => set({ failed: [] }),
+      retryFailed: async (which = () => true) => {
+        const { failed, failedReceipts, outbox, receipts } = get()
+        const send = failed.filter((f) => which(f.reason))
+        const tell = failedReceipts.filter((f) => which(f.reason))
+        if (send.length + tell.length === 0) return
+        set({
+          failed: failed.filter((f) => !send.includes(f)),
+          failedReceipts: failedReceipts.filter((f) => !tell.includes(f)),
+          // In front: they are older than what waits there.
+          outbox: [...send.map(({ message }) => ({ message })), ...outbox],
+          receipts: [...tell.map((f) => ({ ...f.receipt, attempts: 0 })), ...receipts],
+        })
+        await get().flush()
+      },
+
+      discardFailed: () => set({ failed: [], failedReceipts: [] }),
 
       clearLocal: () =>
-        set({ byIncident: {}, outbox: [], receipts: [], failed: [], seen: {}, ownerId: null }),
+        set({ byIncident: {}, outbox: [], receipts: [], failed: [], failedReceipts: [], seen: {}, ownerId: null }),
     }),
     {
       name: 'navmate.messages.v1',
@@ -408,6 +420,7 @@ export const useMessages = create<MessageState>()(
         outbox: s.outbox,
         receipts: s.receipts,
         failed: s.failed,
+        failedReceipts: s.failedReceipts,
         seen: s.seen,
         ownerId: s.ownerId,
       }),
@@ -424,8 +437,7 @@ async function sendQueue(): Promise<void> {
   if (get().outbox.length === 0 && get().receipts.length === 0) return
   set({ syncing: true })
   try {
-    const uid =
-      (await supabase.auth.getSession()).data.session?.user?.id ?? null
+    const uid = await signedInId()
     const owner = get().ownerId
     if (!uid || (owner !== null && owner !== uid)) return
 
@@ -436,11 +448,12 @@ async function sendQueue(): Promise<void> {
     const sent: FieldMessage[] = []
     for (let i = 0; i < out.length; i++) {
       const { message, attempts } = out[i]
+      if (isUnsentIncident(message.incident_id)) continue
       const {
         client_id, incident_id, sender_id, recipient_id, recipient_asset_id,
         body, priority, thread_id, in_reply_to, created_at,
       } = message
-      const { error } = await supabase
+      const { error, status } = await supabase
         .from('field_messages')
         .upsert(
           {
@@ -454,10 +467,10 @@ async function sendQueue(): Promise<void> {
         sent.push(message)
         continue
       }
-      if (isTerminal(error)) {
+      if (isRefusal(error, status)) {
         const n = (attempts ?? 0) + 1
         if (n >= MAX_ATTEMPTS) {
-          failedNow.push({ message, reason: describeError(error) })
+          failedNow.push({ message, reason: refusalReason(error) })
           continue
         }
         attempted.set(client_id, n)
@@ -492,16 +505,23 @@ async function sendQueue(): Promise<void> {
 
     // Receipts. Independent of each other, so one refused does not
     // hold up the rest.
-    const rs = get().receipts
-    const keep: Receipt[] = []
-    for (const r of rs) {
-      const error = await sendReceipt(r, uid)
-      if (!error) continue
+    for (const r of get().receipts) {
+      const answer = await sendReceipt(r, uid)
+      // By the receipt itself, never by position: more are added meanwhile.
+      const change = (next: Receipt[]) =>
+        set({ receipts: get().receipts.flatMap((x) => (x === r ? next : [x])) })
+      if (!answer) {
+        change([])
+        continue
+      }
+      if (!isRefusal(answer.error, answer.status)) return
       const n = (r.attempts ?? 0) + 1
-      if (!isTerminal(error) || n < MAX_ATTEMPTS) keep.push({ ...r, attempts: n })
+      if (n < MAX_ATTEMPTS) change([{ ...r, attempts: n }])
+      else {
+        change([])
+        set({ failedReceipts: [...get().failedReceipts, { receipt: r, reason: refusalReason(answer.error) }] })
+      }
     }
-    const addedReceipts = get().receipts.slice(rs.length)
-    set({ receipts: [...keep, ...addedReceipts] })
   } finally {
     set({ syncing: false })
   }

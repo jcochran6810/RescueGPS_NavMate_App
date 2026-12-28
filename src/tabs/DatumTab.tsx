@@ -36,6 +36,7 @@ import {
   type LkpSource,
 } from '@/lib/sar'
 import { Button, Card, EmptyState, Input, Label, Stat } from '@/components/ui'
+import { NotAccepted } from '@/components/NotAccepted'
 import { IncidentCard } from '@/components/IncidentCard'
 import { AssignmentsCard } from '@/components/AssignmentsCard'
 import { RiverSegmentsCard } from '@/components/RiverSegmentsCard'
@@ -100,9 +101,6 @@ export function DatumTab({
     updateRecord,
     removeRecord,
     pendingCount,
-    failed,
-    retryFailed,
-    discardFailed,
   } = useSarRecords()
   const online = useOnline()
   const incident = useIncidents((s) => s.activeIncident(activeTeamId))
@@ -146,31 +144,7 @@ export function DatumTab({
         )}
       </div>
 
-      {failed.length > 0 && (
-        <div className="rounded-xl bg-amber-500/10 px-3 py-2.5 text-sm text-amber-300">
-          <p>
-            {failed.length} record{failed.length === 1 ? '' : 's'} the server
-            refused — {failed[0].reason}
-          </p>
-          <div className="mt-2 flex gap-2">
-            <button
-              onClick={() => void retryFailed()}
-              className="rounded-lg border border-amber-400/30 px-2.5 py-1 text-xs hover:bg-amber-500/10"
-            >
-              Retry
-            </button>
-            <button
-              onClick={() => {
-                if (!confirm('Discard the refused records for good?')) return
-                discardFailed()
-              }}
-              className="rounded-lg border border-red-400/30 px-2.5 py-1 text-xs text-red-300 hover:bg-red-500/10"
-            >
-              Discard
-            </button>
-          </div>
-        </div>
-      )}
+      <NotAccepted kind="clues & records" />
 
       {section === 'incident' && (
         <>

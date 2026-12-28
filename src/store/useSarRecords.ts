@@ -2,7 +2,11 @@ import { setAsideFor, takeUnsent, prependFrom } from '@/lib/accountStash'
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { supabase, errorMessage, PHOTO_BUCKET } from '@/lib/supabase'
-import { isOffline, isTransient, describeError } from '@/lib/retry'
+import { briefly, drain, putBack, thrownAway, type FailedOp as QueuedFailure } from '@/lib/opQueue'
+import { currentUserId, signedInId } from '@/lib/currentUser'
+import { newId } from '@/lib/newId'
+import { changedNothing, isIncidentGone } from '@/lib/retry'
+import { isUnsentIncident } from '@/store/useIncidents'
 import type { NewSarRecord, SarRecord } from '@/lib/types'
 import { stashPhotos } from '@/lib/photoStash'
 
@@ -25,13 +29,7 @@ type PendingOp = (
   | { kind: 'delete'; id: string; deletedAt?: string }
 ) & { attempts?: number }
 
-interface FailedOp {
-  op: PendingOp
-  reason: string
-  failedAt: string
-}
-
-const MAX_ATTEMPTS = 3
+type FailedOp = QueuedFailure<PendingOp>
 
 interface SarState {
   cache: SarRecord[]
@@ -59,7 +57,8 @@ interface SarState {
   attachPhoto: (id: string, file: File) => Promise<string | 'queued' | null>
   /** Upload now (needs a connection); the path, or null. */
   uploadRecordPhoto: (id: string, file: File) => Promise<string | null>
-  retryFailed: () => Promise<void>
+  /** `which` picks by reason; without it, all of them. */
+  retryFailed: (which?: (reason: string) => boolean) => Promise<void>
   discardFailed: () => void
   /** A row another device wrote or changed (live feed); removed when deleted. */
   applyRemote: (row: SarRecord, removed?: boolean) => void
@@ -67,21 +66,6 @@ interface SarState {
 }
 
 const online = () => typeof navigator === 'undefined' || navigator.onLine
-
-function newId(): string {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
-    return crypto.randomUUID()
-  }
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0
-    const v = c === 'x' ? r : (r & 0x3) | 0x8
-    return v.toString(16)
-  })
-}
-
-function isTerminal(e: unknown): boolean {
-  return !isOffline(e) && !isTransient(e)
-}
 
 /**
  * Memoised exactly like the waypoint merge — `visible()` is a selector.
@@ -136,6 +120,26 @@ function toRow(r: SarRecord) {
   return { id, client_id, user_id, team_id, incident_id, kind, lat, lon, recorded_at, payload, note }
 }
 
+const rowOf = (op: PendingOp) => (op.kind === 'create' ? op.record.id : op.id)
+
+const NOT_YOURS = 'Another crew recorded this, so only they or a team admin can change it. Your change is on this phone only.'
+
+async function send(op: PendingOp) {
+  if (op.kind === 'create') {
+    const save = (record: SarRecord) => supabase.from('sar_records').upsert(toRow(record), { onConflict: 'id' })
+    const answer = await save(op.record)
+    // Command removed the incident meanwhile. What the database does with the
+    // records it already has: kept, without the incident.
+    return isIncidentGone(answer.error) ? save({ ...op.record, incident_id: null }) : answer
+  }
+  // Soft delete (N10). RescueGPS mirrors the record into its own tables and
+  // soft-deletes its copy off this column; a hard delete would leave that copy
+  // behind for good.
+  const patch = op.kind === 'update' ? op.patch : { deleted_at: op.deletedAt ?? new Date().toISOString() }
+  const answer = await supabase.from('sar_records').update(patch).eq('id', op.id).select('id')
+  return { error: changedNothing(answer, NOT_YOURS) ?? answer.error, status: answer.status }
+}
+
 export const useSarRecords = create<SarState>()(
   persist(
     (set, get) => ({
@@ -150,8 +154,7 @@ export const useSarRecords = create<SarState>()(
       pendingCount: () => get().pending.length,
 
       load: async () => {
-        const uid =
-          (await supabase.auth.getSession()).data.session?.user?.id ?? null
+        const uid = await currentUserId()
         if (uid) {
           if (get().ownerId && get().ownerId !== uid) {
             // Another account: its unsent work is set aside under it, not lost.
@@ -169,6 +172,7 @@ export const useSarRecords = create<SarState>()(
         set({ loading: true })
         try {
           await get().flush()
+          if (!(await signedInId())) return
           for (let attempt = 0; attempt < 2; attempt++) {
             const seqBefore = flushSeq
             const { data, error } = await supabase
@@ -188,84 +192,24 @@ export const useSarRecords = create<SarState>()(
       },
 
       flush: async () => {
-        const queue = get().pending
-        if (queue.length === 0 || !online() || get().syncing) return
-
-        const uid =
-          (await supabase.auth.getSession()).data.session?.user?.id ?? null
-        const owner = get().ownerId
-        if (!uid || (owner !== null && owner !== uid)) return
-
-        set({ syncing: true })
-        let remaining: PendingOp[] = []
-        const newlyFailed: FailedOp[] = []
-        // Accepted ops leave the queue, so they must land in the cache too —
-        // otherwise a successfully synced record vanishes from the screen
-        // until the next load().
-        const completed: PendingOp[] = []
-        let progressed = false
-        try {
-          for (let i = 0; i < queue.length; i++) {
-            const op = queue[i]
-            try {
-              if (op.kind === 'create') {
-                const { error } = await supabase
-                  .from('sar_records')
-                  .upsert(toRow(op.record), { onConflict: 'id' })
-                if (error) throw error
-              } else if (op.kind === 'update') {
-                const { error } = await supabase
-                  .from('sar_records')
-                  .update(op.patch)
-                  .eq('id', op.id)
-                if (error) throw error
-              } else {
-                // Soft delete (N10). RescueGPS mirrors the record into its
-                // own tables and soft-deletes its copy off this column; a
-                // hard delete would leave that copy behind for good.
-                const { error } = await supabase
-                  .from('sar_records')
-                  .update({ deleted_at: op.deletedAt ?? new Date().toISOString() })
-                  .eq('id', op.id)
-                if (error) throw error
-              }
-              progressed = true
-              completed.push(op)
-            } catch (e) {
-              if (isTerminal(e)) {
-                const attempts = (op.attempts ?? 0) + 1
-                if (attempts >= MAX_ATTEMPTS) {
-                  newlyFailed.push({
-                    op,
-                    reason: describeError(e),
-                    failedAt: new Date().toISOString(),
-                  })
-                  continue
-                }
-                remaining = [{ ...op, attempts }, ...queue.slice(i + 1)]
-              } else {
-                remaining = queue.slice(i)
-              }
-              break
-            }
-          }
-        } finally {
-          const added = get().pending.slice(queue.length)
-          set({
-            cache:
-              completed.length > 0
-                ? applyOps(get().cache, completed)
-                : get().cache,
-            pending: [...remaining, ...added],
-            failed: [...get().failed, ...newlyFailed],
-            syncing: false,
-          })
-          if (progressed) flushSeq++
-        }
+        const progressed = await drain<PendingOp>({
+          name: 'records',
+          get,
+          set,
+          signedInId,
+          row: rowOf,
+          waits: (op) => {
+            const id = op.kind === 'create' ? op.record.incident_id : op.kind === 'update' ? op.patch.incident_id : null
+            return isUnsentIncident(id)
+          },
+          send,
+          landed: (op) => set({ cache: applyOps(get().cache, [op]) }),
+        })
+        if (progressed) flushSeq++
       },
 
       createRecord: async (input) => {
-        const uid = (await supabase.auth.getSession()).data.session?.user?.id
+        const uid = await currentUserId()
         if (!uid) return null
 
         const id = newId()
@@ -290,7 +234,7 @@ export const useSarRecords = create<SarState>()(
           ownerId: uid,
           pending: [...get().pending, { kind: 'create', record }],
         })
-        await get().flush()
+        await briefly(get().flush())
         return record
       },
 
@@ -298,7 +242,7 @@ export const useSarRecords = create<SarState>()(
         set({
           pending: [...get().pending, { kind: 'update', id, patch }],
         })
-        await get().flush()
+        await briefly(get().flush())
       },
 
       removeRecord: async (id) => {
@@ -308,11 +252,11 @@ export const useSarRecords = create<SarState>()(
             { kind: 'delete', id, deletedAt: new Date().toISOString() },
           ],
         })
-        await get().flush()
+        await briefly(get().flush())
       },
 
       attachPhoto: async (id, file) => {
-        const uid = (await supabase.auth.getSession()).data.session?.user?.id
+        const uid = await currentUserId()
         if (!uid) return null
         if (!get().visible().some((r) => r.id === id)) return null
         const path = online() ? await get().uploadRecordPhoto(id, file) : null
@@ -325,7 +269,7 @@ export const useSarRecords = create<SarState>()(
 
       uploadRecordPhoto: async (id, file) => {
         if (!online()) return null
-        const uid = (await supabase.auth.getSession()).data.session?.user?.id
+        const uid = await signedInId()
         if (!uid) return null
         const record = get().visible().find((r) => r.id === id)
         if (!record) return null
@@ -346,20 +290,14 @@ export const useSarRecords = create<SarState>()(
         return path
       },
 
-      retryFailed: async () => {
-        const failed = get().failed
-        if (failed.length === 0) return
-        set({
-          failed: [],
-          pending: [
-            ...failed.map((f) => ({ ...f.op, attempts: 0 })),
-            ...get().pending,
-          ],
-        })
+      retryFailed: async (which) => {
+        const next = putBack<PendingOp>(get(), which)
+        if (!next) return
+        set(next)
         await get().flush()
       },
 
-      discardFailed: () => set({ failed: [] }),
+      discardFailed: () => set(thrownAway<PendingOp>(get(), rowOf)),
 
       applyRemote: (row, removed = false) => {
         if (!row?.id) return

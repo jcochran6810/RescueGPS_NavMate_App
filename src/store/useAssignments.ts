@@ -2,7 +2,9 @@ import { setAsideFor, takeUnsent, prependFrom } from '@/lib/accountStash'
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { supabase, errorMessage } from '@/lib/supabase'
-import { isOffline, isTransient, describeError } from '@/lib/retry'
+import { currentUserId, signedInId } from '@/lib/currentUser'
+import { briefly, drain, putBack, type FailedOp } from '@/lib/opQueue'
+import { changedNothing } from '@/lib/retry'
 import {
   canMoveTo,
   parsePolygon,
@@ -33,13 +35,7 @@ interface StatusOp {
   attempts?: number
 }
 
-interface FailedStatusOp {
-  op: StatusOp
-  reason: string
-  failedAt: string
-}
-
-const MAX_ATTEMPTS = 3
+type FailedStatusOp = FailedOp<StatusOp>
 
 interface AssignmentState {
   byIncident: Record<string, FieldAssignment[]>
@@ -54,15 +50,12 @@ interface AssignmentState {
   subscribe: (incidentId: string) => () => void
   /** Move one of this crew's assignments on. False if the step is not allowed. */
   setStatus: (a: FieldAssignment, status: AssignmentStatus) => Promise<boolean>
+  retryFailed: (which?: (reason: string) => boolean) => Promise<void>
   discardFailed: () => void
   clearLocal: () => void
 }
 
 const online = () => typeof navigator === 'undefined' || navigator.onLine
-
-function isTerminal(e: unknown): boolean {
-  return !isOffline(e) && !isTransient(e)
-}
 
 /**
  * Put a row into the list, keeping what the list already knew about its
@@ -104,6 +97,17 @@ async function fetchOne(id: string): Promise<FieldAssignment | null> {
   return (data as FieldAssignment | null) ?? null
 }
 
+const NOT_YOURS = 'This task is not yours any more, so command does not have this status.'
+
+async function send(op: StatusOp) {
+  const answer = await supabase
+    .from('field_assignments')
+    .update({ status: op.status })
+    .eq('id', op.id)
+    .select('id')
+  return { error: changedNothing(answer, NOT_YOURS) ?? answer.error, status: answer.status }
+}
+
 export const useAssignments = create<AssignmentState>()(
   persist(
     (set, get) => ({
@@ -114,8 +118,7 @@ export const useAssignments = create<AssignmentState>()(
       ownerId: null,
 
       load: async (incidentId) => {
-        const uid =
-          (await supabase.auth.getSession()).data.session?.user?.id ?? null
+        const uid = await currentUserId()
         if (uid && get().ownerId && get().ownerId !== uid) {
           // Another account: its unsent work is set aside under it, not lost.
           if (!setAsideFor('assignments', get().ownerId, { pending: get().pending, failed: get().failed })) return
@@ -128,6 +131,7 @@ export const useAssignments = create<AssignmentState>()(
         if (uid) set({ ownerId: uid })
         if (!online()) return
         await get().flush()
+        if (!(await signedInId())) return
         const { data, error } = await supabase
           .from('field_assignments')
           .select('*')
@@ -146,63 +150,26 @@ export const useAssignments = create<AssignmentState>()(
       },
 
       flush: async () => {
-        const queue = get().pending
-        if (queue.length === 0 || !online() || get().syncing) return
-        const uid =
-          (await supabase.auth.getSession()).data.session?.user?.id ?? null
-        const owner = get().ownerId
-        if (!uid || (owner !== null && owner !== uid)) return
-
-        set({ syncing: true })
-        let remaining: StatusOp[] = []
-        const newlyFailed: FailedStatusOp[] = []
-        try {
-          for (let i = 0; i < queue.length; i++) {
-            const op = queue[i]
-            try {
-              const { error } = await supabase
-                .from('field_assignments')
-                .update({ status: op.status })
-                .eq('id', op.id)
-              if (error) throw error
-              // Land it in the cache so it survives the op leaving the queue.
-              const list = get().byIncident[op.incident_id] ?? []
-              set({
-                byIncident: {
-                  ...get().byIncident,
-                  [op.incident_id]: list.map((a) =>
-                    a.id === op.id ? { ...a, status: op.status } : a,
-                  ),
-                },
-              })
-            } catch (e) {
-              if (isTerminal(e)) {
-                const attempts = (op.attempts ?? 0) + 1
-                if (attempts >= MAX_ATTEMPTS) {
-                  newlyFailed.push({
-                    op,
-                    reason: describeError(e),
-                    failedAt: new Date().toISOString(),
-                  })
-                  continue
-                }
-                remaining = [{ ...op, attempts }, ...queue.slice(i + 1)]
-              } else {
-                // Order matters between changes to the same assignment, so a
-                // later one must not overtake a stalled earlier one.
-                remaining = queue.slice(i)
-              }
-              break
-            }
-          }
-        } finally {
-          const added = get().pending.slice(queue.length)
-          set({
-            pending: [...remaining, ...added],
-            failed: [...get().failed, ...newlyFailed],
-            syncing: false,
-          })
-        }
+        await drain<StatusOp>({
+          name: 'assignments',
+          get,
+          set,
+          signedInId,
+          row: (op) => op.id,
+          send,
+          landed: (op) => {
+            const list = get().byIncident[op.incident_id] ?? []
+            set({
+              // In the cache before it leaves the queue.
+              byIncident: {
+                ...get().byIncident,
+                [op.incident_id]: list.map((a) => (a.id === op.id ? { ...a, status: op.status } : a)),
+              },
+              // An earlier step the server refused must not come back over this one.
+              failed: get().failed.filter((f) => f.op.id !== op.id),
+            })
+          },
+        })
       },
 
       subscribe: (incidentId) => {
@@ -266,8 +233,15 @@ export const useAssignments = create<AssignmentState>()(
         set({
           pending: [...get().pending, { id: a.id, incident_id: a.incident_id, status }],
         })
-        await get().flush()
+        await briefly(get().flush())
         return true
+      },
+
+      retryFailed: async (which) => {
+        const next = putBack<StatusOp>(get(), which)
+        if (!next) return
+        set(next)
+        await get().flush()
       },
 
       discardFailed: () => set({ failed: [] }),

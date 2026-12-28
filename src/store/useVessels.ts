@@ -2,7 +2,10 @@ import { setAsideFor, takeUnsent, prependFrom } from '@/lib/accountStash'
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { supabase, errorMessage } from '@/lib/supabase'
-import { isOffline, isTransient, describeError } from '@/lib/retry'
+import { briefly, drain, putBack, thrownAway, type FailedOp as QueuedFailure } from '@/lib/opQueue'
+import { currentUserId, signedInId } from '@/lib/currentUser'
+import { newId } from '@/lib/newId'
+import { changedNothing } from '@/lib/retry'
 import type { NewVessel, Vessel } from '@/lib/vessel'
 import { VESSEL_DEFAULTS } from '@/lib/vessel'
 
@@ -27,13 +30,7 @@ type PendingOp = (
   | { kind: 'delete'; id: string; deletedAt?: string }
 ) & { attempts?: number }
 
-interface FailedOp {
-  op: PendingOp
-  reason: string
-  failedAt: string
-}
-
-const MAX_ATTEMPTS = 3
+type FailedOp = QueuedFailure<PendingOp>
 
 /**
  * Which boat this device is on.
@@ -78,27 +75,13 @@ interface VesselState {
   updateVessel: (id: string, patch: Partial<Vessel>) => Promise<void>
   removeVessel: (id: string) => Promise<void>
   setActive: (id: string | null) => void
-  retryFailed: () => Promise<void>
+  /** `which` picks by reason; without it, all of them. */
+  retryFailed: (which?: (reason: string) => boolean) => Promise<void>
   discardFailed: () => void
   clearLocal: () => void
 }
 
 const online = () => typeof navigator === 'undefined' || navigator.onLine
-
-function newId(): string {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
-    return crypto.randomUUID()
-  }
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0
-    const v = c === 'x' ? r : (r & 0x3) | 0x8
-    return v.toString(16)
-  })
-}
-
-function isTerminal(e: unknown): boolean {
-  return !isOffline(e) && !isTransient(e)
-}
 
 function readActive(): string | null {
   try {
@@ -212,6 +195,27 @@ function fromRow(row: Record<string, unknown>): Vessel {
   return { ...rest, user_id: created_by ?? rest.user_id } as Vessel
 }
 
+const rowOf = (op: PendingOp) => (op.kind === 'create' ? op.vessel.id : op.id)
+
+const NOT_YOURS = 'Only a team admin can change this team boat. Your change is on this phone only.'
+
+async function send(op: PendingOp, serverHasShallowMargin: boolean) {
+  if (op.kind === 'create') {
+    return supabase.from('vessels').upsert(toRow(op.vessel, serverHasShallowMargin), { onConflict: 'id' })
+  }
+  // Soft delete (N10): a boat registered as a unit is named on the command
+  // side's map, and its row has to outlive it here.
+  const patch =
+    op.kind === 'update'
+      ? withoutUnknown(op.patch, serverHasShallowMargin)
+      : { deleted_at: op.deletedAt ?? new Date().toISOString() }
+  // Nothing the server can hold (only the shallows margin, on a database
+  // without the column): kept on this device alone.
+  if (Object.keys(patch).length === 0) return { error: null }
+  const answer = await supabase.from('vessels').update(patch).eq('id', op.id).select('id')
+  return { error: changedNothing(answer, NOT_YOURS) ?? answer.error, status: answer.status }
+}
+
 export const useVessels = create<VesselState>()(
   persist(
     (set, get) => ({
@@ -251,8 +255,7 @@ export const useVessels = create<VesselState>()(
       pendingCount: () => get().pending.length,
 
       load: async () => {
-        const uid =
-          (await supabase.auth.getSession()).data.session?.user?.id ?? null
+        const uid = await currentUserId()
         if (uid) {
           if (get().ownerId && get().ownerId !== uid) {
             // Another account: its unsent work is set aside under it, not lost.
@@ -270,6 +273,7 @@ export const useVessels = create<VesselState>()(
         set({ loading: true })
         try {
           await get().flush()
+          if (!(await signedInId())) return
           for (let attempt = 0; attempt < 2; attempt++) {
             const seqBefore = flushSeq
             const { data, error } = await supabase
@@ -295,88 +299,20 @@ export const useVessels = create<VesselState>()(
       },
 
       flush: async () => {
-        const queue = get().pending
-        if (queue.length === 0 || !online() || get().syncing) return
-
-        const uid =
-          (await supabase.auth.getSession()).data.session?.user?.id ?? null
-        const owner = get().ownerId
-        if (!uid || (owner !== null && owner !== uid)) return
-
-        set({ syncing: true })
-        let remaining: PendingOp[] = []
-        const newlyFailed: FailedOp[] = []
-        // Accepted ops leave the queue, so they must land in the cache too —
-        // otherwise a successfully synced boat vanishes from the list until
-        // the next load().
-        const completed: PendingOp[] = []
-        let progressed = false
-        try {
-          for (let i = 0; i < queue.length; i++) {
-            const op = queue[i]
-            try {
-              if (op.kind === 'create') {
-                const { error } = await supabase
-                  .from('vessels')
-                  .upsert(toRow(op.vessel, get().serverHasShallowMargin), { onConflict: 'id' })
-                if (error) throw error
-              } else if (op.kind === 'update') {
-                const patch = withoutUnknown(op.patch, get().serverHasShallowMargin)
-                // Nothing the server can hold (only the shallows margin, on a
-                // database without the column): kept on this device alone.
-                if (Object.keys(patch).length > 0) {
-                  const { error } = await supabase.from('vessels').update(patch).eq('id', op.id)
-                  if (error) throw error
-                }
-              } else {
-                // Soft delete (N10): a boat registered as a unit is named on
-                // the command side's map, and its row has to outlive it here.
-                const { error } = await supabase
-                  .from('vessels')
-                  .update({ deleted_at: op.deletedAt ?? new Date().toISOString() })
-                  .eq('id', op.id)
-                if (error) throw error
-              }
-              progressed = true
-              completed.push(op)
-            } catch (e) {
-              if (isTerminal(e)) {
-                const attempts = (op.attempts ?? 0) + 1
-                if (attempts >= MAX_ATTEMPTS) {
-                  newlyFailed.push({
-                    op,
-                    reason: describeError(e),
-                    failedAt: new Date().toISOString(),
-                  })
-                  continue
-                }
-                remaining = [{ ...op, attempts }, ...queue.slice(i + 1)]
-              } else {
-                remaining = queue.slice(i)
-              }
-              break
-            }
-          }
-        } finally {
-          // Ops queued while this flush was in flight must survive it.
-          const added = get().pending.slice(queue.length)
-          set({
-            cache:
-              completed.length > 0
-                ? applyOps(get().cache, completed)
-                : get().cache,
-            pending: [...remaining, ...added],
-            failed: [...get().failed, ...newlyFailed],
-            syncing: false,
-          })
-          if (progressed) flushSeq++
-        }
+        const progressed = await drain<PendingOp>({
+          name: 'boats',
+          get,
+          set,
+          signedInId,
+          row: rowOf,
+          send: (op) => send(op, get().serverHasShallowMargin),
+          landed: (op) => set({ cache: applyOps(get().cache, [op]) }),
+        })
+        if (progressed) flushSeq++
       },
 
       addVessel: async (input) => {
-        // getSession() is local and works with no signal; getUser() asks the
-        // server and would fail exactly when the queue matters most.
-        const uid = (await supabase.auth.getSession()).data.session?.user?.id
+        const uid = await currentUserId()
         if (!uid) return null
 
         const id = newId()
@@ -402,7 +338,7 @@ export const useVessels = create<VesselState>()(
         // A crew that just set their boat up should be planning with it, not
         // picking it out of a list first.
         get().setActive(id)
-        await get().flush()
+        await briefly(get().flush())
         return vessel
       },
 
@@ -411,7 +347,7 @@ export const useVessels = create<VesselState>()(
           pending: [...get().pending, { kind: 'update', id, patch }],
           shallowMargins: noteMargin(get().shallowMargins, id, patch),
         })
-        await get().flush()
+        await briefly(get().flush())
       },
 
       removeVessel: async (id) => {
@@ -422,7 +358,7 @@ export const useVessels = create<VesselState>()(
             { kind: 'delete', id, deletedAt: new Date().toISOString() },
           ],
         })
-        await get().flush()
+        await briefly(get().flush())
       },
 
       setActive: (id) => {
@@ -430,20 +366,14 @@ export const useVessels = create<VesselState>()(
         set({ activeId: id })
       },
 
-      retryFailed: async () => {
-        const failed = get().failed
-        if (failed.length === 0) return
-        set({
-          failed: [],
-          pending: [
-            ...failed.map((f) => ({ ...f.op, attempts: 0 })),
-            ...get().pending,
-          ],
-        })
+      retryFailed: async (which) => {
+        const next = putBack<PendingOp>(get(), which)
+        if (!next) return
+        set(next)
         await get().flush()
       },
 
-      discardFailed: () => set({ failed: [] }),
+      discardFailed: () => set(thrownAway<PendingOp>(get(), rowOf)),
 
       clearLocal: () => {
         writeActive(null)

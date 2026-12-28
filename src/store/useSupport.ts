@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { signedInId } from '@/lib/currentUser'
 import { supabase } from '@/lib/supabase'
 import { retrying, describeError } from '@/lib/retry'
 import type { RequestKind, SupportRequest } from '@/lib/types'
@@ -49,7 +50,7 @@ export const useSupport = create<SupportState>((set, get) => ({
   },
 
   submit: async (kind, subject, body) => {
-    const uid = (await supabase.auth.getSession()).data.session?.user?.id
+    const uid = await signedInId()
     if (!uid) return { error: 'Sign in again to send a request' }
     const { error } = await retrying(() =>
       supabase.from('support_requests').insert({

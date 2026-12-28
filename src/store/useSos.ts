@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
+import { signedInId } from '@/lib/currentUser'
 import { supabase, errorMessage } from '@/lib/supabase'
-import { isOffline, isTransient } from '@/lib/retry'
+import { isRefusal } from '@/lib/retry'
 import { newId } from '@/lib/newId'
 import {
   seenKey,
@@ -175,7 +176,7 @@ export const useSos = create<SosState>()(
       }
 
       const sendAll = async () => {
-        const uid = (await supabase.auth.getSession()).data.session?.user?.id ?? null
+        const uid = await signedInId()
         if (!uid) return
         const now = Date.now()
         const due = get().outbox.filter((o) => {
@@ -220,7 +221,7 @@ export const useSos = create<SosState>()(
         console.warn('SOS not accepted', o.what, errorMessage(error))
         // Only the extra message may be given up, and only when the database
         // refused it: the alarm itself is tried for as long as it takes.
-        const refused = !isOffline(error) && !isTransient(error) && !!(error as { code?: unknown }).code
+        const refused = isRefusal(error)
         const giveUp = refused && o.table === 'field_messages' && o.tries + 1 >= MESSAGE_TRIES
         change((x) => (giveUp ? null : { ...x, tries: x.tries + 1 }))
         if (giveUp && o.what === 'message') patch(o.sosId, { messageRefused: true })
@@ -362,7 +363,8 @@ export const useSos = create<SosState>()(
         },
 
         loadOthers: async (incidentId) => {
-          if (!online()) return
+          // Read as nobody, another crew's SOS would leave the screen.
+          if (!online() || !(await signedInId())) return
           const { data, error } = await supabase
             .from('field_events')
             .select(COLUMNS)

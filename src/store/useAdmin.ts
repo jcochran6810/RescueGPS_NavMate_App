@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { signedInId } from '@/lib/currentUser'
 import { supabase } from '@/lib/supabase'
 import { retrying, describeError } from '@/lib/retry'
 import type {
@@ -60,7 +61,7 @@ export const useAdmin = create<AdminState>((set, get) => ({
   error: null,
 
   check: async () => {
-    const uid = (await supabase.auth.getSession()).data.session?.user?.id
+    const uid = await signedInId()
     if (!uid) {
       set({ isAdmin: false })
       return

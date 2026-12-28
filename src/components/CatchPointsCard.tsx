@@ -6,6 +6,7 @@ import { useOnline } from '@/hooks/useOnline'
 import { useFieldIdentity, useIncidentCatchPoints } from '@/hooks/useIncidentFeeds'
 import { toast } from '@/store/useToast'
 import { CATCH_POINT_KINDS, CATCH_POINT_LABEL, type CatchPointKind } from '@/lib/command'
+import { NotAccepted } from '@/components/NotAccepted'
 import { Button, Card, Input, Label } from '@/components/ui'
 
 /**
@@ -19,8 +20,6 @@ export function CatchPointsCard() {
   const points = useIncidentCatchPoints(incidentId)
   const report = useCatchPoints((s) => s.report)
   const queued = useCatchPoints((s) => s.outbox.length)
-  const failed = useCatchPoints((s) => s.failed)
-  const discardFailed = useCatchPoints((s) => s.discardFailed)
   const once = useTracker((s) => s.once)
   const online = useOnline()
   const [adding, setAdding] = useState(false)
@@ -64,14 +63,7 @@ export function CatchPointsCard() {
           {queued} waiting to send{online ? '' : ' — offline'}.
         </p>
       )}
-      {failed.length > 0 && (
-        <div className="mb-2 rounded-xl bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
-          {failed.length} not accepted — {failed[0].reason}
-          <button type="button" onClick={discardFailed} className="ml-2 rounded-lg border border-amber-400/30 px-2 py-0.5">
-            Dismiss
-          </button>
-        </div>
-      )}
+      <NotAccepted kind="catch points" />
       {points.length === 0 ? (
         <p className="text-xs text-slate-400">None reported on this search.</p>
       ) : (

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useAuth } from '@/store/useAuth'
-import { useWaypoints } from '@/store/useWaypoints'
+import { inWords, refusedCount, sum, unsent } from '@/lib/unsent'
 import { toast } from '@/store/useToast'
 import { Button, Input, Spinner } from '@/components/ui'
 import { useBackDismiss } from '@/store/useSection'
@@ -12,7 +12,6 @@ import { useBackDismiss } from '@/store/useSection'
  */
 export function AccountButton() {
   const { profile, user, updateProfile, signOut } = useAuth()
-  const pending = useWaypoints((s) => s.pending.length)
 
   const [open, setOpen] = useState(false)
   const [fullName, setFullName] = useState('')
@@ -117,15 +116,17 @@ export function AccountButton() {
                 variant="ghost"
                 className="mt-3 w-full"
                 onClick={() => {
-                  // Signing out does not destroy the queue (it stays on the
-                  // device, guarded by ownerId), but nothing will sync until
-                  // this account signs back in — worth a warning.
+                  // Signing out keeps the work on this phone, but nothing is
+                  // sent until this person signs in here again.
+                  const held = unsent()
+                  const left = [
+                    sum(held.waiting) > 0 ? `Not sent yet: ${inWords(held.waiting)}.` : '',
+                    refusedCount(held) > 0 ? `Not accepted by the server: ${refusedCount(held)}.` : '',
+                  ].filter(Boolean)
                   if (
-                    pending > 0 &&
+                    left.length > 0 &&
                     !confirm(
-                      `${pending} change${pending === 1 ? '' : 's'} have not synced yet. ` +
-                        'They stay saved on this device and sync next time you ' +
-                        'sign in here. Sign out anyway?',
+                      `${left.join(' ')} It stays on this phone and goes out when you sign in here again. Sign out anyway?`,
                     )
                   )
                     return

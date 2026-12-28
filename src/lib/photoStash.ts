@@ -83,6 +83,32 @@ function newId(): string {
   return `p-${Date.now()}-${Math.random().toString(36).slice(2)}`
 }
 
+/*
+ * How many photos wait, without reading the database each time: the status
+ * line asks on every change.
+ */
+let kept: { id: string; ownerId: string | null }[] | null = null
+const listeners = new Set<() => void>()
+
+function nowKept(next: typeof kept) {
+  kept = next
+  for (const l of listeners) l()
+}
+
+/** Photos of this person not on the server yet. */
+export function photosWaiting(userId: string | null): number {
+  if (kept === null) {
+    kept = []
+    void listStashed()
+  }
+  return kept.filter((p) => !p.ownerId || p.ownerId === userId).length
+}
+
+export function onPhotosChange(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => void listeners.delete(listener)
+}
+
 /** Keep these photos for `targetId` until they are uploaded. */
 export async function stashPhotos(
   kind: PhotoKind,
@@ -100,6 +126,7 @@ export async function stashPhotos(
     blob: f,
     createdAt: new Date().toISOString(),
   }))
+  nowKept([...(kept ?? []), ...rows])
   if (!hasIdb()) {
     for (const r of rows) memory.set(r.id, r)
     return rows
@@ -126,12 +153,14 @@ export async function listStashed(kind?: PhotoKind): Promise<StashedPhoto[]> {
       console.warn('photo stash read failed', e instanceof Error ? e.message : String(e))
     }
   }
+  if (rows.length !== kept?.length) nowKept(rows.map(({ id, ownerId }) => ({ id, ownerId })))
   return kind ? rows.filter((r) => r.kind === kind) : rows
 }
 
 /** Forget stashed photos once uploaded (or their target is gone). */
 export async function removeStashed(ids: string[]): Promise<void> {
   if (ids.length === 0) return
+  if (kept) nowKept(kept.filter((p) => !ids.includes(p.id)))
   for (const id of ids) memory.delete(id)
   if (!hasIdb()) return
   try {
@@ -163,8 +192,9 @@ export async function drainPendingPhotos(): Promise<number> {
   const rows = await listStashed('sar')
   if (rows.length === 0) return 0
   const { useSarRecords } = await import('@/store/useSarRecords')
-  const { supabase } = await import('@/lib/supabase')
-  const uid = (await supabase.auth.getSession()).data.session?.user?.id ?? null
+  const { signedInId } = await import('@/lib/currentUser')
+  const uid = await signedInId()
+  if (!uid) return 0
   let sent = 0
   for (const r of rows) {
     // Only under the sign-in that took it: another crew member's photo waits

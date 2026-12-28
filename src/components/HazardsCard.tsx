@@ -15,6 +15,7 @@ import {
   type HazardSeverity,
   type HazardType,
 } from '@/lib/command'
+import { NotAccepted } from '@/components/NotAccepted'
 import { Button, Card, Input, Label, Segmented } from '@/components/ui'
 
 /**
@@ -30,8 +31,6 @@ export function HazardsCard() {
   const all = useIncidentHazards(incidentId)
   const report = useHazards((s) => s.report)
   const queued = useHazards((s) => s.outbox.length)
-  const failed = useHazards((s) => s.failed)
-  const discardFailed = useHazards((s) => s.discardFailed)
   const once = useTracker((s) => s.once)
   const online = useOnline()
   const now = useNow(60_000)
@@ -86,18 +85,7 @@ export function HazardsCard() {
           {queued} report{queued === 1 ? '' : 's'} waiting to send{online ? '' : ' — offline'}.
         </p>
       )}
-      {failed.length > 0 && (
-        <div className="mb-2 rounded-xl bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
-          {failed.length} report{failed.length === 1 ? '' : 's'} refused — {failed[0].reason}
-          <button
-            type="button"
-            onClick={discardFailed}
-            className="ml-2 rounded-lg border border-amber-400/30 px-2 py-0.5"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
+      <NotAccepted kind="hazards" />
 
       {active.length === 0 ? (
         <p className="text-xs text-slate-400">No hazards reported on this search.</p>

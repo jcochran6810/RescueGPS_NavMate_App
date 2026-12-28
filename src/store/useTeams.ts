@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { supabase } from '@/lib/supabase'
+import { signedInId } from '@/lib/currentUser'
 import { retrying, describeError } from '@/lib/retry'
 import type { Team, TeamMember, TeamRole } from '@/lib/types'
 
@@ -70,6 +71,8 @@ export const useTeams = create<TeamState>((set, get) => ({
   load: async () => {
     set({ loading: true })
     try {
+      // Read as nobody, the list is empty and the chosen team would be dropped.
+      if (!(await signedInId())) return
       const { data, error } = await retrying(() =>
         supabase
           .from('teams')
@@ -174,7 +177,7 @@ export const useTeams = create<TeamState>((set, get) => ({
   },
 
   leaveTeam: async (teamId) => {
-    const uid = (await supabase.auth.getUser()).data.user?.id
+    const uid = await signedInId()
     if (!uid) return { error: 'Not signed in' }
     const { error } = await supabase
       .from('team_members')
@@ -218,5 +221,12 @@ export const useTeams = create<TeamState>((set, get) => ({
     return {}
   },
 
-  reset: () => set({ teams: [], members: [], activeTeamId: null, error: null }),
+  reset: () => {
+    try {
+      localStorage.removeItem(ACTIVE_TEAM_KEY)
+    } catch {
+      // No storage: nothing was kept.
+    }
+    set({ teams: [], members: [], activeTeamId: null, error: null })
+  },
 }))

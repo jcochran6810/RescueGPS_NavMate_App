@@ -1,5 +1,5 @@
 import { startSyncLoop } from '@/lib/syncAll'
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { useAuth } from '@/store/useAuth'
 import { useTeams } from '@/store/useTeams'
 import { toast } from '@/store/useToast'
@@ -12,6 +12,7 @@ import { useAdmin } from '@/store/useAdmin'
 import { useSupport } from '@/store/useSupport'
 import { installErrorReporting } from '@/lib/errlog'
 import { AuthScreen } from '@/components/AuthScreen'
+import { SignedOutBanner } from '@/components/SignedOutBanner'
 import { RecoverPassword } from '@/components/RecoverPassword'
 import { Header } from '@/components/Header'
 import { UpdateBanner } from '@/components/UpdateBanner'
@@ -64,7 +65,10 @@ import { useSavedRoutes } from '@/store/useSavedRoutes'
 const CLEARANCE = ['pb-28', 'pb-44', 'pb-60', 'pb-76', 'pb-92']
 
 export default function App() {
-  const { session, ready, recovering, init } = useAuth()
+  // `user` opens the app, not `session`: out of signal the sign-in can run
+  // out, and the crew must keep recording (store/useAuth).
+  const { session, user, signedOut, ready, recovering, init } = useAuth()
+  const userId = user?.id ?? null
   // The section on screen, kept in step with the browser's history so the
   // phone's back button goes to the previous screen (store/useSection). A
   // reload keeps its section; a reload mid-passage opens on the steering card
@@ -104,7 +108,7 @@ export default function App() {
     cardInView,
   })
   const alertOpen = useAlerts((s) => s.list.length > 0)
-  const sosOpen = useSos((s) => currentSos(s.entries, session?.user.id ?? null) !== null)
+  const sosOpen = useSos((s) => currentSos(s.entries, userId) !== null)
   const strips = [showBanner, steeringTask && tab !== 'search', alertOpen, sosOpen].filter(Boolean).length
 
   // Which side of the world this phone is on: what a typed position is held
@@ -128,10 +132,11 @@ export default function App() {
   // signal, the shared track — goes in one ordered pass (lib/syncAll): every
   // 20 s, when the signal returns and when the app comes back to the front.
   useEffect(() => {
-    if (!ready || !session) return
+    if (!ready || !userId) return
     return startSyncLoop()
-  }, [ready, session])
+  }, [ready, userId, session])
 
+  const lastUser = useRef<string | null>(null)
   useEffect(() => {
     /*
      * Wait for auth to have an answer before acting on the lack of a session.
@@ -144,7 +149,11 @@ export default function App() {
      * refresh dropped the crew back to "Private — only me" for good.
      */
     if (!ready) return
-    if (!session) {
+    const before = lastUser.current
+    lastUser.current = userId
+    // Signed out, or somebody else signed in on a phone that was still open
+    // for the last person.
+    if (!userId || (before && before !== userId)) {
       // The passage — destination, route, the names of another crew's
       // waypoints — goes with the account. First, so the team reset below
       // does not look like a boat change to a route still being steered.
@@ -157,18 +166,18 @@ export default function App() {
       useTides.getState().reset()
       useAdmin.getState().reset()
       useSupport.getState().reset()
-      return
     }
+    if (!userId) return
     // A passage left on this phone by another account is not this crew's.
-    useNavigation.getState().bindOwner(session.user.id)
-    useSavedRoutes.getState().bindOwner(session.user.id)
+    useNavigation.getState().bindOwner(userId)
+    useSavedRoutes.getState().bindOwner(userId)
     void useTeams.getState().load()
     void useWaypoints.getState().load()
     void useSarRecords.getState().load()
     void useIncidents.getState().load()
     void useVessels.getState().load()
     void useAdmin.getState().check()
-  }, [session, ready])
+  }, [userId, session, ready])
 
   /*
    * An invite link: `?join=ABC123`.
@@ -216,7 +225,7 @@ export default function App() {
     )
   }
 
-  if (!session) {
+  if (!userId) {
     return (
       <>
         <AuthScreen />
@@ -243,6 +252,7 @@ export default function App() {
       <NavigationEngine />
       <Header />
       <UpdateBanner />
+      {signedOut && <SignedOutBanner />}
       {/* Clears the bottom bar and the strips above it. */}
       <main
         className={

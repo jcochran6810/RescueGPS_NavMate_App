@@ -36,12 +36,15 @@ vi.mock('@/lib/supabase', () => ({
         const chain = {
           eq: (col: string, v: unknown) => {
             calls.push({ table, op: 'update', args: [patch, col, v] })
-            return Object.assign(result(), chain)
+            return chain
           },
           is: (col: string, v: unknown) => {
             calls.push({ table, op: 'is', args: [col, v] })
-            return result()
+            return chain
           },
+          // The changed row, asked back.
+          select: () => chain,
+          then: (f: (v: unknown) => unknown) => result().then((a) => f({ ...a, data: a.error ? null : [{ id: 'a1' }] })),
         }
         return chain
       },

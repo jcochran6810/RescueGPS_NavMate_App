@@ -1,7 +1,9 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { supabase, errorMessage } from '@/lib/supabase'
-import { isOffline, isTransient } from '@/lib/retry'
+import { currentUserId, signedInId } from '@/lib/currentUser'
+import { briefly } from '@/lib/opQueue'
+import { changedNothing, isRefusal, refusalReason, Refused } from '@/lib/retry'
 import {
   commandLkp,
   riverSegmentPatch,
@@ -41,6 +43,10 @@ interface SearchAreaState {
   /** Marks made out of signal (or refused for now), sent by `flushMarks`. */
   pendingMarks: PendingMark[]
   flushMarks: () => Promise<void>
+  /** Marks command's server would not take. */
+  failedMarks: FailedMark[]
+  retryFailed: (which?: (reason: string) => boolean) => Promise<void>
+  discardFailed: () => void
   clearLocal: () => void
 }
 
@@ -52,7 +58,16 @@ interface PendingMark {
   attempts: number
 }
 
+interface FailedMark {
+  mark: PendingMark
+  reason: string
+}
+
 const MAX_MARK_ATTEMPTS = 3
+/** Marks are being sent, and whether that was asked for again meanwhile. */
+let marking = false
+let markAgain = false
+const NOT_YOURS = 'You are not on this search, or command removed the segment.'
 
 const online = () => typeof navigator === 'undefined' || navigator.onLine
 
@@ -84,13 +99,13 @@ export const useSearchAreas = create<SearchAreaState>()(
       lkpByIncident: {},
       ownerId: null,
       pendingMarks: [],
+      failedMarks: [],
 
       load: async (incidentId) => {
-        const uid =
-          (await supabase.auth.getSession()).data.session?.user?.id ?? null
+        const uid = await currentUserId()
         if (uid && get().ownerId && get().ownerId !== uid) get().clearLocal()
         if (uid) set({ ownerId: uid })
-        if (!online()) return
+        if (!online() || !(await signedInId())) return
         const full = await supabase
           .from('search_areas')
           .select(SEGMENT_COLUMNS)
@@ -112,7 +127,7 @@ export const useSearchAreas = create<SearchAreaState>()(
       },
 
       loadLkp: async (incidentId) => {
-        if (!online()) return
+        if (!online() || !(await signedInId())) return
         // The incident row is command's LKP (`commandLkp`); the history is
         // only read for an incident whose row has none.
         const [row, history] = await Promise.all([
@@ -187,7 +202,7 @@ export const useSearchAreas = create<SearchAreaState>()(
       },
 
       markSegment: async (area, status) => {
-        const uid = (await supabase.auth.getSession()).data.session?.user?.id ?? null
+        const uid = await currentUserId()
         const patch = riverSegmentPatch(status, uid, new Date().toISOString())
         // Shown at once and kept on the phone; sent now or on the next sync
         // pass, so a mark made out of signal is never lost.
@@ -202,37 +217,67 @@ export const useSearchAreas = create<SearchAreaState>()(
             { areaId: area.id, incidentId: area.incident_id, patch, ownerId: uid, attempts: 0 },
           ],
         })
-        await get().flushMarks()
+        await briefly(get().flushMarks())
         const stillQueued = get().pendingMarks.some((m) => m.areaId === area.id)
         return { ok: true, queued: stillQueued }
       },
 
       flushMarks: async () => {
-        const marks = get().pendingMarks
-        if (marks.length === 0 || !online()) return
-        const uid = (await supabase.auth.getSession()).data.session?.user?.id ?? null
-        if (!uid) return
-        const keep: PendingMark[] = []
-        for (const m of marks) {
-          // Only under the sign-in that made it.
-          if (m.ownerId && m.ownerId !== uid) {
-            keep.push(m)
-            continue
-          }
-          const { error } = await supabase.from('search_areas').update(m.patch).eq('id', m.areaId)
-          if (!error) continue
-          if (isOffline(error) || isTransient(error)) {
-            keep.push(m)
-          } else if (m.attempts + 1 < MAX_MARK_ATTEMPTS) {
-            keep.push({ ...m, attempts: m.attempts + 1 })
-          } else {
-            console.warn('segment mark refused', errorMessage(error))
-          }
+        if (get().pendingMarks.length === 0 || !online()) return
+        if (marking) {
+          markAgain = true
+          return
         }
-        // Marks added while this pass ran are kept too.
-        const added = get().pendingMarks.filter((m) => !marks.includes(m))
-        set({ pendingMarks: [...keep.filter((k) => !added.some((a) => a.areaId === k.areaId)), ...added] })
+        marking = true
+        try {
+          do {
+            markAgain = false
+            const uid = await signedInId()
+            if (!uid) return
+            for (const m of get().pendingMarks) {
+              // Only under the sign-in that made it.
+              if (m.ownerId && m.ownerId !== uid) continue
+              const answer = await supabase.from('search_areas').update(m.patch).eq('id', m.areaId).select('id')
+              const error = changedNothing(answer, NOT_YOURS) ?? answer.error
+              // By the mark itself: a newer one on the same segment stays.
+              const change = (next: PendingMark[]) =>
+                set({ pendingMarks: get().pendingMarks.flatMap((x) => (x === m ? next : [x])) })
+              if (!error) {
+                change([])
+                set({ failedMarks: get().failedMarks.filter((f) => f.mark.areaId !== m.areaId) })
+              } else if (!isRefusal(error, answer.status)) {
+                return
+              } else if (!(error instanceof Refused) && m.attempts + 1 < MAX_MARK_ATTEMPTS) {
+                change([{ ...m, attempts: m.attempts + 1 }])
+              } else {
+                change([])
+                if (!get().pendingMarks.some((x) => x.areaId === m.areaId)) {
+                  set({ failedMarks: [...get().failedMarks.filter((f) => f.mark.areaId !== m.areaId), { mark: m, reason: refusalReason(error) }] })
+                }
+              }
+            }
+          } while (markAgain)
+        } finally {
+          marking = false
+        }
       },
+
+      retryFailed: async (which = () => true) => {
+        const back = get().failedMarks.filter((f) => which(f.reason))
+        if (back.length === 0) return
+        // A newer mark on the same segment stands.
+        const waiting = get().pendingMarks
+        set({
+          failedMarks: get().failedMarks.filter((f) => !back.includes(f)),
+          pendingMarks: [
+            ...back.map((f) => ({ ...f.mark, attempts: 0 })).filter((m) => !waiting.some((w) => w.areaId === m.areaId)),
+            ...waiting,
+          ],
+        })
+        await get().flushMarks()
+      },
+
+      discardFailed: () => set({ failedMarks: [] }),
 
       // Unsent marks are kept: each carries its owner and only goes under them.
       clearLocal: () => set({ byIncident: {}, lkpByIncident: {}, ownerId: null }),
@@ -245,6 +290,7 @@ export const useSearchAreas = create<SearchAreaState>()(
         lkpByIncident: s.lkpByIncident,
         ownerId: s.ownerId,
         pendingMarks: s.pendingMarks,
+        failedMarks: s.failedMarks,
       }),
     },
   ),

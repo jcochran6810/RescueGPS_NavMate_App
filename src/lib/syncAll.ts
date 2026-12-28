@@ -32,6 +32,7 @@ import { useIncidentShare } from '@/store/useIncidentShare'
 import { useSearchAreas } from '@/store/useSearchAreas'
 import { useSos } from '@/store/useSos'
 import { drainPendingPhotos } from '@/lib/photoStash'
+import { retryLostSignal } from '@/lib/unsent'
 
 export const SYNC_EVERY_MS = 20_000
 
@@ -79,25 +80,6 @@ export function flushAll(): Promise<void> {
   return running
 }
 
-/** Everything still waiting on this phone, by kind — for the status line. */
-export function unsentCounts(): Record<string, number> {
-  const counts: Record<string, number> = {
-    SOS: useSos.getState().outbox.length,
-    incidents: useIncidents.getState().pending.length,
-    people: useWizardVictims.getState().pending.length + useVictims.getState().pending.length,
-    waypoints: useWaypoints.getState().pending.length,
-    'clues & records': useSarRecords.getState().pending.length,
-    'assignment updates': useAssignments.getState().pending.length,
-    'join passwords': Object.keys(useJoinRequests.getState().passwords).length,
-    messages: useMessages.getState().outbox.length,
-    hazards: useHazards.getState().outbox.length,
-    'catch points': useCatchPoints.getState().outbox.length,
-    'track points': useIncidentShare.getState().queue.length,
-    'segment marks': useSearchAreas.getState().pendingMarks.length,
-  }
-  return Object.fromEntries(Object.entries(counts).filter(([, n]) => n > 0))
-}
-
 /** Start the loop; returns a stop function. */
 export function startSyncLoop(): () => void {
   if (typeof window === 'undefined') return () => {}
@@ -110,6 +92,7 @@ export function startSyncLoop(): () => void {
   const timer = window.setInterval(kick, SYNC_EVERY_MS)
   window.addEventListener('online', kick)
   document.addEventListener('visibilitychange', onVisible)
+  void quietly(retryLostSignal)
   kick()
   return () => {
     window.clearInterval(timer)

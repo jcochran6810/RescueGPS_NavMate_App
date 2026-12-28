@@ -97,6 +97,65 @@ export function isNoAnswer(error: unknown, status?: number): boolean {
   return status >= 500 && !/^[0-9A-Z]{5}$/.test(code)
 }
 
+/** Said no by this app itself, e.g. the database changed nothing (`changedNothing`). */
+export class Refused extends Error {
+  override name = 'Refused'
+}
+
+/**
+ * The database reports a change it does not allow as success with no rows.
+ * Ask for the changed row back (`.select('id')`) and give its answer here.
+ */
+export function changedNothing(
+  answer: { error: unknown; data?: unknown },
+  why: string,
+): Refused | null {
+  return !answer.error && Array.isArray(answer.data) && answer.data.length === 0 ? new Refused(why) : null
+}
+
+/**
+ * The server read what was sent and said no, so sending it again changes
+ * nothing. Only an answer with a code from the database or its API, or a
+ * plain "bad request" status, is that. Anything else (no signal, whatever a
+ * browser calls it, a gateway page, a sign-in that ran out) is no answer, and
+ * the work stays in its queue for as long as it takes.
+ */
+export function isRefusal(error: unknown, status?: number): boolean {
+  if (!error) return false
+  if (error instanceof Refused) return true
+  if (isNoAnswer(error, status)) return false
+  const code = String(asErrorish(error).code ?? '')
+  if (/^[0-9A-Z]{5}$/.test(code) || /^PGRST\d+$/.test(code)) return true
+  return status !== undefined && status >= 400 && status < 500
+}
+
+/** Refused because its incident is not on the server (command removed it). */
+export function isIncidentGone(error: unknown): boolean {
+  const e = asErrorish(error) as Errorish & { details?: unknown }
+  return e.code === '23503' && /incident/.test(`${textOf(error)} ${String(e.details ?? '')}`)
+}
+
+/** Words an older build stored as a refusal although nobody had answered. */
+export function wasNoAnswer(reason: string): boolean {
+  return (
+    /^(TypeError|AbortError|FetchError|NetworkError|TimeoutError|SyntaxError)\b/i.test(reason) ||
+    /no connection to the server|failed to fetch|load failed|network ?error|network request failed|network connection|timed? ?out|jwt expired|still waking up|bad gateway|gateway time|service unavailable|too many requests/i.test(reason)
+  )
+}
+
+/** Why the server said no, in words a crew can act on. */
+export function refusalReason(error: unknown): string {
+  const code = String(asErrorish(error).code ?? '')
+  if (code === '42501') return 'You are not allowed to save this there.'
+  if (code === '23503') return 'The incident it belongs to is not on the server.'
+  if (code === '42P01' || code === 'PGRST205') {
+    const table = /(?:table|relation)\s+['"](?:public\.)?(\w+)['"]/.exec(textOf(error))?.[1]
+    return `The server cannot store this yet${table ? ` (${table})` : ''}.`
+  }
+  if (code === '42703' || code === 'PGRST204') return 'The server cannot store part of this yet.'
+  return describeError(error)
+}
+
 /**
  * A Supabase error as a sentence a crew can act on.
  *

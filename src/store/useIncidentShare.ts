@@ -2,6 +2,9 @@ import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { supabase, errorMessage } from '@/lib/supabase'
 import { applyTrackRow, type UnitPosition } from '@/lib/command'
+import { currentUserId, signedInId } from '@/lib/currentUser'
+import { isRefusal, refusalReason } from '@/lib/retry'
+import { isUnsentIncident, useIncidents } from '@/store/useIncidents'
 import type { Fix, IncidentUnit } from '@/lib/types'
 
 /**
@@ -36,6 +39,9 @@ const PUBLISH_EVERY_S = 15
  * whole shift out of signal — before the oldest are dropped (~1 MB).
  */
 const BUFFER_MAX = 2880
+
+/** Positions in one request: small enough to get through on a poor link. */
+const SEND_AT_ONCE = 100
 /**
  * How often to ask where everyone else is when the live feed cannot be
  * trusted to say.
@@ -95,10 +101,19 @@ interface ShareState {
   sending: boolean
   lastPublishedAt: number
   lastError: string | null
+  /** The newest of this crew's own positions the server has, per incident (ms). */
+  sentUpTo: Record<string, number>
+  /**
+   * Incidents the server takes no positions for any more, and why (command
+   * removed it). Its positions wait here and no longer hold back the others.
+   */
+  refused: Record<string, string>
 
   /** Offer a fix. Rate-limited, and a no-op without an incident. */
   publish: (fix: Fix, incidentId: string | null) => Promise<void>
   flush: () => Promise<void>
+  retryFailed: (which?: (reason: string) => boolean) => Promise<void>
+  discardFailed: () => void
   /** Read every other unit on the search. */
   refreshUnits: (incidentId: string) => Promise<void>
   /**
@@ -130,13 +145,15 @@ export const useIncidentShare = create<ShareState>()(
       sending: false,
       lastPublishedAt: 0,
       lastError: null,
+      sentUpTo: {},
+      refused: {},
 
       publish: async (fix, incidentId) => {
         if (!incidentId) return
         const now = Date.now()
         if (now - get().lastPublishedAt < PUBLISH_EVERY_S * 1000) return
 
-        const uid = (await supabase.auth.getSession()).data.session?.user?.id
+        const uid = await currentUserId()
         if (!uid) return
 
         const recordedAt = new Date(fix.timestamp).toISOString()
@@ -165,55 +182,81 @@ export const useIncidentShare = create<ShareState>()(
       },
 
       flush: async () => {
-        const queue = get().queue
-        if (queue.length === 0 || !online() || get().sending) return
-        const uid = (await supabase.auth.getSession()).data.session?.user?.id
-        if (!uid) return
-
-        // Only this account's fixes: anyone else's would be refused by RLS
-        // (and take the whole batch with them) or, worse, be filed as ours.
-        const mine = queue.filter((q) => (q.user_id ?? uid) === uid)
-        if (mine.length === 0) return
+        if (get().queue.length === 0 || !online() || get().sending) return
         set({ sending: true })
-        const unitIds = get().unitOwner === uid ? get().unitIds : {}
         try {
-          const { error } = await supabase
-            .from('asset_tracks')
-            .upsert(
-              mine.map((q) => ({
-                ...q,
-                // A fix buffered before the unit was registered picks the id
-                // up here, so a backlog uploads already attributed.
-                asset_id: q.asset_id ?? unitIds[q.incident_id] ?? null,
-                user_id: uid,
-              })),
-              /*
-               * A fix that already landed (the answer was lost to a dropped
-               * signal, so it is still in the buffer) is skipped, never
-               * rewritten. `asset_tracks` has no UPDATE policy — a track
-               * point is a record, not a draft — so merging a duplicate is
-               * refused by RLS, and because the batch goes in one request
-               * that one refusal would hold back every fix behind it until
-               * the duplicate aged out of the buffer two hours later.
-               */
-              { onConflict: 'client_id', ignoreDuplicates: true },
+          const uid = await signedInId()
+          if (!uid) return
+          for (;;) {
+            // Only this account's fixes: anyone else's would be refused by RLS
+            // or, worse, be filed as ours. A search opened out of signal has
+            // to be on the server before its track.
+            const ready = get().queue.filter(
+              (q) => (q.user_id ?? uid) === uid && !(q.incident_id in get().refused) && !isUnsentIncident(q.incident_id),
             )
-          if (error) throw error
-          // Only what was sent leaves the buffer — a fix recorded while this
-          // was in flight is still waiting afterwards.
-          const sent = new Set(mine.map((q) => q.client_id))
-          set({
-            queue: get().queue.filter((q) => !sent.has(q.client_id)),
-            lastError: null,
-          })
-        } catch (e) {
-          // Held, not dropped: the next fix will try again. A position that
-          // cannot be shared is not a reason to stop navigating by it.
-          set({ lastError: errorMessage(e) })
+            if (ready.length === 0) return
+            // One incident at a time, so one that command removed stops only
+            // its own positions. The search the crew is on now goes first, and
+            // where the boat is now before where it was.
+            const current = useIncidents.getState().currentIncidentId
+            const incidentId = ready.some((q) => q.incident_id === current) ? current! : ready[ready.length - 1].incident_id
+            const batch = ready.filter((q) => q.incident_id === incidentId).slice(-SEND_AT_ONCE)
+            const unitIds = get().unitOwner === uid ? get().unitIds : {}
+            const { error, status } = await supabase
+              .from('asset_tracks')
+              .upsert(
+                batch.map((q) => ({
+                  ...q,
+                  // A fix buffered before the unit was registered picks the id
+                  // up here, so a backlog uploads already attributed.
+                  asset_id: q.asset_id ?? unitIds[q.incident_id] ?? null,
+                  user_id: uid,
+                })),
+                /*
+                 * A fix that already landed (the answer was lost to a dropped
+                 * signal, so it is still in the buffer) is skipped, never
+                 * rewritten. `asset_tracks` has no UPDATE policy — a track
+                 * point is a record, not a draft — so merging a duplicate is
+                 * refused by RLS, and because the batch goes in one request
+                 * that one refusal would hold back every fix behind it until
+                 * the duplicate aged out of the buffer two hours later.
+                 */
+                { onConflict: 'client_id', ignoreDuplicates: true },
+              )
+            if (error) {
+              set({ lastError: errorMessage(error) })
+              // Held, not dropped: the next fix will try again. A position that
+              // cannot be shared is not a reason to stop navigating by it.
+              if (!isRefusal(error, status)) return
+              set({ refused: { ...get().refused, [incidentId]: refusalReason(error) } })
+              // Command may have removed the search: ask, and tell the crew.
+              void useIncidents.getState().refresh(incidentId)
+              continue
+            }
+            // Only what was sent leaves the buffer — a fix recorded while this
+            // was in flight is still waiting afterwards.
+            const sent = new Set(batch.map((q) => q.client_id))
+            const newest = Math.max(get().sentUpTo[incidentId] ?? 0, ...batch.map((q) => Date.parse(q.recorded_at) || 0))
+            set({
+              queue: get().queue.filter((q) => !sent.has(q.client_id)),
+              sentUpTo: { ...get().sentUpTo, [incidentId]: newest },
+              lastError: null,
+            })
+          }
         } finally {
           set({ sending: false })
         }
       },
+
+      retryFailed: async (which = () => true) => {
+        const left = Object.entries(get().refused).filter(([, reason]) => !which(reason))
+        if (left.length === Object.keys(get().refused).length) return
+        set({ refused: Object.fromEntries(left) })
+        await get().flush()
+      },
+
+      discardFailed: () =>
+        set({ queue: get().queue.filter((q) => !(q.incident_id in get().refused)), refused: {} }),
 
       refreshUnits: async (incidentId) => {
         if (!online()) return
@@ -224,18 +267,17 @@ export const useIncidentShare = create<ShareState>()(
           console.warn('units failed', errorMessage(error))
           return
         }
-        const uid = (await supabase.auth.getSession()).data.session?.user?.id
+        const uid = await currentUserId()
         // This boat is already drawn, from its own live fix, and drawing it
         // twice — once live, once several seconds behind — reads as two boats.
         set({ units: ((data ?? []) as IncidentUnit[]).filter((u) => u.user_id !== uid) })
       },
 
       registerUnit: async (incidentId, vesselId) => {
-        const uid =
-          (await supabase.auth.getSession()).data.session?.user?.id ?? null
+        const uid = await currentUserId()
         if (!uid) return null
         if (get().unitOwner !== uid) set({ unitIds: {}, unitOwner: uid })
-        if (!online()) return get().unitIds[incidentId] ?? null
+        if (!online() || !(await signedInId())) return get().unitIds[incidentId] ?? null
         const { data, error } = await supabase.rpc('integ_register_unit', {
           p_incident_id: incidentId,
           p_vessel_id: vesselId,
@@ -257,8 +299,8 @@ export const useIncidentShare = create<ShareState>()(
 
       subscribeUnits: (incidentId) => {
         let uid: string | null = null
-        void supabase.auth.getSession().then((r) => {
-          uid = r.data.session?.user?.id ?? null
+        void currentUserId().then((id) => {
+          uid = id
         })
         const channel = supabase
           .channel(`navmate-units-${incidentId}`)
@@ -298,7 +340,7 @@ export const useIncidentShare = create<ShareState>()(
 
       clearUnits: () => set({ units: [], live: false }),
 
-      clearLocal: () => set({ queue: [], units: [], lastError: null }),
+      clearLocal: () => set({ queue: [], units: [], lastError: null, sentUpTo: {}, refused: {} }),
     }),
     {
       name: 'navmate.share.v1',
@@ -311,10 +353,28 @@ export const useIncidentShare = create<ShareState>()(
         queue: s.queue,
         unitIds: s.unitIds,
         unitOwner: s.unitOwner,
+        sentUpTo: s.sentUpTo,
+        refused: s.refused,
       }),
     },
   ),
 )
+
+/** A position waiting this long is one command does not see. */
+export const NOT_REACHING_MS = 2 * 60_000
+
+/** True when this boat's newer positions on the incident are not getting to command. */
+export function isNotReaching(
+  s: Pick<ShareState, 'queue' | 'sentUpTo'>,
+  incidentId: string,
+  now: number,
+): boolean {
+  const seen = s.sentUpTo[incidentId] ?? 0
+  return s.queue.some((q) => {
+    const at = Date.parse(q.recorded_at)
+    return q.incident_id === incidentId && at > seen && now - at > NOT_REACHING_MS
+  })
+}
 
 /** Radio name first — it is what a crew is called on this search. */
 export function unitName(u: { call_sign: string | null; full_name: string | null }): string {

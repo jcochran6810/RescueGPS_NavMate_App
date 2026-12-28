@@ -31,6 +31,9 @@ const calls: { table: string; op: string; args: unknown[] }[] = []
 let failWith: unknown = null
 let session: { user: { id: string } } | null = { user: { id: 'user-a' } }
 
+/** What the write in hand changed: the database gives the row back when asked. */
+let changed: unknown[] = []
+
 function result(data: unknown = null) {
   const error = failWith
   return Promise.resolve({ data, error })
@@ -62,6 +65,7 @@ vi.mock('@/lib/supabase', () => ({
         maybeSingle: () => result(null),
         update: (patch: unknown) => {
           calls.push({ table, op: 'update', args: [patch] })
+          changed = [{ id: 'x' }]
           return chain
         },
         insert: (row: unknown) => {
@@ -72,7 +76,11 @@ vi.mock('@/lib/supabase', () => ({
           calls.push({ table, op: 'upsert', args: [row] })
           return result()
         },
-        then: (f: (v: unknown) => unknown) => result([]).then(f),
+        then: (f: (v: unknown) => unknown) => {
+          const rows = changed
+          changed = []
+          return result(rows).then(f)
+        },
       }
       return chain
     },

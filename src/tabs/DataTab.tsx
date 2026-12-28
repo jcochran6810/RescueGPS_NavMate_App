@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
-import { flushAll, unsentCounts } from '@/lib/syncAll'
+import { useRef, useState } from 'react'
+import { flushAll } from '@/lib/syncAll'
+import { inWords, refusedCount, sum, unsent } from '@/lib/unsent'
+import { useUnsent } from '@/hooks/useUnsent'
 import { useWaypoints } from '@/store/useWaypoints'
 import { useTeams } from '@/store/useTeams'
 import { useOnline } from '@/hooks/useOnline'
 import { toast } from '@/store/useToast'
 import { download, parseImport, serialize, type ExportFormat } from '@/lib/transfer'
 import { toDD } from '@/lib/coords'
+import { NotAcceptedCard } from '@/components/NotAccepted'
 import { Button, Card, Input, Label, Spinner } from '@/components/ui'
 
 const FORMATS: { id: ExportFormat; label: string }[] = [
@@ -20,12 +23,7 @@ export function DataTab() {
     importMany,
     clearLocal,
     load,
-    pendingCount,
     lastSyncedAt,
-    syncing,
-    failed,
-    retryFailed,
-    discardFailed,
   } = useWaypoints()
   const { activeTeamId, activeTeam } = useTeams()
   const online = useOnline()
@@ -35,14 +33,28 @@ export function DataTab() {
   const [scopeAll, setScopeAll] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
 
-  // Everything still on this phone (all kinds), refreshed every 2 s.
-  const [unsent, setUnsent] = useState<Record<string, number>>(() => unsentCounts())
-  useEffect(() => {
-    const t = setInterval(() => setUnsent(unsentCounts()), 2000)
-    return () => clearInterval(t)
-  }, [])
-  const unsentTotal = Object.values(unsent).reduce((a, b) => a + b, 0)
-  void pendingCount
+  // Everything still on this phone, all kinds (lib/unsent).
+  const held = useUnsent()
+  const waiting = sum(held.waiting)
+  const [sending, setSending] = useState(false)
+
+  async function syncNow() {
+    setSending(true)
+    try {
+      await flushAll()
+      await load()
+    } finally {
+      setSending(false)
+    }
+    // What is true now, not that the button was pressed.
+    const after = unsent()
+    const left = sum(after.waiting)
+    const no = refusedCount(after)
+    if (left + no === 0) toast('Everything is sent', 'success')
+    else if (left > 0) toast(`Not sent yet: ${inWords(after.waiting)}`, 'error')
+    else toast(`${no} not accepted. See below`, 'error')
+  }
+
   const team = activeTeam()
   const all = visible()
 
@@ -73,13 +85,10 @@ export function DataTab() {
         <Label>Sync</Label>
         <div className="flex items-center justify-between gap-3">
           <div className="text-sm text-slate-300">
-            {unsentTotal > 0 ? (
-              <span className="text-sky-300">
-                Still on this phone:{' '}
-                {Object.entries(unsent)
-                  .map(([kind, n]) => `${n} ${kind}`)
-                  .join(', ')}
-              </span>
+            {waiting > 0 ? (
+              <span className="text-sky-300">Still on this phone: {inWords(held.waiting)}</span>
+            ) : refusedCount(held) > 0 ? (
+              <span className="text-red-300">{refusedCount(held)} not accepted. See below</span>
             ) : (
               <span className="text-emerald-300">Everything on this phone has reached the server</span>
             )}
@@ -90,51 +99,14 @@ export function DataTab() {
               {!online && ' · offline'}
             </div>
           </div>
-          <Button
-            onClick={async () => {
-              await flushAll()
-              await load()
-              setUnsent(unsentCounts())
-              toast(online ? 'Synced' : 'Still offline', online ? 'success' : 'error')
-            }}
-            disabled={syncing || !online}
-          >
-            {syncing && <Spinner />}
+          <Button onClick={() => void syncNow()} disabled={sending || !online}>
+            {sending && <Spinner />}
             Sync now
           </Button>
         </div>
-
-        {failed.length > 0 && (
-          <div className="mt-3 rounded-xl bg-amber-500/10 px-3 py-2.5 text-sm text-amber-300">
-            <p>
-              {failed.length} change{failed.length === 1 ? '' : 's'} the server
-              refused — {failed[0].reason}
-            </p>
-            <p className="mt-1 text-xs text-amber-300/70">
-              These no longer block syncing. Retry if the cause is fixed (e.g.
-              you rejoined the team), or discard them.
-            </p>
-            <div className="mt-2 flex gap-2">
-              <button
-                onClick={() => void retryFailed()}
-                className="min-h-9 rounded-lg border border-amber-400/30 px-2.5 text-xs hover:bg-amber-500/10"
-              >
-                Retry
-              </button>
-              <button
-                onClick={() => {
-                  if (!confirm('Discard the refused changes for good?')) return
-                  discardFailed()
-                  toast('Refused changes discarded')
-                }}
-                className="min-h-9 rounded-lg border border-red-400/30 px-2.5 text-xs text-red-300 hover:bg-red-500/10"
-              >
-                Discard
-              </button>
-            </div>
-          </div>
-        )}
       </Card>
+
+      <NotAcceptedCard />
 
       <Card>
         <Label>
@@ -275,9 +247,8 @@ export function DataTab() {
           onClick={() => {
             if (
               !confirm(
-                'Clear the local copy on this device? Anything already synced ' +
-                  'stays in your account and will download again. Unsynced ' +
-                  'changes will be lost.',
+                'Clear the waypoints on this phone? What was sent stays in your ' +
+                  'account and comes back. Waypoints not sent yet are lost.',
               )
             )
               return

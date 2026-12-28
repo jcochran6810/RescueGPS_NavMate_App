@@ -3,7 +3,10 @@ import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { supabase, errorMessage } from '@/lib/supabase'
 import { useTeams } from '@/store/useTeams'
-import { isOffline, isTransient, describeError } from '@/lib/retry'
+import { briefly, drain, putBack, thrownAway, type FailedOp as QueuedFailure } from '@/lib/opQueue'
+import { currentUserId, signedInId } from '@/lib/currentUser'
+import { newId } from '@/lib/newId'
+import { changedNothing } from '@/lib/retry'
 import {
   closePatch,
   incidentScopeFilter,
@@ -55,13 +58,7 @@ type PendingOp = (
   | { kind: 'update'; id: string; patch: Partial<Incident> }
 ) & { attempts?: number }
 
-interface FailedOp {
-  op: PendingOp
-  reason: string
-  failedAt: string
-}
-
-const MAX_ATTEMPTS = 3
+type FailedOp = QueuedFailure<PendingOp>
 
 interface IncidentState {
   cache: Incident[]
@@ -93,7 +90,8 @@ interface IncidentState {
   updateIncident: (id: string, patch: Partial<Incident>) => Promise<void>
   /** Close with an outcome (status closed) or cancel (status cancelled). */
   closeIncident: (id: string, choice: CloseChoice) => Promise<void>
-  retryFailed: () => Promise<void>
+  /** `which` picks by reason; without it, all of them. */
+  retryFailed: (which?: (reason: string) => boolean) => Promise<void>
   discardFailed: () => void
   clearLocal: () => void
 
@@ -118,21 +116,6 @@ interface IncidentState {
 }
 
 const online = () => typeof navigator === 'undefined' || navigator.onLine
-
-function newId(): string {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
-    return crypto.randomUUID()
-  }
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0
-    const v = c === 'x' ? r : (r & 0x3) | 0x8
-    return v.toString(16)
-  })
-}
-
-function isTerminal(e: unknown): boolean {
-  return !isOffline(e) && !isTransient(e)
-}
 
 let memo: {
   cache: Incident[]
@@ -224,6 +207,29 @@ function toRow(r: Incident) {
   }
 }
 
+const rowOf = (op: PendingOp) => (op.kind === 'create' ? op.incident.id : op.id)
+
+const NOT_YOURS = 'Command runs this search, so this phone cannot change it. The change is on this phone only.'
+
+async function send(op: PendingOp) {
+  if (op.kind === 'create') return supabase.from('incidents').upsert(toRow(op.incident), { onConflict: 'id' })
+  const answer = await supabase.from('incidents').update(op.patch).eq('id', op.id).select('id')
+  return { error: changedNothing(answer, NOT_YOURS) ?? answer.error, status: answer.status }
+}
+
+/**
+ * Opened on this phone and not on the server yet, or refused by it. Whatever
+ * belongs to it waits: sent before it, it is refused.
+ */
+export function isUnsentIncident(id: string | null | undefined): boolean {
+  if (!id) return false
+  const { pending, failed } = useIncidents.getState()
+  return (
+    pending.some((op) => op.kind === 'create' && op.incident.id === id) ||
+    failed.some((f) => f.op.kind === 'create' && f.op.incident.id === id)
+  )
+}
+
 const OPEN: IncidentStatus[] = ['active', 'suspended']
 
 export const useIncidents = create<IncidentState>()(
@@ -275,8 +281,7 @@ export const useIncidents = create<IncidentState>()(
       pendingCount: () => get().pending.length,
 
       load: async () => {
-        const uid =
-          (await supabase.auth.getSession()).data.session?.user?.id ?? null
+        const uid = await currentUserId()
         if (uid) {
           if (get().ownerId && get().ownerId !== uid) {
             // Another account: its unsent work is set aside under it, not lost.
@@ -294,6 +299,7 @@ export const useIncidents = create<IncidentState>()(
         set({ loading: true })
         try {
           await get().flush()
+          if ((await signedInId()) !== uid) return
           /*
            * Whose incidents, said explicitly. RLS on this shared table lets
            * any signed-in user read every incident without an organisation,
@@ -357,75 +363,20 @@ export const useIncidents = create<IncidentState>()(
       },
 
       flush: async () => {
-        const queue = get().pending
-        if (queue.length === 0 || !online() || get().syncing) return
-
-        const uid =
-          (await supabase.auth.getSession()).data.session?.user?.id ?? null
-        const owner = get().ownerId
-        if (!uid || (owner !== null && owner !== uid)) return
-
-        set({ syncing: true })
-        let remaining: PendingOp[] = []
-        const newlyFailed: FailedOp[] = []
-        // Accepted ops leave the queue, so they must land in the cache too —
-        // otherwise a successfully synced incident vanishes from the screen
-        // until the next load().
-        const completed: PendingOp[] = []
-        let progressed = false
-        try {
-          for (let i = 0; i < queue.length; i++) {
-            const op = queue[i]
-            try {
-              if (op.kind === 'create') {
-                const { error } = await supabase
-                  .from('incidents')
-                  .upsert(toRow(op.incident), { onConflict: 'id' })
-                if (error) throw error
-              } else {
-                const { error } = await supabase
-                  .from('incidents')
-                  .update(op.patch)
-                  .eq('id', op.id)
-                if (error) throw error
-              }
-              progressed = true
-              completed.push(op)
-            } catch (e) {
-              if (isTerminal(e)) {
-                const attempts = (op.attempts ?? 0) + 1
-                if (attempts >= MAX_ATTEMPTS) {
-                  newlyFailed.push({
-                    op,
-                    reason: describeError(e),
-                    failedAt: new Date().toISOString(),
-                  })
-                  continue
-                }
-                remaining = [{ ...op, attempts }, ...queue.slice(i + 1)]
-              } else {
-                remaining = queue.slice(i)
-              }
-              break
-            }
-          }
-        } finally {
-          const added = get().pending.slice(queue.length)
-          set({
-            cache:
-              completed.length > 0
-                ? applyOps(get().cache, completed)
-                : get().cache,
-            pending: [...remaining, ...added],
-            failed: [...get().failed, ...newlyFailed],
-            syncing: false,
-          })
-          if (progressed) flushSeq++
-        }
+        const progressed = await drain<PendingOp>({
+          name: 'incidents',
+          get,
+          set,
+          signedInId,
+          row: rowOf,
+          send,
+          landed: (op) => set({ cache: applyOps(get().cache, [op]) }),
+        })
+        if (progressed) flushSeq++
       },
 
       openIncident: async (input) => {
-        const uid = (await supabase.auth.getSession()).data.session?.user?.id
+        const uid = await currentUserId()
         if (!uid) return null
 
         const id = input.id ?? newId()
@@ -469,13 +420,13 @@ export const useIncidents = create<IncidentState>()(
           currentIncidentId: id,
           pending: [...get().pending, { kind: 'create', incident }],
         })
-        await get().flush()
+        await briefly(get().flush())
         return incident
       },
 
       updateIncident: async (id, patch) => {
         set({ pending: [...get().pending, { kind: 'update', id, patch }] })
-        await get().flush()
+        await briefly(get().flush())
       },
 
       closeIncident: async (id, choice) => {
@@ -566,8 +517,7 @@ export const useIncidents = create<IncidentState>()(
        * no password and no approval (migration 20261002000000).
        */
       ensureParticipant: async (id) => {
-        const uid =
-          (await supabase.auth.getSession()).data.session?.user?.id ?? null
+        const uid = await signedInId()
         if (!uid) return false
         const incident = get().visible().find((i) => i.id === id)
         // Not a team search, or this crew opened it: the creator is put on it
@@ -658,20 +608,14 @@ export const useIncidents = create<IncidentState>()(
         return () => void supabase.removeChannel(channel)
       },
 
-      retryFailed: async () => {
-        const failed = get().failed
-        if (failed.length === 0) return
-        set({
-          failed: [],
-          pending: [
-            ...failed.map((f) => ({ ...f.op, attempts: 0 })),
-            ...get().pending,
-          ],
-        })
+      retryFailed: async (which) => {
+        const next = putBack<PendingOp>(get(), which)
+        if (!next) return
+        set(next)
         await get().flush()
       },
 
-      discardFailed: () => set({ failed: [] }),
+      discardFailed: () => set(thrownAway<PendingOp>(get(), rowOf)),
 
       clearLocal: () =>
         set({

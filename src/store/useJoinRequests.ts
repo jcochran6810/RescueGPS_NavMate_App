@@ -1,9 +1,10 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
+import { signedInId } from '@/lib/currentUser'
 import { supabase, errorMessage } from '@/lib/supabase'
 import { useAlerts } from '@/store/useAlerts'
 import { useAuth } from '@/store/useAuth'
-import { useIncidents } from '@/store/useIncidents'
+import { isUnsentIncident, useIncidents } from '@/store/useIncidents'
 import { useTeams } from '@/store/useTeams'
 
 /**
@@ -152,7 +153,7 @@ export const useJoinRequests = create<JoinState>()(
       },
 
       loadIncoming: async (incidentId) => {
-        if (!online()) return
+        if (!online() || !(await signedInId())) return
         const { data, error } = await supabase
           .from('join_requests')
           .select('id, incident_id, requester_id, created_at')
@@ -293,8 +294,7 @@ async function trySetting(incidentId: string): Promise<'set' | 'waiting' | 'not_
   const waiting = passwords[incidentId]
   if (!waiting || !online()) return 'waiting'
   // The search has to be on the server first; until then it answers "not allowed".
-  const queued = useIncidents.getState().pending.some((p) => p.kind === 'create' && p.incident.id === incidentId)
-  if (queued) return 'waiting'
+  if (isUnsentIncident(incidentId) || !(await signedInId())) return 'waiting'
   const r = await useIncidents.getState().setIncidentPassword(incidentId, waiting.word)
   if (r !== 'set' && r !== 'not_allowed') return 'waiting'
   const rest = { ...useJoinRequests.getState().passwords }

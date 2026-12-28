@@ -16,6 +16,7 @@ import {
 import { readOrders } from '@/lib/taskOrders'
 import { TaskNotes, TaskTrack } from '@/components/TaskTrack'
 import { useFormat } from '@/hooks/useFormat'
+import { NotAccepted } from '@/components/NotAccepted'
 import { Button, Card, Label } from '@/components/ui'
 
 /**
@@ -32,9 +33,7 @@ export function AssignmentsCard() {
   const { incidentId, userId, unitId } = useFieldIdentity()
   const all = useIncidentAssignments(incidentId)
   const pending = useAssignments((s) => s.pending.length)
-  const failed = useAssignments((s) => s.failed)
   const setStatus = useAssignments((s) => s.setStatus)
-  const discardFailed = useAssignments((s) => s.discardFailed)
   const online = useOnline()
   const fmt = useFormat()
 
@@ -50,19 +49,7 @@ export function AssignmentsCard() {
           {online ? '' : ' — offline'}.
         </p>
       )}
-      {failed.length > 0 && (
-        <div className="mb-2 rounded-xl bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
-          Command refused {failed.length} status change
-          {failed.length === 1 ? '' : 's'} — {failed[0].reason}
-          <button
-            type="button"
-            onClick={discardFailed}
-            className="ml-2 rounded-lg border border-amber-400/30 px-2 py-0.5"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
+      <NotAccepted kind="assignment updates" />
       <ul className="space-y-2">
         {list.map((a) => {
           const mine = isMine(a, userId, unitId)

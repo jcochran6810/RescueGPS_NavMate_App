@@ -2,7 +2,10 @@ import { setAsideFor, takeUnsent, prependFrom } from '@/lib/accountStash'
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { supabase, errorMessage } from '@/lib/supabase'
-import { isOffline, isTransient, describeError } from '@/lib/retry'
+import { currentUserId, signedInId } from '@/lib/currentUser'
+import { briefly, drain, putBack, type FailedOp } from '@/lib/opQueue'
+import { newId } from '@/lib/newId'
+import { isUnsentIncident } from '@/store/useIncidents'
 import type { HazardSeverity, HazardType, IncidentHazard } from '@/lib/command'
 
 /**
@@ -27,8 +30,6 @@ interface FailedReport {
   reason: string
 }
 
-const MAX_ATTEMPTS = 3
-
 export interface NewHazard {
   hazard_type: HazardType
   severity: HazardSeverity
@@ -50,26 +51,12 @@ interface HazardState {
   flush: () => Promise<void>
   subscribe: (incidentId: string) => () => void
   report: (incidentId: string, input: NewHazard) => Promise<IncidentHazard | null>
+  retryFailed: (which?: (reason: string) => boolean) => Promise<void>
   discardFailed: () => void
   clearLocal: () => void
 }
 
 const online = () => typeof navigator === 'undefined' || navigator.onLine
-
-function isTerminal(e: unknown): boolean {
-  return !isOffline(e) && !isTransient(e)
-}
-
-function newId(): string {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
-    return crypto.randomUUID()
-  }
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0
-    const v = c === 'x' ? r : (r & 0x3) | 0x8
-    return v.toString(16)
-  })
-}
 
 function upsertRow(list: IncidentHazard[], row: IncidentHazard): IncidentHazard[] {
   const i = list.findIndex((h) => h.id === row.id)
@@ -94,6 +81,35 @@ export function visibleHazards(
   return list
 }
 
+async function send({ hazard }: Report) {
+  const { id, incident_id, reported_by, hazard_type, severity, label, description, lat, lng, radius_m, created_at } = hazard
+  return supabase
+    .from('incident_hazards')
+    .upsert(
+      { id, incident_id, reported_by, hazard_type, severity, label, description, lat, lng, radius_m, active: true, created_at },
+      { onConflict: 'id', ignoreDuplicates: true },
+    )
+}
+
+/** The outbox as the queue lib/opQueue empties. */
+const queue = {
+  get: () => {
+    const { outbox, failed, syncing, ownerId } = useHazards.getState()
+    return {
+      pending: outbox,
+      failed: failed.map((f): FailedOp<Report> => ({ op: { hazard: f.hazard }, reason: f.reason, failedAt: '' })),
+      syncing,
+      ownerId,
+    }
+  },
+  set: (n: { pending?: Report[]; failed?: FailedOp<Report>[]; syncing?: boolean }) =>
+    useHazards.setState({
+      ...(n.pending ? { outbox: n.pending } : {}),
+      ...(n.failed ? { failed: n.failed.map((f) => ({ hazard: f.op.hazard, reason: f.reason })) } : {}),
+      ...(n.syncing === undefined ? {} : { syncing: n.syncing }),
+    }),
+}
+
 export const useHazards = create<HazardState>()(
   persist(
     (set, get) => ({
@@ -104,8 +120,7 @@ export const useHazards = create<HazardState>()(
       ownerId: null,
 
       load: async (incidentId) => {
-        const uid =
-          (await supabase.auth.getSession()).data.session?.user?.id ?? null
+        const uid = await currentUserId()
         if (uid && get().ownerId && get().ownerId !== uid) {
           // Another account: its unsent work is set aside under it, not lost.
           if (!setAsideFor('hazards', get().ownerId, { outbox: get().outbox, failed: get().failed })) return
@@ -118,6 +133,7 @@ export const useHazards = create<HazardState>()(
         if (uid) set({ ownerId: uid })
         if (!online()) return
         await get().flush()
+        if (!(await signedInId())) return
         const { data, error } = await supabase
           .from('incident_hazards')
           .select(
@@ -139,61 +155,18 @@ export const useHazards = create<HazardState>()(
       },
 
       flush: async () => {
-        const out = get().outbox
-        if (out.length === 0 || !online() || get().syncing) return
-        const uid =
-          (await supabase.auth.getSession()).data.session?.user?.id ?? null
-        const owner = get().ownerId
-        if (!uid || (owner !== null && owner !== uid)) return
-
-        set({ syncing: true })
-        let remaining: Report[] = []
-        const failedNow: FailedReport[] = []
-        const sent: IncidentHazard[] = []
-        try {
-          for (let i = 0; i < out.length; i++) {
-            const { hazard, attempts } = out[i]
-            const {
-              id, incident_id, reported_by, hazard_type, severity, label,
-              description, lat, lng, radius_m, created_at,
-            } = hazard
-            const { error } = await supabase
-              .from('incident_hazards')
-              .upsert(
-                {
-                  id, incident_id, reported_by, hazard_type, severity, label,
-                  description, lat, lng, radius_m, active: true, created_at,
-                },
-                { onConflict: 'id', ignoreDuplicates: true },
-              )
-            if (!error) {
-              sent.push(hazard)
-              continue
-            }
-            if (isTerminal(error)) {
-              const n = (attempts ?? 0) + 1
-              if (n >= MAX_ATTEMPTS) {
-                failedNow.push({ hazard, reason: describeError(error) })
-                continue
-              }
-              remaining = [{ hazard, attempts: n }, ...out.slice(i + 1)]
-            } else {
-              remaining = out.slice(i)
-            }
-            break
-          }
-        } finally {
-          const byIncident = { ...get().byIncident }
-          for (const h of sent) {
-            byIncident[h.incident_id] = upsertRow(byIncident[h.incident_id] ?? [], h)
-          }
-          set({
-            byIncident,
-            outbox: [...remaining, ...get().outbox.slice(out.length)],
-            failed: [...get().failed, ...failedNow],
-            syncing: false,
-          })
-        }
+        await drain<Report>({
+          name: 'hazards',
+          ...queue,
+          signedInId,
+          row: (r) => r.hazard.id,
+          waits: (r) => isUnsentIncident(r.hazard.incident_id),
+          send,
+          landed: ({ hazard }) => {
+            const list = get().byIncident[hazard.incident_id] ?? []
+            set({ byIncident: { ...get().byIncident, [hazard.incident_id]: upsertRow(list, hazard) } })
+          },
+        })
       },
 
       subscribe: (incidentId) => {
@@ -235,7 +208,7 @@ export const useHazards = create<HazardState>()(
       },
 
       report: async (incidentId, input) => {
-        const uid = (await supabase.auth.getSession()).data.session?.user?.id
+        const uid = await currentUserId()
         if (!uid) return null
         const hazard: IncidentHazard = {
           id: newId(),
@@ -255,8 +228,15 @@ export const useHazards = create<HazardState>()(
           created_at: new Date().toISOString(),
         }
         set({ ownerId: uid, outbox: [...get().outbox, { hazard }] })
-        await get().flush()
+        await briefly(get().flush())
         return hazard
+      },
+
+      retryFailed: async (which) => {
+        const next = putBack(queue.get(), which)
+        if (!next) return
+        queue.set(next)
+        await get().flush()
       },
 
       discardFailed: () => set({ failed: [] }),
