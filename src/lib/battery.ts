@@ -13,11 +13,16 @@ interface Battery {
 
 let asked: Promise<Battery | null> | null = null
 
+/** A phone that never answers must not hold up the position the answer goes with. */
+const ANSWER_MS = 1_000
+
 export async function batteryPct(): Promise<number | null> {
   const nav = navigator as Navigator & { getBattery?: () => Promise<Battery> }
   // The object keeps itself up to date: asked for once.
   asked ??= nav.getBattery ? nav.getBattery().catch(() => null) : Promise.resolve(null)
-  const b = await asked
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const b = await Promise.race([asked, new Promise<null>((r) => (timer = setTimeout(r, ANSWER_MS, null)))])
+  clearTimeout(timer)
   if (!b || !Number.isFinite(b.level) || b.level < 0 || b.level > 1) return null
   if (b.level === 1 && b.charging && b.chargingTime === 0 && b.dischargingTime === Infinity) return null
   return Math.round(b.level * 100)
