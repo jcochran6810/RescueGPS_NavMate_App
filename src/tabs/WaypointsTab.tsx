@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useSavedBy, useWaypointsHere } from '@/hooks/useWaypointsHere'
 import { useFormat } from '@/hooks/useFormat'
 import { toDD } from '@/lib/coords'
 import {
@@ -24,10 +25,11 @@ import { SatelliteMap } from '@/components/SatelliteMap'
 import type { Waypoint } from '@/lib/types'
 
 export function WaypointsTab() {
-  const { visible, create, load, loading } = useWaypoints()
+  const { create, load, loading } = useWaypoints()
   const once = useTracker((s) => s.once)
   const fix = useTracker((s) => s.fix)
-  const { activeTeamId, teams, members, myRole } = useTeams()
+  const { activeTeamId, teams, myRole } = useTeams()
+  const savedBy = useSavedBy()
   const userId = useAuth((s) => s.user?.id)
   const online = useOnline()
 
@@ -44,18 +46,11 @@ export function WaypointsTab() {
   const [filter, setFilter] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
 
-  const all = visible()
   const activeTeam = teams.find((t) => t.id === activeTeamId) ?? null
 
   // The header switcher scopes the list: "Private" shows only unshared
   // waypoints, a team shows what that team can see.
-  const scoped = useMemo(
-    () =>
-      all.filter((w) =>
-        activeTeamId ? w.team_id === activeTeamId : w.team_id === null,
-      ),
-    [all, activeTeamId],
-  )
+  const scoped = useWaypointsHere()
 
   const shown = useMemo(() => {
     const q = filter.trim().toLowerCase()
@@ -78,12 +73,6 @@ export function WaypointsTab() {
     () => () => previews.forEach((p) => URL.revokeObjectURL(p.url)),
     [previews],
   )
-
-  function nameFor(w: Waypoint): string | null {
-    if (w.user_id === userId) return null
-    const m = members.find((x) => x.user_id === w.user_id)
-    return m?.profile?.call_sign || m?.profile?.full_name || 'a teammate'
-  }
 
   async function save() {
     const pLat = pos.lat
@@ -267,7 +256,7 @@ export function WaypointsTab() {
             <li key={w.id}>
               <WaypointCard
                 waypoint={w}
-                savedBy={nameFor(w)}
+                savedBy={savedBy(w)}
                 // Matches the RLS rule: your own waypoints, or anything in a
                 // team you administer. Offering a control the database would
                 // refuse would leave a failed write stuck at the head of the

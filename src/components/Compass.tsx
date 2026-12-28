@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useWaypointsHere } from '@/hooks/useWaypointsHere'
 import { useFormat } from '@/hooks/useFormat'
 import { headingNeedsTap, useHeading, type HeadingReference } from '@/store/useHeading'
 import { useTracker } from '@/store/useTracker'
-import { useTeams } from '@/store/useTeams'
-import { useWaypoints } from '@/store/useWaypoints'
 import { CompassRose, type RoseMarker } from '@/components/CompassRose'
 import {
   bearingDeg,
@@ -84,20 +83,12 @@ export function Compass({
   } = useHeading()
   const fmt = useFormat()
   const fix = useTracker((s) => s.fix)
-  const all = useWaypoints((s) => s.visible())
-  const activeTeamId = useTeams((s) => s.activeTeamId)
   const [targetId, setTargetId] = useState('')
   const [sights, setSights] = useState<{ deg: number; ref: string; at: number }[]>([])
 
   // Same scope as the bearings table below and the rest of the app — the
   // picker offering a waypoint the table has filtered out reads as a bug.
-  const waypoints = useMemo(
-    () =>
-      all.filter((w) =>
-        activeTeamId ? w.team_id === activeTeamId : w.team_id === null,
-      ),
-    [all, activeTeamId],
-  )
+  const waypoints = useWaypointsHere()
 
   /**
    * The compass runs as soon as the page is open. On every platform.

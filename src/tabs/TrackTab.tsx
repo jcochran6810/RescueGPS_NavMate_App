@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 import { useFormat } from '@/hooks/useFormat'
 import { useCoordFormat } from '@/store/useCoordFormat'
 import { useTracker, INTERVAL_CHOICES } from '@/store/useTracker'
-import { useWaypoints } from '@/store/useWaypoints'
+import { useWaypointsHere } from '@/hooks/useWaypointsHere'
 import { useIncidentUnits } from '@/hooks/useIncidentUnits'
 import { useIncidentOverlay } from '@/hooks/useIncidentOverlay'
 import { TrackPath } from '@/components/TrackPath'
@@ -69,7 +69,7 @@ export function TrackTab() {
   const stop = () => stopByCrew(incidentId)
   const fmt = useFormat()
   const coordFormat = useCoordFormat((s) => s.format)
-  const waypoints = useWaypoints((s) => s.visible())
+  const waypoints = useWaypointsHere()
   // Everyone else on this search, drawn on the map below.
   const units = useIncidentUnits()
   const commandPicture = useIncidentOverlay()

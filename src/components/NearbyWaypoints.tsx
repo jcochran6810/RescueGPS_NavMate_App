@@ -1,8 +1,7 @@
 import { useMemo } from 'react'
+import { useWaypointsHere } from '@/hooks/useWaypointsHere'
 import { useFormat } from '@/hooks/useFormat'
-import { useWaypoints } from '@/store/useWaypoints'
 import { useWaypointView } from '@/store/useWaypointView'
-import { useTeams } from '@/store/useTeams'
 import {
   bearingDeg,
   formatBearing,
@@ -31,18 +30,10 @@ export function NearbyWaypoints({
 }) {
   const fmt = useFormat()
   const openWaypoint = useWaypointView((s) => s.open)
-  const waypoints = useWaypoints((s) => s.visible())
-  const activeTeamId = useTeams((s) => s.activeTeamId)
 
   // Scoped the same way as the Waypoints tab, so the header's team switcher
   // means the same thing everywhere.
-  const scoped = useMemo(
-    () =>
-      waypoints.filter((w) =>
-        activeTeamId ? w.team_id === activeTeamId : w.team_id === null,
-      ),
-    [waypoints, activeTeamId],
-  )
+  const scoped = useWaypointsHere()
 
   const nearest = useMemo(() => {
     // Without a fix there is no "near", so the list falls back to whatever is

@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { useSavedBy } from '@/hooks/useWaypointsHere'
 import { Sheet } from '@/components/Sheet'
 import { Button, Label } from '@/components/ui'
 import { WaypointPhoto } from '@/components/WaypointPhoto'
@@ -38,7 +39,7 @@ export function WaypointSheet() {
   const openId = useWaypointView((s) => s.openId)
   const close = useWaypointView((s) => s.close)
   const all = useWaypoints((s) => s.visible())
-  const members = useTeams((s) => s.members)
+  const savedBy = useSavedBy()
   const activeTeamId = useTeams((s) => s.activeTeamId)
   const incident = useIncidents((s) => s.activeIncident(activeTeamId))
   const attach = useWaypoints((s) => s.attachToIncident)
@@ -55,9 +56,7 @@ export function WaypointSheet() {
   // empty sheet.
   if (!openId || !w) return null
 
-  const savedBy = members.find((m) => m.user_id === w.user_id)
-  const savedByName =
-    savedBy?.profile?.call_sign || savedBy?.profile?.full_name || null
+  const savedByName = savedBy(w)
 
   const distanceNM = fix ? haversineNM(fix.lat, fix.lon, w.lat, w.lon) : null
   const bearing = fix ? bearingDeg(fix.lat, fix.lon, w.lat, w.lon) : null

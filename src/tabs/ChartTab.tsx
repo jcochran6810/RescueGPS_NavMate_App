@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useWaypointsHere } from '@/hooks/useWaypointsHere'
 import { useFormat } from '@/hooks/useFormat'
 import { useNow } from '@/hooks/useNow'
 import { useTracker } from '@/store/useTracker'
@@ -131,7 +132,6 @@ export function ChartTab() {
   const chartStatus = useChartData((s) => s.status)
   const chartCoverage = useChartData((s) => s.features.coverage)
   const createWaypoint = useWaypoints((s) => s.create)
-  const allWaypoints = useWaypoints((s) => s.visible())
   const incident = useIncidents((s) => s.activeIncident(activeTeamId))
   const tides = useTides()
   const refreshTides = tides.refreshDest
@@ -195,13 +195,7 @@ export function ChartTab() {
     if (dest) void refreshTides(dest.lat, dest.lon)
   }, [dest?.lat, dest?.lon, online, refreshTides])
 
-  const waypoints = useMemo(
-    () =>
-      allWaypoints.filter((w) =>
-        activeTeamId ? w.team_id === activeTeamId : w.team_id === null,
-      ),
-    [allWaypoints, activeTeamId],
-  )
+  const waypoints = useWaypointsHere()
 
   const steering = status === 'navigating' || status === 'arrived'
   const routeOk = hasRoute(plan)

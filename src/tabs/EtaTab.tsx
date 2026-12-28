@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useWaypointsHere } from '@/hooks/useWaypointsHere'
 import { useFormat } from '@/hooks/useFormat'
 import { useTracker } from '@/store/useTracker'
-import { useWaypoints } from '@/store/useWaypoints'
-import { useTeams } from '@/store/useTeams'
 import { SixtyDstSolver } from '@/components/SixtyDstSolver'
 import {
   haversineNM,
@@ -28,18 +27,10 @@ import { Card, Input, Label, Stat } from '@/components/ui'
  */
 export function EtaTab() {
   const { fix, watching, error, once } = useTracker()
-  const all = useWaypoints((s) => s.visible())
-  const activeTeamId = useTeams((s) => s.activeTeamId)
 
   // Scoped like every other list in the app, so the header's team switcher
   // means the same thing here as on the Waypoints tab.
-  const waypoints = useMemo(
-    () =>
-      all.filter((w) =>
-        activeTeamId ? w.team_id === activeTeamId : w.team_id === null,
-      ),
-    [all, activeTeamId],
-  )
+  const waypoints = useWaypointsHere()
 
   const [targetId, setTargetId] = useState('')
   const [speedOverride, setSpeedOverride] = useState('')

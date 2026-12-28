@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useWaypointsHere } from '@/hooks/useWaypointsHere'
 import { flushAll } from '@/lib/syncAll'
 import { inWords, refusedCount, sum, unsent } from '@/lib/unsent'
 import { useUnsent } from '@/hooks/useUnsent'
@@ -72,11 +73,8 @@ export function DataTab() {
 
   // Default to the scope shown on the Waypoints tab, so the count here matches
   // the list the user just looked at.
-  const waypoints = scopeAll
-    ? all
-    : all.filter((w) =>
-        activeTeamId ? w.team_id === activeTeamId : w.team_id === null,
-      )
+  const here = useWaypointsHere()
+  const waypoints = scopeAll ? all : here
 
   const scopeLabel = scopeAll
     ? 'every waypoint on this account'

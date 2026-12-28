@@ -1,8 +1,8 @@
 import { useEffect, useMemo } from 'react'
+import { useWaypointsHere } from '@/hooks/useWaypointsHere'
 import { useFormat } from '@/hooks/useFormat'
 import { useTracker } from '@/store/useTracker'
 import { useHeading } from '@/store/useHeading'
-import { useWaypoints } from '@/store/useWaypoints'
 import { useWaypointView } from '@/store/useWaypointView'
 import { useTeams } from '@/store/useTeams'
 import { Compass } from '@/components/Compass'
@@ -29,7 +29,7 @@ export function CompassTab() {
   const { fix, watching, error, once } = useTracker()
   const fmt = useFormat()
   const openWaypoint = useWaypointView((s) => s.open)
-  const waypoints = useWaypoints((s) => s.visible())
+  const waypoints = useWaypointsHere()
   const activeTeamId = useTeams((s) => s.activeTeamId)
   const heading = useHeading((s) => s.heading)
   /*
@@ -73,7 +73,6 @@ export function CompassTab() {
   const markers = useMemo(
     () =>
       waypoints
-        .filter((w) => (activeTeamId ? w.team_id === activeTeamId : w.team_id === null))
         .map((w) => ({
           id: w.id,
           name: w.name,
@@ -87,7 +86,6 @@ export function CompassTab() {
   const legs = useMemo(() => {
     if (lat === null || lon === null) return []
     return waypoints
-      .filter((w) => (activeTeamId ? w.team_id === activeTeamId : w.team_id === null))
       .map((w) => {
         const distanceNM = haversineNM(lat, lon, w.lat, w.lon)
         return {

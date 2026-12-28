@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useWaypointsHere } from '@/hooks/useWaypointsHere'
 import { Sheet } from '@/components/Sheet'
 import { CoordInput } from '@/components/CoordInput'
 import { confirmFar } from '@/lib/positionCheck'
@@ -95,7 +96,6 @@ export function AddWaypointSheet({
   onDismiss: () => void
 }) {
   const create = useWaypoints((s) => s.create)
-  const all = useWaypoints((s) => s.visible())
   const activeTeamId = useTeams((s) => s.activeTeamId)
   const fix = useTracker((s) => s.fix)
   const once = useTracker((s) => s.once)
@@ -107,13 +107,7 @@ export function AddWaypointSheet({
 
   // Same scope rule as every list this button sits on, so the count in the
   // fallback name matches what the crew is looking at.
-  const scoped = useMemo(
-    () =>
-      all.filter((w) =>
-        activeTeamId ? w.team_id === activeTeamId : w.team_id === null,
-      ),
-    [all, activeTeamId],
-  )
+  const scoped = useWaypointsHere()
 
   // The map needs somewhere to be. Without a fix it draws nothing and says so,
   // which is honest but useless for picking, so one is asked for on the way in.
