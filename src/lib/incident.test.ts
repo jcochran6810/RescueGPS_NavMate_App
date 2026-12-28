@@ -13,6 +13,7 @@ import {
   isFieldCreated,
   incidentScopeFilter,
   canUpdateIncident,
+  lkpNoteForCommand,
 } from './incident'
 import type { Incident, SarRecord } from './types'
 
@@ -344,5 +345,22 @@ describe('canUpdateIncident — whose write the incident row takes', () => {
     expect(canUpdateIncident({ created_by: 'cmd', team_id: null, current_ic_id: 'cmd' }, 'u1', TEAM)).toBe(false)
     expect(canUpdateIncident({ created_by: 'other', team_id: 'another-team', current_ic_id: 'other' }, 'u1', TEAM)).toBe(false)
     expect(canUpdateIncident({ created_by: 'u1', team_id: null, current_ic_id: null }, null, null)).toBe(false)
+  })
+})
+
+describe('the last known position on a search command runs', () => {
+  const payload = { source: 'witness', object_type: 'person_in_water', position_error_nm: 1 } as const
+  it('carries the times this crew may not write on the incident, in UTC', () => {
+    expect(
+      lkpNoteForCommand('Seen from the pier', {
+        ...payload,
+        time_in_water: '2026-08-01T18:05:00.000Z',
+        last_seen_alive: '2026-08-01T18:20:00.000Z',
+      }),
+    ).toBe('In the water since 2026-08-01 18:05 UTC. Last seen alive 2026-08-01 18:20 UTC. Seen from the pier')
+  })
+  it('adds nothing nobody has said', () => {
+    expect(lkpNoteForCommand('', { ...payload, time_in_water: null, last_seen_alive: null })).toBe('')
+    expect(lkpNoteForCommand('Seen from the pier', payload)).toBe('Seen from the pier')
   })
 })

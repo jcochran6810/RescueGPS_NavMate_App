@@ -245,6 +245,23 @@ export function newIncidentNumber(now = new Date(), seed?: string): string {
  * The handoff report
  * ---------------------------------------------------------------------- */
 
+/**
+ * The note of an LKP on a search command runs. This crew may not write the
+ * incident's own times, and command's screens show a field LKP's position,
+ * source and note only, so when the person went in and was last seen alive
+ * go in the note. In UTC: command may be in another time zone.
+ */
+export function lkpNoteForCommand(note: string, payload: LkpPayload): string {
+  const utc = (iso: string) => `${iso.slice(0, 16).replace('T', ' ')} UTC`
+  return [
+    payload.time_in_water ? `In the water since ${utc(payload.time_in_water)}` : '',
+    payload.last_seen_alive ? `Last seen alive ${utc(payload.last_seen_alive)}` : '',
+    note,
+  ]
+    .filter(Boolean)
+    .join('. ')
+}
+
 export interface HandoffInput {
   incident: Incident
   records: SarRecord[]

@@ -133,3 +133,16 @@ describe('a drift marker one boat drops and another picks up', () => {
     expect((one.payload as DriftMarkerPayload).retrieve).toBeUndefined()
   })
 })
+
+describe('the team roster', () => {
+  it.each(['setRole', 'removeMember'] as const)('%s by somebody who is no longer an admin says so', async (what) => {
+    server.answer = (a) => (a.table === 'team_members' && a.method !== 'GET' ? { status: 200, body: [] } : undefined)
+    const { error } = await useTeams.getState()[what]('t', MATE, 'admin')
+    expect(error).toMatch(/not an admin/)
+  })
+
+  it('and says nothing when it worked', async () => {
+    server.answer = (a) => (a.table === 'team_members' && a.method !== 'GET' ? { status: 200, body: [{ user_id: MATE }] } : undefined)
+    expect(await useTeams.getState().setRole('t', MATE, 'admin')).toEqual({})
+  })
+})

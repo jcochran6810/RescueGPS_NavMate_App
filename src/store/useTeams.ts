@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { supabase } from '@/lib/supabase'
 import { signedInId } from '@/lib/currentUser'
-import { retrying, describeError } from '@/lib/retry'
+import { changedNothing, describeError, refusalReason, retrying } from '@/lib/retry'
 import type { Team, TeamMember, TeamRole } from '@/lib/types'
 
 const ACTIVE_TEAM_KEY = 'navmate.activeTeamId'
@@ -50,6 +50,8 @@ function readActiveTeam(): string | null {
     return null
   }
 }
+
+const NOT_ADMIN = 'Nothing was changed: you are not an admin of this team any more, or they have left it.'
 
 export const useTeams = create<TeamState>((set, get) => ({
   teams: [],
@@ -200,25 +202,27 @@ export const useTeams = create<TeamState>((set, get) => ({
   },
 
   setRole: async (teamId, userId, role) => {
-    const { error } = await supabase
+    const answer = await supabase
       .from('team_members')
       .update({ role })
       .eq('team_id', teamId)
       .eq('user_id', userId)
-    if (error) return { error: describeError(error) }
+      .select('user_id')
+    const no = changedNothing(answer, NOT_ADMIN) ?? answer.error
     await get().loadMembers(teamId)
-    return {}
+    return no ? { error: refusalReason(no) } : {}
   },
 
   removeMember: async (teamId, userId) => {
-    const { error } = await supabase
+    const answer = await supabase
       .from('team_members')
       .delete()
       .eq('team_id', teamId)
       .eq('user_id', userId)
-    if (error) return { error: describeError(error) }
+      .select('user_id')
+    const no = changedNothing(answer, NOT_ADMIN) ?? answer.error
     await get().loadMembers(teamId)
-    return {}
+    return no ? { error: refusalReason(no) } : {}
   },
 
   reset: () => {

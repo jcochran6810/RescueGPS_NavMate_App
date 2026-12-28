@@ -11,7 +11,7 @@ import { useGoTo } from '@/store/useGoTo'
 import type { TabId } from '@/lib/sections'
 import { NextStep, SearchSteps } from '@/components/SearchSteps'
 import { toast } from '@/store/useToast'
-import { canUpdateIncident, recordsForSearch } from '@/lib/incident'
+import { canUpdateIncident, lkpNoteForCommand, recordsForSearch } from '@/lib/incident'
 import { useAuth } from '@/store/useAuth'
 import { toDD, toDMS } from '@/lib/coords'
 import { CoordInput } from '@/components/CoordInput'
@@ -202,8 +202,10 @@ export function DatumTab({
           <LkpCard
             lkp={lkp}
             onSave={async (input) => {
+              const ours = !incident || canUpdateIncident(incident, me, activeTeamId)
               const created = await createRecord({
                 ...input,
+                note: ours ? input.note : lkpNoteForCommand(input.note, input.payload),
                 team_id: activeTeamId,
                 incident_id: incident?.id ?? null,
               })
@@ -217,7 +219,7 @@ export function DatumTab({
               // the phone would show an LKP command never got. Their LKP still
               // reaches command — as the record just saved, which command reads
               // and copies into its LKP history.
-              if (created && incident && canUpdateIncident(incident, me, activeTeamId)) {
+              if (created && incident && ours) {
                 await useIncidents.getState().updateIncident(incident.id, {
                   lkp_lat: input.lat,
                   lkp_lng: input.lon,
