@@ -3,6 +3,7 @@ import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { supabase, errorMessage } from '@/lib/supabase'
 import { useAlerts } from '@/store/useAlerts'
+import { useAuth } from '@/store/useAuth'
 import { useTeams } from '@/store/useTeams'
 import { briefly, drain, putBack, thrownAway, type FailedOp as QueuedFailure } from '@/lib/opQueue'
 import { currentUserId, signedInId } from '@/lib/currentUser'
@@ -157,6 +158,18 @@ function merge(
   return result
 }
 
+const NONE: Incident[] = []
+
+/**
+ * What is stored here is somebody else's: the phone has just been handed over
+ * and `load` has not put it away yet. Without this the new person was on the
+ * last one's search for a moment, was told its news and reported to it.
+ */
+function isAnothers(ownerId: string | null): boolean {
+  const here = useAuth.getState().user?.id
+  return !!ownerId && !!here && here !== ownerId
+}
+
 let flushSeq = 0
 
 /**
@@ -269,7 +282,7 @@ export const useIncidents = create<IncidentState>()(
       ownerId: null,
       currentIncidentId: null,
 
-      visible: () => merge(get().cache, get().failed, get().pending),
+      visible: () => (isAnothers(get().ownerId) ? NONE : merge(get().cache, get().failed, get().pending)),
 
       /*
        * The search being run right now.

@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import type { Session, User } from '@supabase/supabase-js'
 import { appOrigin } from '@/lib/native'
 import { supabase, errorMessage } from '@/lib/supabase'
-import { clearSignIn, endedPerson, forgetPerson, PERSON_KEY, rememberPerson, storedUser } from '@/lib/person'
+import { clearSignIn, endedPerson, forgetPerson, noteOf, PERSON_KEY, rememberPerson, storedToken, storedUser } from '@/lib/person'
 import { SIGN_IN_KEY } from '@/lib/supabaseUrl'
 import type { Profile } from '@/lib/types'
 
@@ -48,10 +48,12 @@ interface AuthState {
     Promise<{ error?: string }>
 }
 
-/** Longest the "Sign out" button waits for the server before the sign-in is removed here. */
+/** Longest the "Sign out" button waits for the client to finish. */
 const SIGN_OUT_WAIT_MS = 3_000
 
-/** The crew's own sign-out, still on its way. It removes whatever sign-in it finds, so a new one waits for it. */
+const NOBODY = { session: null, user: null, profile: null, signedOut: false, recovering: false }
+
+/** The client's own part of a sign-out, still on its way. It removes whatever sign-in it finds, so a new one waits for it. */
 let leaving: Promise<unknown> | null = null
 
 const atMost = (work: Promise<unknown>, ms: number) =>
@@ -92,7 +94,7 @@ export const useAuth = create<AuthState>((set, get) => ({
         set({ session: null, user, ready: true, signedOut: true, recovering: false })
         return
       }
-      set({ session: null, user: null, profile: null, ready: true, signedOut: false, recovering: false })
+      set({ ...NOBODY, ready: true })
     }
 
     // Whoever this phone belongs to sees the app at once. Without a signal the
@@ -109,15 +111,33 @@ export const useAuth = create<AuthState>((set, get) => ({
       if (event === 'PASSWORD_RECOVERY') set({ recovering: true })
     })
 
-    // Signed out in another tab, also with no signal.
     const onStorage = (e: StorageEvent) => {
-      if ((e.key === PERSON_KEY || e.key === SIGN_IN_KEY) && e.newValue === null) settle(null)
+      if (e.newValue !== null) return
+      if (e.key === SIGN_IN_KEY) settle(null)
+      if (e.key !== PERSON_KEY) return
+      // Only "Sign out" removes this note: it was pressed in another tab. A
+      // sign-in that ended by itself keeps the app open; this must not. The
+      // client's own news of it may have come first, and this tab then wrote
+      // the note again.
+      const gone = noteOf(e.oldValue)
+      if (!gone || gone !== get().user?.id) return
+      if (noteOf(localStorage.getItem(PERSON_KEY)) === gone) forgetPerson()
+      set({ ...NOBODY, ready: true })
     }
     if (typeof window !== 'undefined') window.addEventListener('storage', onStorage)
+
+    // An app left open is never started again, so how long it may stay open
+    // without a sign-in is looked at when it is taken up again, never in the
+    // middle of use.
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && get().signedOut) settle(null)
+    }
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
 
     return () => {
       sub.subscription.unsubscribe()
       if (typeof window !== 'undefined') window.removeEventListener('storage', onStorage)
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible)
     }
   },
 
@@ -156,19 +176,24 @@ export const useAuth = create<AuthState>((set, get) => ({
   },
 
   signOut: async () => {
-    // Forgotten first, so that this is never taken for a sign-in that ended by
-    // itself, which keeps the app open.
-    const asked = supabase.auth.signOut().catch(() => null)
-    leaving = asked
+    // Everything leaves the phone first and at once. The app can be closed in
+    // the next second, and what is still stored then lets the next person in
+    // as this one. The note goes first: other tabs go by it.
+    const token = storedToken()
     forgetPerson()
-    set({ session: null, user: null, profile: null, signedOut: false, recovering: false })
-    await atMost(asked, SIGN_OUT_WAIT_MS)
-    // With no signal the client gives up and leaves the sign-in stored: the
-    // next person to open the app on this phone would be let in as this one.
     clearSignIn()
-    void asked.finally(() => {
-      if (leaving === asked) leaving = null
+    set(NOBODY)
+    // The server is told with what was in hand. With no signal it is not, and
+    // nobody waits for it: the next person may sign in.
+    if (token) void supabase.auth.admin.signOut(token).catch(() => null)
+    const ended = supabase.auth.signOut({ scope: 'local' }).catch(() => null)
+    leaving = ended
+    void ended.finally(() => {
+      if (leaving === ended) leaving = null
     })
+    await atMost(ended, SIGN_OUT_WAIT_MS)
+    // A renewal that was on its way.
+    if (!get().user) clearSignIn()
   },
 
   sendReset: async (email) => {

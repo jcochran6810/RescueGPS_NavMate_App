@@ -36,13 +36,27 @@ function storage(): Storage | null {
   }
 }
 
-function read(key: string): Record<string, unknown> | null {
+function parsed(raw: string | null | undefined): Record<string, unknown> | null {
   try {
-    const v: unknown = JSON.parse(storage()?.getItem(key) ?? 'null')
+    const v: unknown = JSON.parse(raw ?? 'null')
     return v && typeof v === 'object' ? (v as Record<string, unknown>) : null
   } catch {
     return null
   }
+}
+
+function read(key: string): Record<string, unknown> | null {
+  try {
+    return parsed(storage()?.getItem(key))
+  } catch {
+    return null
+  }
+}
+
+/** Whose note this is. */
+export function noteOf(raw: string | null | undefined): string | null {
+  const id = parsed(raw)?.id
+  return typeof id === 'string' ? id : null
 }
 
 function write(note: Note): void {
@@ -57,6 +71,12 @@ function write(note: Note): void {
 export function storedUser(): User | null {
   const user = read(SIGN_IN_KEY)?.user as User | undefined
   return typeof user?.id === 'string' ? user : null
+}
+
+/** What the server knows the stored sign-in by. */
+export function storedToken(): string | null {
+  const token = read(SIGN_IN_KEY)?.access_token
+  return typeof token === 'string' ? token : null
 }
 
 export function rememberPerson(id: string): void {
@@ -74,7 +94,7 @@ export function endedPerson(now = Date.now()): User | null {
   return { id: note.id, app_metadata: {}, user_metadata: {}, aud: '', created_at: '' }
 }
 
-/** Forget who this was, at once. The stored sign-in goes with `clearSignIn`. */
+/** Forget who this was. Only "Sign out" does this: other tabs take it for that. */
 export function forgetPerson(): void {
   try {
     storage()?.removeItem(PERSON_KEY)
@@ -83,7 +103,7 @@ export function forgetPerson(): void {
   }
 }
 
-/** Remove the stored sign-in itself. The Supabase client leaves it when it has no signal. */
+/** Remove the stored sign-in itself. The Supabase client would leave it when it has no signal. */
 export function clearSignIn(): void {
   try {
     storage()?.removeItem(SIGN_IN_KEY)

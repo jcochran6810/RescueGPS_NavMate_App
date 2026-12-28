@@ -276,6 +276,23 @@ describe('the server ended the sign-in', () => {
     expect(useWaypoints.getState().visible()).toEqual([])
     expect(sent).toEqual([])
   })
+
+  it('another person who signs in is not on the first one\'s search, not even for a moment', async () => {
+    store(signIn(A, 3600))
+    net.answer = async () => json(200, [])
+    await openApp()
+    const search = { id: 'of-a', status: 'active', team_id: null, client_id: 'of-a', created_by: A }
+    useIncidents.setState({ ownerId: A, currentIncidentId: 'of-a', cache: [search as never] })
+    expect(useIncidents.getState().activeIncident(null)?.id).toBe('of-a')
+    void useAuth.getState().signOut()
+    net.answer = async (url) => json(200, url.includes('/token') ? signIn(B, 3600) : [])
+    void useAuth.getState().signIn('b@example.test', 'x')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(useAuth.getState().user?.id).toBe(B)
+    // Before `load`: this is when the screens and the position sharing first run for B.
+    expect(useIncidents.getState().activeIncident(null)).toBeNull()
+    expect(useIncidents.getState().visible()).toEqual([])
+  })
 })
 
 describe('the crew signs out', () => {
@@ -307,5 +324,106 @@ describe('the crew signs out', () => {
     expect(net.ls.getItem(PERSON_KEY)).toBeNull()
     await openApp()
     expect(useAuth.getState().user).toBeNull()
+  })
+
+  it('on weak signal, with the app closed in the next second: nobody is let in after it', async () => {
+    store(signIn(A, 3600))
+    net.answer = () => new Promise(() => {})
+    await openApp()
+    void useAuth.getState().signOut()
+    expect(net.ls.getItem(SIGN_IN_KEY)).toBeNull()
+    expect(net.ls.getItem(PERSON_KEY)).toBeNull()
+  })
+
+  it('the next person can sign in while the server has not answered the sign-out', async () => {
+    store(signIn(A, 3600))
+    net.answer = async () => json(200, [])
+    await openApp()
+    net.answer = (url) => (url.includes('/logout') ? new Promise(() => {}) : Promise.resolve(json(200, url.includes('/token') ? signIn(B, 3600) : [])))
+    void useAuth.getState().signOut()
+    const inB = useAuth.getState().signIn('b@example.test', 'x')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(await inB).toEqual({})
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(useAuth.getState()).toMatchObject({ user: { id: B }, signedOut: false })
+    expect(net.ls.getItem(SIGN_IN_KEY)).toContain(B)
+  })
+})
+
+describe('the app open in two tabs', () => {
+  /** What the browser tells this tab when another one removes something. */
+  const removedElsewhere = (key: string) => {
+    const oldValue = net.ls.getItem(key)
+    net.ls.removeItem(key)
+    return () => win.dispatchEvent(Object.assign(new Event('storage'), { key, oldValue, newValue: null }))
+  }
+  let win: EventTarget
+  beforeEach(() => {
+    win = new EventTarget()
+    vi.stubGlobal('window', win)
+  })
+  afterEach(() => {
+    stop()
+    stop = () => {}
+    vi.unstubAllGlobals()
+    ;(globalThis as { localStorage?: unknown }).localStorage = net.ls
+  })
+
+  it.each(['in order', 'the news of it comes first'])('"Sign out" in one closes the other, for good: %s', async (order) => {
+    store(signIn(A, 3600))
+    net.answer = async () => json(200, [])
+    await openApp()
+    expect(useAuth.getState().user?.id).toBe(A)
+    // The other tab forgets who it was first, then the sign-in itself. The
+    // client's own news can come in between: this tab still sees a sign-in,
+    // and writes the note again.
+    const note = removedElsewhere(PERSON_KEY)
+    if (order === 'the news of it comes first') {
+      win.dispatchEvent(Object.assign(new Event('storage'), { key: SIGN_IN_KEY, oldValue: 'x', newValue: null }))
+      expect(net.ls.getItem(PERSON_KEY)).toContain(A)
+    }
+    note()
+    removedElsewhere(SIGN_IN_KEY)()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(useAuth.getState()).toMatchObject({ user: null, session: null, signedOut: false, ready: true })
+    expect(net.ls.getItem(PERSON_KEY)).toBeNull()
+    await openApp()
+    expect(useAuth.getState()).toMatchObject({ user: null, signedOut: false })
+  })
+
+  it('old news about the last person does not close the app for the next one', async () => {
+    store(signIn(A, 3600))
+    net.answer = async () => json(200, [])
+    await openApp()
+    const note = removedElsewhere(PERSON_KEY)
+    store(signIn(B, 3600))
+    await openApp()
+    note()
+    expect(useAuth.getState().user?.id).toBe(B)
+    expect(net.ls.getItem(PERSON_KEY)).toContain(B)
+  })
+})
+
+describe('the app left open after the server ended the sign-in', () => {
+  it('closes when it is taken up again after one operational period, not in the middle of use', async () => {
+    const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+    vi.stubGlobal('document', doc)
+    try {
+      store(signIn(A, -60))
+      net.answer = async (url) =>
+        url.includes('/token') ? json(400, { code: 'refresh_token_not_found', error_code: 'refresh_token_not_found', msg: 'x' }) : json(200, [])
+      await openApp()
+      await vi.advanceTimersByTimeAsync(KEEP_OPEN_MS / 2)
+      doc.dispatchEvent(new Event('visibilitychange'))
+      expect(useAuth.getState()).toMatchObject({ user: { id: A }, signedOut: true })
+      await vi.advanceTimersByTimeAsync(KEEP_OPEN_MS / 2 + 1_000)
+      expect(useAuth.getState().user?.id).toBe(A)
+      doc.dispatchEvent(new Event('visibilitychange'))
+      expect(useAuth.getState()).toMatchObject({ user: null, signedOut: false })
+    } finally {
+      stop()
+      stop = () => {}
+      vi.unstubAllGlobals()
+    }
   })
 })
