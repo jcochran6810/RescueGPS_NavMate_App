@@ -71,6 +71,7 @@ export function FoundSheet({
             <Label>Where</Label>
             <Segmented
               label="Is the place known"
+              className="[&>button]:min-h-11"
               value={known}
               onChange={setKnown}
               options={[

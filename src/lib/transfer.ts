@@ -345,7 +345,7 @@ export function importReport(r: ImportResult, done: { waypoints: number; lines: 
   const unsaved = r.waypoints.length - done.waypoints
   return [
     came.length > 0 ? `Imported ${came.join(', ')}.` : 'Nothing was imported.',
-    done.lines > 0 ? 'Routes and tracks are under Saved routes on the Chart screen. Each is checked for your boat when you open it.' : null,
+    done.lines > 0 ? 'To use a route or a track: Chart, Plan a course, Open a saved route. It is checked for your boat when you open it.' : null,
     r.skipped > 0 ? `${count(r.skipped, 'waypoint')} left out: no position that can be read.` : null,
     unsaved > 0 ? `${count(unsaved, 'waypoint')} not saved. Sign in again first.` : null,
     noRoom > 0 ? `${count(noRoom, 'line')} left out: there is no room for more saved routes. Delete some first.` : null,

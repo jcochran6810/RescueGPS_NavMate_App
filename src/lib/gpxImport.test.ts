@@ -39,7 +39,7 @@ describe('a GPX file with routes and tracks', () => {
     ])
     expect(importReport(r, { waypoints: 1, lines: 3 })).toEqual([
       'Imported 1 waypoint, 1 route, 2 tracks.',
-      expect.stringContaining('Saved routes'),
+      expect.stringContaining('Open a saved route'),
     ])
   })
 
@@ -132,7 +132,7 @@ describe('kept as saved routes', () => {
     const r = { waypoints: [], skipped: 0, lines: [{ ...line('New 1'), kind: 'route' as const }, { ...line('New 2'), kind: 'track' as const }] }
     expect(importReport(r, { waypoints: 0, lines: 1 })).toEqual([
       'Imported 1 route.',
-      expect.stringContaining('Saved routes'),
+      expect.stringContaining('Open a saved route'),
       '1 line left out: there is no room for more saved routes. Delete some first.',
     ])
   })

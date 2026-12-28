@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { flushAll } from '@/lib/syncAll'
 import { inWords, refusedCount, sum, unsent } from '@/lib/unsent'
 import { useUnsent } from '@/hooks/useUnsent'
@@ -34,6 +34,12 @@ export function DataTab() {
   const [importing, setImporting] = useState(false)
   /** What the last file brought in. Stays, because a toast is gone before it is read. */
   const [report, setReport] = useState<{ file: string; said: string[] } | null>(null)
+  const reportRef = useRef<HTMLDivElement>(null)
+  // Middle of the screen: at the bottom it lies under the toast and the alerts.
+  useEffect(() => {
+    // Not returned: newer browsers answer with a promise, and React would call it.
+    reportRef.current?.scrollIntoView({ block: 'center' })
+  }, [report])
   const [scopeAll, setScopeAll] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
 
@@ -235,7 +241,7 @@ export function DataTab() {
           in a GPX file are kept on this phone as saved routes.
         </p>
         {report && (
-          <div role="status" className="mt-2 rounded-xl border border-white/10 px-3 py-2 text-xs text-slate-300">
+          <div role="status" ref={reportRef} className="mt-2 rounded-xl border border-white/10 px-3 py-2 text-xs text-slate-300">
             <p className="font-semibold break-words text-slate-100">{report.file}</p>
             <ul className="mt-1 space-y-1">
               {report.said.map((line, i) => (

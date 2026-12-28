@@ -6,9 +6,14 @@
  * The server is a small stand-in inside this script: it answers the reads the
  * incident screen makes and keeps every row it is sent, so the drive can say
  * what would have reached command. Service workers are blocked, as in the
- * other drives.
+ * other drives. The build it drives has a local address in place of the
+ * database's, and every other address is refused.
  *
- *   npm run build && node scripts/drive-search-report.mjs [folder for screenshots]
+ *   VITE_SUPABASE_URL=http://127.0.0.1:54997 VITE_SUPABASE_PUBLISHABLE_KEY=stand-in npm run build
+ *   node scripts/drive-search-report.mjs [folder for screenshots]
+ *
+ * DIST: another folder with that build. Build again without the two settings
+ * before the files are used for anything else.
  */
 const { chromium } = await import('playwright').catch(
   () => import('/opt/node22/lib/node_modules/playwright/index.mjs'),
@@ -17,7 +22,9 @@ import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { join, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-const DIST = fileURLToPath(new URL('../dist', import.meta.url))
+const DIST = process.env.DIST ?? fileURLToPath(new URL('../dist', import.meta.url))
+/** The database's address in the build. Nothing listens there: the drive answers. */
+const DB = 'http://127.0.0.1:54997'
 const SHOTS = process.argv[2] ?? null
 const TYPES = { '.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.svg':'image/svg+xml','.webmanifest':'application/manifest+json' }
 const server = createServer(async (req,res)=>{ let p=join(DIST,decodeURIComponent(req.url.split('?')[0]))
@@ -44,27 +51,28 @@ for (const [name,width,height] of [['phone',390,844],['tablet',820,1180],['deskt
   console.log(`\n${name} ${width}x${height}`)
   const db=tables(); const got=[]
   const context = await browser.newContext({ viewport:{width,height}, serviceWorkers:'block', permissions:['geolocation'], geolocation:{latitude:29.311,longitude:-94.791,accuracy:5} })
+  await context.routeWebSocket('**/*', (ws) => ws.close())
   await context.route('**/*', async (route) => {
     const url=new URL(route.request().url())
     if (url.origin===BASE) return route.continue()
-    if (!url.hostname.endsWith('.supabase.co')) return route.abort()
+    if (url.origin!==DB) return route.abort()
     const cors={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'*'}
     const method=route.request().method(); const table=url.pathname.split('/').pop()
     const json=(b,s=200)=>route.fulfill({status:s,headers:{...cors,'content-type':'application/json'},body:JSON.stringify(b)})
     if (method==='OPTIONS') return route.fulfill({status:204,headers:cors})
     if (url.pathname.startsWith('/auth/')) return json({id:UID,email:'drive@example.test',aud:'authenticated'})
-    if (url.pathname.includes('/rpc/')) return json(table==='integ_register_unit'?UNIT:table==='navmate_join_incident'?true:[])
+    if (url.pathname.includes('/rpc/')) return json(table==='integ_register_unit'?UNIT:table==='navmate_join_incident'?'joined':[])
     if (!url.pathname.startsWith('/rest/')) return route.abort()
     if (method==='GET') { const rows=(db[table]??[]).filter(r=>{const m=/^eq\.(.*)$/.exec(url.searchParams.get('id')??'');return !m||r.id===m[1]})
       return json((route.request().headers().accept??'').includes('pgrst.object')?(rows[0]??null):rows) }
     const body=route.request().postDataJSON(); got.push({table,method,body})
-    if (method==='PATCH') for (const r of db[table]??[]) if (url.search.includes(r.id)) Object.assign(r,body)
-    return json([],method==='POST'?201:200)
+    if (method==='PATCH') { const hit=(db[table]??[]).filter(r=>url.search.includes(r.id)); hit.forEach(r=>Object.assign(r,body)); return json(hit) }
+    return json([],201)
   })
   const page = await context.newPage()
   const errors=[]; page.on('pageerror',e=>errors.push(String(e)))
   await page.addInitScript(([uid,inc])=>{ const s=Math.floor(Date.now()/1000)
-    localStorage.setItem('sb-ekhvfypxuxskjglwwoqh-auth-token', JSON.stringify({access_token:'stub',token_type:'bearer',expires_in:3600,expires_at:s+3600,refresh_token:'stub',user:{id:uid,email:'drive@example.test',aud:'authenticated'}}))
+    localStorage.setItem('sb-127-auth-token', JSON.stringify({access_token:'stub',token_type:'bearer',expires_in:3600,expires_at:s+3600,refresh_token:'stub',user:{id:uid,email:'drive@example.test',aud:'authenticated'}}))
     window.__inc=inc },[UID,INC])
   await page.goto(BASE,{waitUntil:'domcontentloaded'}); await page.waitForTimeout(1500)
   await page.getByLabel('Open the menu').click(); await page.waitForTimeout(250)
