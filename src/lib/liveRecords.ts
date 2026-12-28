@@ -6,6 +6,10 @@
  * description only arrived on the next full load, so a clue a teammate logged
  * was not on this phone until someone happened to reload. These three now
  * come over Realtime too, filtered to the incident.
+ *
+ * The live link does not replay what it missed, so after any gap they are read
+ * again in full: when the link is up again, when the signal or the app comes
+ * back, and every RECORDS_REFRESH_MS for a link that stays down unnoticed.
  */
 import { supabase } from '@/lib/supabase'
 import { useWaypoints } from '@/store/useWaypoints'
@@ -17,6 +21,15 @@ interface Change<T> {
   eventType: 'INSERT' | 'UPDATE' | 'DELETE'
   new: T | Record<string, never>
   old: Partial<T>
+}
+
+/** The slowest of the reasons to read again: these are whole lists. */
+export const RECORDS_REFRESH_MS = 5 * 60_000
+
+function readAgain(incidentId: string): void {
+  void useWaypoints.getState().load()
+  void useSarRecords.getState().load()
+  void useVictims.getState().load(incidentId)
 }
 
 /** Subscribe to the incident's waypoints, field records and subject; returns unsubscribe. */
@@ -40,8 +53,20 @@ export function subscribeIncidentRecords(incidentId: string): () => void {
       // The description is read through the store's own (narrow) select.
       void useVictims.getState().load(incidentId)
     })
-    .subscribe()
+    .subscribe((status) => {
+      if (status === 'SUBSCRIBED') readAgain(incidentId)
+    })
+  const again = () => readAgain(incidentId)
+  const onVisible = () => {
+    if (document.visibilityState === 'visible') again()
+  }
+  const timer = setInterval(again, RECORDS_REFRESH_MS)
+  window.addEventListener('online', again)
+  document.addEventListener('visibilitychange', onVisible)
   return () => {
+    clearInterval(timer)
+    window.removeEventListener('online', again)
+    document.removeEventListener('visibilitychange', onVisible)
     void supabase.removeChannel(channel)
   }
 }
