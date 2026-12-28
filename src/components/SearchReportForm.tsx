@@ -77,8 +77,11 @@ function SearchReportForm({
   const [busy, setBusy] = useState(false)
   const found = result === 'positive'
   const box = useRef<HTMLDivElement>(null)
-  // Opened low on a phone, Send would be behind the bottom bar.
-  useEffect(() => box.current?.scrollIntoView({ block: 'center' }), [])
+  // Opened low on a phone, Send would be behind the bottom bar. Braces matter:
+  // newer browsers return a promise here, and React would call it as a cleanup.
+  useEffect(() => {
+    void box.current?.scrollIntoView({ block: 'center' })
+  }, [])
 
   async function send() {
     if (!incidentId) return
