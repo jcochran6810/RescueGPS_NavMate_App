@@ -107,6 +107,8 @@ export function useIncidentFeeds(): void {
       void useSos.getState().loadOthers(incidentId)
       void useAssignments.getState().load(incidentId)
       void useMessages.getState().load(incidentId)
+      const unit = useIncidentShare.getState().unitIds[incidentId]
+      if (unit) void useOwnUnit.getState().load(incidentId, unit)
     }
     const loadAll = () => {
       loadOrders()
