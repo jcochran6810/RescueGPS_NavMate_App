@@ -97,9 +97,10 @@ describe('what a crew may change', () => {
 describe('a search opened after something was logged', () => {
   it('each phone puts its own crew\'s records on it, and none are refused', async () => {
     owners.theirs = MATE
-    const old = { recorded_at: '2026-07-20T10:00:00Z' }
+    const old = { created_at: '2026-07-20T10:00:00Z' }
+    const lastSeen = { recorded_at: '2026-07-20T10:00:00Z' }
     useSarRecords.setState({
-      cache: [record('mine', ME), record('theirs', MATE), record('old', ME, old), record('private', ME, { team_id: null })],
+      cache: [record('mine', ME, lastSeen), record('theirs', MATE), record('old', ME, old), record('old clue', ME, { kind: 'clue', recorded_at: old.created_at }), record('private', ME, { team_id: null })],
     })
     expect(await adoptOwn({ id: 'inc', team_id: 't', created_at: '2026-08-01T11:00:00Z' })).toBe(1)
     const tagged = useSarRecords.getState().visible().filter((r) => r.incident_id === 'inc')

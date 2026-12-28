@@ -10,10 +10,13 @@ import { useSarRecords } from '@/store/useSarRecords'
 /** A previous search's records are older than this and stay out of it. */
 const BEFORE_MS = 24 * 3_600_000
 
+/** An LKP is recorded for when somebody was last seen, which may be days ago. */
+const entered = (r: SarRecord) => new Date(r.kind === 'lkp' ? r.created_at : r.recorded_at).getTime()
+
 export function untaggedFor(incident: Pick<Incident, 'team_id' | 'created_at'>, records: SarRecord[]): SarRecord[] {
   const from = new Date(incident.created_at).getTime() - BEFORE_MS
   return records.filter(
-    (r) => r.incident_id === null && r.team_id === incident.team_id && new Date(r.recorded_at).getTime() >= from,
+    (r) => r.incident_id === null && r.team_id === incident.team_id && entered(r) >= from,
   )
 }
 
