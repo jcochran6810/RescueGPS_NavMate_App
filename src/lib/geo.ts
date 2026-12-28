@@ -5,7 +5,6 @@ const RAD = Math.PI / 180
 
 export const MPS_TO_KNOTS = 1.943844
 export const NM_TO_METERS = 1852
-export const NM_TO_MILES = 1.15078
 export const NM_TO_KM = 1.852
 
 /** Great-circle distance in nautical miles. */
@@ -84,15 +83,6 @@ export function isAtPosition(distanceNM: number | null): boolean {
     Number.isFinite(distanceNM) &&
     distanceNM < AT_POSITION_NM
   )
-}
-
-export type DistanceUnit = 'nm' | 'mi' | 'km'
-
-export function formatDistance(nm: number, unit: DistanceUnit): string {
-  if (!Number.isFinite(nm)) return '—'
-  if (unit === 'mi') return `${(nm * NM_TO_MILES).toFixed(2)} mi`
-  if (unit === 'km') return `${(nm * NM_TO_KM).toFixed(2)} km`
-  return `${nm.toFixed(2)} NM`
 }
 
 export function formatSpeed(mps: number | null | undefined): string {

@@ -5,7 +5,6 @@ import {
   compassPoint,
   relativeBearing,
   formatBearing,
-  formatDistance,
   formatDuration,
   formatSpeed,
   trailDistanceNM,
@@ -69,13 +68,6 @@ describe('compassPoint', () => {
 })
 
 describe('formatting', () => {
-  it('converts distance units', () => {
-    expect(formatDistance(1, 'nm')).toBe('1.00 NM')
-    expect(formatDistance(1, 'km')).toBe('1.85 km')
-    expect(formatDistance(1, 'mi')).toBe('1.15 mi')
-    expect(formatDistance(Number.NaN, 'nm')).toBe('—')
-  })
-
   it('converts speed from m/s to knots', () => {
     expect(formatSpeed(1)).toBe('1.9 kn')
     expect(formatSpeed(null)).toBe('—')

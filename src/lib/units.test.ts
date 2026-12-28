@@ -62,6 +62,13 @@ describe('distance', () => {
     expect(formatLength(0.08, 'nm')).toBe('0.08 NM')
     expect(formatLength(12.345, 'nm')).toBe('12.3 NM')
   })
+
+  it('converts distance units', () => {
+    expect(formatLength(1, 'nm')).toBe('1.00 NM')
+    expect(formatLength(1, 'km')).toBe('1.85 km')
+    expect(formatLength(1, 'mi')).toBe('1.15 mi')
+    expect(formatLength(Number.NaN, 'nm')).toBe('—')
+  })
 })
 
 describe('speed', () => {

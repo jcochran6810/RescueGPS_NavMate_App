@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useFormat } from '@/hooks/useFormat'
 import { useTracker } from '@/store/useTracker'
 import { useWaypoints } from '@/store/useWaypoints'
 import { useTeams } from '@/store/useTeams'
@@ -7,20 +8,12 @@ import {
   haversineNM,
   bearingDeg,
   compassPoint,
-  formatDistance,
   formatDuration,
   formatEtaClock,
   MPS_TO_KNOTS,
-  type DistanceUnit,
 } from '@/lib/geo'
 import { AddWaypointButton } from '@/components/AddWaypoint'
 import { Card, Input, Label, Stat } from '@/components/ui'
-
-const UNITS: { id: DistanceUnit; label: string }[] = [
-  { id: 'nm', label: 'NM' },
-  { id: 'mi', label: 'mi' },
-  { id: 'km', label: 'km' },
-]
 
 /**
  * How far, which way, and how long to a saved waypoint — and the working
@@ -49,7 +42,8 @@ export function EtaTab() {
 
   const [targetId, setTargetId] = useState('')
   const [speedOverride, setSpeedOverride] = useState('')
-  const [unit, setUnit] = useState<DistanceUnit>('nm')
+  // The crew's own unit, from Settings, as on every other screen.
+  const fmt = useFormat()
 
   // Reachable straight from the menu without passing through tracking, so it
   // asks for its own fix rather than sitting on dashes.
@@ -114,27 +108,10 @@ export function EtaTab() {
           ))}
         </select>
 
-        <div className="mt-3 flex gap-1">
-          {UNITS.map((u) => (
-            <button
-              key={u.id}
-              onClick={() => setUnit(u.id)}
-              className={
-                'flex-1 rounded-lg border px-2 py-1.5 text-xs font-semibold ' +
-                (unit === u.id
-                  ? 'border-sky-400/60 bg-sky-500/15 text-sky-300'
-                  : 'border-white/10 text-slate-300 hover:bg-white/5')
-              }
-            >
-              {u.label}
-            </button>
-          ))}
-        </div>
-
         <div className="mt-3 grid grid-cols-3 gap-2">
           <Stat
             label="Distance"
-            value={eta ? formatDistance(eta.distNM, unit) : '—'}
+            value={eta ? fmt.length(eta.distNM) : '—'}
           />
           <Stat
             label="Bearing"

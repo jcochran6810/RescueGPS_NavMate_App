@@ -10,10 +10,8 @@ import { TrackPath } from '@/components/TrackPath'
 import { SatelliteMap } from '@/components/SatelliteMap'
 import {
   compassPoint,
-  formatDistance,
   formatDuration,
   trailDistanceNM,
-  type DistanceUnit,
 } from '@/lib/geo'
 import { ACCURACY_GATES, QUALITY_LABEL, fixQuality } from '@/lib/track'
 import { toDD, toDMS } from '@/lib/coords'
@@ -26,12 +24,6 @@ import {
   ARRIVAL_FT_CHOICES,
   type ArrivalFt,
 } from '@/lib/steer'
-
-const UNITS: { id: DistanceUnit; label: string }[] = [
-  { id: 'nm', label: 'NM' },
-  { id: 'mi', label: 'mi' },
-  { id: 'km', label: 'km' },
-]
 
 type View = 'satellite' | 'hybrid' | 'plot'
 
@@ -80,7 +72,6 @@ export function TrackTab() {
   const units = useIncidentUnits()
   const commandPicture = useIncidentOverlay()
 
-  const [unit, setUnit] = useState<DistanceUnit>('nm')
   const [view, setView] = useState<View>('satellite')
 
   const travelled = useMemo(() => trailDistanceNM(trail), [trail])
@@ -324,28 +315,11 @@ export function TrackTab() {
           </p>
         </div>
 
-        <div className="mb-3 flex gap-1">
-          {UNITS.map((u) => (
-            <button
-              key={u.id}
-              onClick={() => setUnit(u.id)}
-              className={
-                'flex-1 rounded-lg border px-2 py-1.5 text-xs font-semibold ' +
-                (unit === u.id
-                  ? 'border-sky-400/60 bg-sky-500/15 text-sky-300'
-                  : 'border-white/10 text-slate-300 hover:bg-white/5')
-              }
-            >
-              {u.label}
-            </button>
-          ))}
-        </div>
-
         <div className="grid grid-cols-3 gap-2">
           <Stat label="Points" value={String(trail.length)} />
           <Stat
             label="Travelled"
-            value={trail.length > 1 ? formatDistance(travelled, unit) : '—'}
+            value={trail.length > 1 ? fmt.length(travelled) : '—'}
           />
           <Stat
             label="Elapsed"
