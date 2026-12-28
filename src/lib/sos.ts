@@ -74,18 +74,18 @@ export function isOldPosition(p: SosPosition, at: string): boolean {
 
 /**
  * "29.30500, -94.81167 (within 8 m)", with its time when it is old. On a
- * screen, pass the crew's own way of writing an accuracy; what is sent is in
- * metres.
+ * screen, pass the crew's own ways of writing it (`useFormat`); what is sent is
+ * in decimal degrees and metres.
  */
 export function positionWords(
   p: SosPosition | null,
   at: string,
-  accuracy: (metres: number) => string = (m) => `within ${Math.round(m)} m`,
+  as: { accuracy?: (metres: number) => string; position?: (p: SosPosition) => string } = {},
 ): string {
   if (!p) return 'No position: this phone has no GPS fix. Ask on the radio.'
-  const good = p.accuracyM != null && p.accuracyM > 0 ? accuracy(p.accuracyM) : 'accuracy not known'
+  const good = p.accuracyM != null && p.accuracyM > 0 ? (as.accuracy?.(p.accuracyM) ?? `within ${Math.round(p.accuracyM)} m`) : 'accuracy not known'
   const old = isOldPosition(p, at) ? `, from ${clock(p.at)}` : ''
-  return `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)} (${good}${old})`
+  return `${as.position?.(p) ?? `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`} (${good}${old})`
 }
 
 function eventRow(e: SosEntry, over: Record<string, unknown>, extras: Record<string, unknown>) {

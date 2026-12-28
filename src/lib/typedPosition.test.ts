@@ -98,7 +98,7 @@ describe('a position a long way off', () => {
   it('without a fix, the side of the world this phone was last on is what it is held against', () => {
     const side = hemispheresAt(galveston)
     expect(oddPosition({ lat: 29.3, lon: 94.8 }, null, side, 'dd')).toMatch(/94\.80000 East.*last North and West.*minus sign/)
-    expect(oddPosition({ lat: 29.3, lon: 94.8 }, null, side, 'ddm')).toMatch(/last North and West\.$/)
+    expect(oddPosition({ lat: 29.3, lon: 94.8 }, null, side, 'ddm')).toMatch(/^This is 29° 18\.000' North, 94° 48\.000' East\..*last North and West\.$/)
     expect(oddPosition(galveston, null, side, 'dd')).toBeNull()
   })
   it('on a phone that has never known where it is, decimal degrees with no minus sign are asked about', () => {

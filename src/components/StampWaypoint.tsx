@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTracker } from '@/store/useTracker'
 import { useTeams } from '@/store/useTeams'
 import { useWaypoints } from '@/store/useWaypoints'
+import { useFormat } from '@/hooks/useFormat'
 import { useOnline } from '@/hooks/useOnline'
 import { toast } from '@/store/useToast'
-import { toDD } from '@/lib/coords'
 import { describeFix } from '@/lib/sayFix'
 import { WaypointPhoto } from '@/components/WaypointPhoto'
 import { Sheet } from '@/components/Sheet'
@@ -32,6 +32,7 @@ export function StampWaypoint() {
   const { create, update, addPhotos, stagePhotos, stagedFor } = useWaypoints()
   const activeTeamId = useTeams((s) => s.activeTeamId)
   const online = useOnline()
+  const fmt = useFormat()
 
   const [stamping, setStamping] = useState(false)
   const [stamped, setStamped] = useState<Waypoint | null>(null)
@@ -167,9 +168,7 @@ export function StampWaypoint() {
           onDismiss={() => void done()}
         >
           <Label>Stamped — add detail</Label>
-          <p className="tnum mb-2 text-sm text-slate-300">
-            {toDD(stamped.lat)}, {toDD(stamped.lon)}
-          </p>
+          <p className="tnum mb-2 text-sm text-slate-300">{fmt.position(stamped)}</p>
           {rough ? (
             <p className="mb-2 rounded-xl bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
               {rough} The waypoint is saved, with this in its note.

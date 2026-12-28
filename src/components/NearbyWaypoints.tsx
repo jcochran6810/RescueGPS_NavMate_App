@@ -9,7 +9,6 @@ import {
   haversineNM,
   isAtPosition,
 } from '@/lib/geo'
-import { toDD } from '@/lib/coords'
 import { AddWaypointButton } from '@/components/AddWaypoint'
 import { Card, Label } from '@/components/ui'
 
@@ -104,7 +103,7 @@ export function NearbyWaypoints({
                       "0° N" for a waypoint 0.00 NM away, which is a heading a
                       crew could act on and should not. */}
                   {bearing === null
-                    ? `${toDD(w.lat)}, ${toDD(w.lon)}`
+                    ? fmt.position(w)
                     : isAtPosition(distanceNM)
                       ? 'At your position'
                       : formatBearing(bearing)}

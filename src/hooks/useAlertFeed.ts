@@ -6,6 +6,7 @@ import { useJoinRequests } from '@/store/useJoinRequests'
 import { useSarRecords } from '@/store/useSarRecords'
 import { useSection } from '@/store/useSection'
 import { useSos } from '@/store/useSos'
+import { useFormat } from '@/hooks/useFormat'
 import { useFieldIdentity, useIncidentAssignments, useIncidentHazards, useIncidentMessages } from '@/hooks/useIncidentFeeds'
 import { collectAlerts } from '@/lib/alerts'
 import { isIncoming, isMine } from '@/lib/command'
@@ -24,6 +25,7 @@ export function useAlertFeed(): void {
   const incidents = useIncidents((s) => s.visible())
   const units = useIncidentShare((s) => s.units)
   const seen = useSos((s) => s.seen)
+  const fmt = useFormat()
 
   useEffect(() => {
     if (!userId) return
@@ -45,12 +47,13 @@ export function useAlertFeed(): void {
           return u ? unitName(u) : null
         },
         sosAnswered: answeredSos(seen, messages, userId),
+        position: fmt.position,
         nowMs: Date.now(),
       },
       useAlerts.getState().known,
     )
     useAlerts.getState().tell(alerts, learned)
-  }, [userId, unitId, incidentId, incidents, tasks, messages, hazards, events, allRecords, units, seen])
+  }, [userId, unitId, incidentId, incidents, tasks, messages, hazards, events, allRecords, units, seen, fmt])
 
   // Answers to requests to join, and requests for the search this person runs
   // or opened. The database decides who may read them; the list is empty for others.

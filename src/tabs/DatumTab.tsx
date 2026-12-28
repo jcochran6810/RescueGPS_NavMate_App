@@ -26,7 +26,6 @@ import {
   type LkpChoice,
   type SearchLkp,
 } from '@/lib/searchDatum'
-import { toDD, toDMS } from '@/lib/coords'
 import { ClueCard } from '@/components/ClueCard'
 import { DriftRunCard } from '@/components/DriftRunCard'
 import { CommandConditionsCard } from '@/components/CommandConditionsCard'
@@ -580,12 +579,7 @@ function LkpCard({
       {!showForm && lkp ? (
         <div className="space-y-1 text-sm">
           <div className="font-semibold text-slate-100">{lkpName(lkp)}</div>
-          <div className="tnum text-slate-100">
-            {toDD(lkp.lat)}, {toDD(lkp.lon)}
-          </div>
-          <div className="tnum text-xs text-slate-400">
-            {toDMS(lkp.lat, 'lat')} {toDMS(lkp.lon, 'lon')}
-          </div>
+          <div className="tnum text-slate-100">{fmt.position(lkp)}</div>
           <div className="text-slate-300">
             {lkp.timeMs === null ? 'No time was given with this position' : `Last seen ${clockOf(lkp.timeMs)}`}
           </div>
@@ -1128,6 +1122,7 @@ function DriftMarkerCard({
   const [markerType, setMarkerType] =
     useState<DriftMarkerPayload['marker_type']>('orange')
   const [busy, setBusy] = useState(false)
+  const fmt = useFormat()
 
   return (
     <Card>
@@ -1194,8 +1189,7 @@ function DriftMarkerCard({
                 ) : (
                   <>
                     <div className="mt-1 tnum text-xs text-slate-400">
-                      In the water at {toDD(p.deploy.lat, 4)},{' '}
-                      {toDD(p.deploy.lon, 4)}
+                      In the water at {fmt.position(p.deploy)}
                     </div>
 
                     {p.samples?.length ? (
@@ -1410,12 +1404,7 @@ function WorksheetCard({
         {places.map((p) => (
           <div key={p.wp}>
             <div className="text-[11px] font-semibold tracking-wide text-sky-300 uppercase">{p.title}</div>
-            <div className="tnum mt-0.5 text-lg font-semibold text-slate-50">
-              {toDD(p.at.lat)}, {toDD(p.at.lon)}
-            </div>
-            <div className="tnum text-xs text-slate-300">
-              {toDMS(p.at.lat, 'lat')} {toDMS(p.at.lon, 'lon')}
-            </div>
+            <div className="tnum mt-0.5 text-lg font-semibold text-slate-50">{fmt.position(p.at)}</div>
             <Button
               variant="primary"
               className="mt-2 w-full"
@@ -1465,8 +1454,8 @@ function WorksheetCard({
 
       {stats && !apart && result.divergenceNM > 0 && (
         <p className="tnum mt-2 text-xs text-slate-400">
-          Wind can carry the person to either side. Left {toDD(result.datumLeft.lat, 4)},{' '}
-          {toDD(result.datumLeft.lon, 4)}. Right {toDD(result.datumRight.lat, 4)}, {toDD(result.datumRight.lon, 4)}.
+          Wind can carry the person to either side. Left {fmt.position(result.datumLeft)}.
+          Right {fmt.position(result.datumRight)}.
         </p>
       )}
 
@@ -1490,7 +1479,7 @@ function WorksheetCard({
                     ? `Last known position, drift not included, ${new Date().toLocaleString()}. `
                     : `Search datum computed ${new Date().toLocaleString()}. ` +
                       `Radius ${result.searchRadiusNM.toFixed(2)} NM. `) +
-                  `LKP ${toDD(lkp.lat)}, ${toDD(lkp.lon)}, ${lkp.timeMs === null ? 'time not known' : `at ${new Date(lkp.timeMs).toLocaleString()}`}.`,
+                  `LKP ${fmt.position(lkp)}, ${lkp.timeMs === null ? 'time not known' : `at ${new Date(lkp.timeMs).toLocaleString()}`}.`,
                 team_id: activeTeamId,
               })
               saved = saved && made !== null

@@ -10,7 +10,7 @@ import { saveFile } from '@/lib/saveFile'
 import { importReport, parseImport, serialize, type ExportFormat } from '@/lib/transfer'
 import { activeVessel } from '@/store/useNavigation'
 import { useSavedRoutes } from '@/store/useSavedRoutes'
-import { toDD } from '@/lib/coords'
+import { useFormat } from '@/hooks/useFormat'
 import { NotAcceptedCard } from '@/components/NotAccepted'
 import { Button, Card, Input, Label, Spinner } from '@/components/ui'
 
@@ -21,6 +21,7 @@ const FORMATS: { id: ExportFormat; label: string }[] = [
 ]
 
 export function DataTab() {
+  const fmt = useFormat()
   const {
     visible,
     importMany,
@@ -181,7 +182,7 @@ export function DataTab() {
             const body = waypoints
               .map(
                 (w) =>
-                  `${w.name}\n${toDD(w.lat)}, ${toDD(w.lon)}${
+                  `${w.name}\n${fmt.position(w)}${
                     w.note ? `\n${w.note}` : ''
                   }`,
               )

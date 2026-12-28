@@ -56,6 +56,8 @@ export interface AlertInput {
   nameOf: (userId: string) => string | null
   /** Has this person answered this SOS (it no longer covers the screen)? */
   sosAnswered: (key: string) => boolean
+  /** A position in the crew's coordinate format. */
+  position?: (p: { lat: number; lon: number }) => string
   nowMs: number
 }
 
@@ -212,7 +214,7 @@ export function collectAlerts(input: AlertInput, known: Known): { alerts: Alert[
         id: key,
         at: e.recorded_at,
         title: `SOS from ${from}: there is a position now`,
-        body: `${positionWords(position, e.recorded_at)}. It is on the chart.`,
+        body: `${positionWords(position, e.recorded_at, { position: input.position })}. It is on the chart.`,
         urgent: true,
         section: 'chart',
       })

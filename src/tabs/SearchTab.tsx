@@ -11,7 +11,6 @@ import { useIncidentUnits } from '@/hooks/useIncidentUnits'
 import { useNow } from '@/hooks/useNow'
 import { useOnline } from '@/hooks/useOnline'
 import { useSearchDatum } from '@/hooks/useSearchDatum'
-import { toDD } from '@/lib/coords'
 import { formatDuration, haversineNM } from '@/lib/geo'
 import {
   areaOfDatum,
@@ -469,7 +468,7 @@ function PatternForm(props: {
       <Label>Pattern</Label>
       <p className="tnum text-xs text-slate-300">
         {!middle.sized ? `Around ${middle.label}:` : props.twoAreas ? `${choices.side === 'left' ? 'Left' : 'Right'} datum` : 'Datum'}{' '}
-        {toDD(middle.lat, 4)}, {toDD(middle.lon, 4)}
+        {fmt.position(middle)}
       </p>
       {props.fromOwn && (
         <>

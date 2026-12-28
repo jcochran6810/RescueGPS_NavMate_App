@@ -2,7 +2,6 @@ import { useMemo } from 'react'
 import { useFormat } from '@/hooks/useFormat'
 import { Card, Label } from '@/components/ui'
 import { WaypointPhoto } from '@/components/WaypointPhoto'
-import { toDD } from '@/lib/coords'
 import { KIND_LABEL, otherCrewsRecords, readsAs } from '@/lib/otherCrews'
 import type { CluePayload, SarKind, SarRecord } from '@/lib/types'
 import { unitName, useIncidentShare } from '@/store/useIncidentShare'
@@ -57,9 +56,7 @@ export function OtherCrewsList({ rows, nameOf }: { rows: SarRecord[]; nameOf: (u
                 {readsAs(r, fmt)}
               </p>
               {r.lat != null && r.lon != null && (
-                <div className="tnum text-xs text-slate-400">
-                  {toDD(r.lat)}, {toDD(r.lon)}
-                </div>
+                <div className="tnum text-xs text-slate-400">{fmt.position({ lat: r.lat, lon: r.lon })}</div>
               )}
               {photo && (
                 <div className="mt-1.5">

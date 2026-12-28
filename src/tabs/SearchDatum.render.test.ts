@@ -41,6 +41,7 @@ vi.mock('@/components/NotAccepted', () => ({ NotAccepted: () => null }))
 import { createElement, type FunctionComponent } from 'react'
 import { renderToString } from 'react-dom/server'
 import { toDD } from '@/lib/coords'
+import { useCoordFormat } from '@/store/useCoordFormat'
 import { projectPosition } from '@/lib/sar'
 import type { EnvironmentPayload, Incident, LkpPayload, SarRecord } from '@/lib/types'
 import { useAuth } from '@/store/useAuth'
@@ -104,13 +105,14 @@ const html = (el: FunctionComponent<never>, props: object = {}) =>
   renderToString(createElement(el as FunctionComponent, props)).replace(/<!-- -->/g, '')
 const datumScreen = () => html(DatumTab as never, { section: 'datum' })
 const patternScreen = () => html(SearchTab as never)
-const at4 = (p: { lat: number; lon: number }) => `${toDD(p.lat, 4)}, ${toDD(p.lon, 4)}`
-const at5 = (p: { lat: number; lon: number }) => `${toDD(p.lat)}, ${toDD(p.lon)}`
+/** The crew has chosen decimal degrees here (beforeEach). */
+const at = (p: { lat: number; lon: number }) => `${toDD(p.lat)}, ${toDD(p.lon)}`
 
 beforeEach(() => {
   n = 0
   useAuth.setState({ user: { id: ME }, session: null, ready: true } as never)
   useTracker.setState({ fix: null } as never)
+  useCoordFormat.setState({ format: 'dd' })
   useSearchAreas.setState({ lkpByIncident: {} })
   useSearchPlan.getState().reset()
   useVictims.setState({ people: {}, pending: [], failed: [] })
@@ -125,15 +127,15 @@ describe('which last known position the search works from', () => {
     const seen = NOW - H
     // The store lists newest "last seen" first and keeps this order on a tie.
     put([lkp(OLD.lat, OLD.lon, seen, NOW - 50 * MIN), lkp(FIXED.lat, FIXED.lon, seen, NOW - 5 * MIN)])
-    expect(datumScreen()).toContain(at5(FIXED))
-    expect(patternScreen()).toContain(at4(FIXED))
-    expect(patternScreen()).not.toContain(at4(OLD))
+    expect(datumScreen()).toContain(at(FIXED))
+    expect(patternScreen()).toContain(at(FIXED))
+    expect(patternScreen()).not.toContain(at(OLD))
   })
 
   it('a correction to an earlier time last seen is still the one used', () => {
     put([lkp(OLD.lat, OLD.lon, NOW - H, NOW - 50 * MIN), lkp(FIXED.lat, FIXED.lon, NOW - 2 * H, NOW - 5 * MIN)])
-    expect(datumScreen()).toContain(at5(FIXED))
-    expect(patternScreen()).toContain(at4(FIXED))
+    expect(datumScreen()).toContain(at(FIXED))
+    expect(patternScreen()).toContain(at(FIXED))
   })
 })
 
@@ -212,6 +214,21 @@ describe('fog', () => {
   })
 })
 
+describe('the coordinate format chosen in Settings', () => {
+  it('is the one the crew reads its positions in, on both screens and nowhere else', () => {
+    useCoordFormat.setState({ format: 'ddm' })
+    put([lkp(29.5, -94.8, NOW - H, NOW - H), conditions(NOW - H, { current_toward_deg: 0, current_kts: 0, wind_from_deg: 0, wind_kts: 0 })])
+    // By hand: 0.5 degrees is 30 minutes, 0.8 is 48.
+    const ddm = "29° 30.000' N  94° 48.000' W".replaceAll("'", '&#x27;')
+    for (const screen of [datumScreen(), patternScreen()]) {
+      expect(screen).toContain(ddm)
+      expect(screen).not.toMatch(/29\.50|94\.80|29° 30&#x27; 0/)
+    }
+    useCoordFormat.setState({ format: 'dms' })
+    expect(datumScreen()).toContain('29° 30&#x27; 0.0&quot; N  94° 48&#x27; 0.0&quot; W')
+  })
+})
+
 describe('time in the water', () => {
   it('starts the drift on both screens, so both show the same datum', () => {
     // Last position 4 h ago, went in 1 h ago; 2 kn toward 090.
@@ -222,7 +239,7 @@ describe('time in the water', () => {
       conditions(NOW - 4 * H, { current_toward_deg: 90, current_kts: 2 }),
     ])
     const datum = projectPosition(L.lat, L.lon, 90, 2)
-    expect(datumScreen()).toContain(at4(datum).split(',')[0])
+    expect(datumScreen()).toContain(at(datum).split(',')[0])
     const lon = /Datum [\d.-]+, (-?[\d.]+)/.exec(patternScreen())?.[1]
     expect(Number(lon)).toBeCloseTo(datum.lon, 2)
   })
@@ -271,15 +288,15 @@ describe('the incident\'s own last known position', () => {
 
   it('typed in the wizard: both screens plan around it, never around the boat', () => {
     put([], incident({ lkp_lat: W.lat, lkp_lng: W.lon, lkp_time: iso(NOW - H), lkp_source: 'gps_device' }))
-    expect(datumScreen()).toContain(at5(W))
-    expect(patternScreen()).toContain(at4(W))
-    expect(patternScreen()).not.toContain(at4(BOAT))
+    expect(datumScreen()).toContain(at(W))
+    expect(patternScreen()).toContain(at(W))
+    expect(patternScreen()).not.toContain(at(BOAT))
     expect(html(SearchSteps as never, { current: 'datum' })).toMatch(/Datum<\/span><span class="sr-only">\(done\)/)
   })
 
   it('set by command on a search this crew joined: it is used, and it says whose it is', () => {
     put([], incident({ created_by: 'command', lkp_lat: W.lat, lkp_lng: W.lon, lkp_time: iso(NOW - H) }))
-    expect(patternScreen()).toContain(at4(W))
+    expect(patternScreen()).toContain(at(W))
     expect(datumScreen()).toContain('Command LKP')
   })
 })
@@ -347,8 +364,8 @@ describe('a pattern stays where it was laid', () => {
     useSearchPlan.getState().setOwnCentre(null, { lat: 29.1, lon: -94.1, atMs: NOW, accuracyM: 5 })
     boat(29.3, -94.3)
     expect(patternScreen()).toContain('your position at')
-    expect(patternScreen()).toContain(at4({ lat: 29.1, lon: -94.1 }))
-    expect(patternScreen()).not.toContain(at4({ lat: 29.3, lon: -94.3 }))
+    expect(patternScreen()).toContain(at({ lat: 29.1, lon: -94.1 }))
+    expect(patternScreen()).not.toContain(at({ lat: 29.3, lon: -94.3 }))
     // How far out is the crew's to say: nothing gives it.
     expect(patternScreen()).toContain('How far out to search')
     expect(patternScreen()).not.toContain('Steer the pattern')

@@ -1,4 +1,5 @@
 import { hemispheresAt, type Hemispheres } from '@/lib/coordBoxes'
+import { formatAxis, type Axis } from '@/lib/coords'
 import { haversineNM, NM_TO_METERS } from '@/lib/geo'
 import { useCoordFormat, type CoordFormat } from '@/store/useCoordFormat'
 
@@ -46,7 +47,10 @@ export function oddPosition(
     const nm = farAwayNM(p, here)
     return nm === null ? null : farAwayText(nm)
   }
-  const reads = `This is ${Math.abs(p.lat).toFixed(5)} ${is.lat === 'N' ? 'North' : 'South'}, ${Math.abs(p.lon).toFixed(5)} ${is.lon === 'E' ? 'East' : 'West'}.`
+  // The letter spelled out: it is what this asks about.
+  const half = (dd: number, axis: Axis) =>
+    format === 'dd' ? Math.abs(dd).toFixed(5) : formatAxis(Math.abs(dd), axis, format).replace(/ [NE]$/, '')
+  const reads = `This is ${half(p.lat, 'lat')} ${is.lat === 'N' ? 'North' : 'South'}, ${half(p.lon, 'lon')} ${is.lon === 'E' ? 'East' : 'West'}.`
   const minus = format === 'dd' ? ' In decimal degrees, South and West need a minus sign.' : ''
   if (side) {
     return side.lat === is.lat && side.lon === is.lon

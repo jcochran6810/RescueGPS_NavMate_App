@@ -1,4 +1,6 @@
 import { useMemo } from 'react'
+import { formatPosition } from '@/lib/coords'
+import { useCoordFormat } from '@/store/useCoordFormat'
 import { useUnits } from '@/store/useUnits'
 import {
   formatAccuracy,
@@ -47,6 +49,8 @@ export interface Formatters {
   height: (metres: number | null | undefined, sigma: number | null | undefined) => string
   /** A GPS accuracy held in metres, in the height unit ("±33 ft"). */
   accuracy: (metres: number | null | undefined) => string
+  /** A position, in the coordinate format chosen in Settings. */
+  position: (p: { lat: number; lon: number }) => string
   /** The raw settings, for a label or an input's suffix. */
   units: {
     distance: DistanceUnit
@@ -62,6 +66,7 @@ export function useFormat(): Formatters {
   const speed = useUnits((s) => s.speed)
   const temp = useUnits((s) => s.temp)
   const altitude = useUnits((s) => s.altitude)
+  const coords = useCoordFormat((s) => s.format)
 
   return useMemo(
     () => ({
@@ -75,8 +80,9 @@ export function useFormat(): Formatters {
       accuracy: (m: number | null | undefined) => formatAccuracy(m, altitude),
       height: (m: number | null | undefined, s: number | null | undefined) =>
         formatHeight(m, s, altitude),
+      position: (p: { lat: number; lon: number }) => formatPosition(p.lat, p.lon, coords),
       units: { distance, depth, speed, temp },
     }),
-    [distance, depth, speed, temp, altitude],
+    [distance, depth, speed, temp, altitude, coords],
   )
 }

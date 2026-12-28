@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFormat } from '@/hooks/useFormat'
-import { toDD, toDMS } from '@/lib/coords'
+import { toDD } from '@/lib/coords'
 import {
   bearingDeg,
   formatBearing,
@@ -499,12 +499,7 @@ function WaypointCard({
           </div>
         )}
       </div>
-      <div className="tnum text-sm text-slate-300">
-        {toDD(w.lat)}, {toDD(w.lon)}
-      </div>
-      <div className="tnum text-xs text-slate-400">
-        {toDMS(w.lat, 'lat')} {toDMS(w.lon, 'lon')}
-      </div>
+      <div className="tnum text-sm text-slate-300">{fmt.position(w)}</div>
       {savedBy && (
         <div className="mt-1 text-xs text-sky-300/80">Saved by {savedBy}</div>
       )}
@@ -516,7 +511,7 @@ function WaypointCard({
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
         <button
           onClick={async () => {
-            const text = `${w.name}: ${toDD(w.lat)}, ${toDD(w.lon)}`
+            const text = `${w.name}: ${fmt.position(w)}`
             try {
               await navigator.clipboard.writeText(text)
               toast('Copied', 'success')

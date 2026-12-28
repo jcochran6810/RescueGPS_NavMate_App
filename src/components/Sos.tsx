@@ -91,7 +91,7 @@ function SosSheet({ onDismiss }: { onDismiss: () => void }) {
     ? positionWords(
         { lat: fix.lat, lon: fix.lon, accuracyM: fix.accuracy, at: new Date(fix.receivedAt ?? fix.timestamp).toISOString() },
         nowIso,
-        fmt.accuracy,
+        fmt,
       )
     : null
   const about = (
@@ -137,7 +137,7 @@ function SosSheet({ onDismiss }: { onDismiss: () => void }) {
             <p className="font-bold">{status.title}</p>
             <p className="text-sm">{status.detail}</p>
           </div>
-          <p className="mt-2 text-xs text-slate-300">Position with it: {positionWords(entry.position, entry.at, fmt.accuracy)}</p>
+          <p className="mt-2 text-xs text-slate-300">Position with it: {positionWords(entry.position, entry.at, fmt)}</p>
           <div className="mt-3 grid gap-2">
             <Button onClick={onDismiss}>Close</Button>
             {!entry.cancelledAt && (

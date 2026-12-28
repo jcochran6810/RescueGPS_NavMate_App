@@ -183,9 +183,12 @@ export function formatPosition(
   style: CoordStyle = 'ddm',
 ): string {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return ''
-  if (style === 'dd') return `${toDD(lat)}, ${toDD(lon)}`
-  if (style === 'dms') return `${toDMS(lat, 'lat')}  ${toDMS(lon, 'lon')}`
-  return `${toDDM(lat, 'lat')}  ${toDDM(lon, 'lon')}`
+  return [formatAxis(lat, 'lat', style), formatAxis(lon, 'lon', style)].join(style === 'dd' ? ', ' : '  ')
+}
+
+/** Half a position, for the one screen that has a box for each half. */
+export function formatAxis(dd: number, axis: Axis, style: CoordStyle): string {
+  return style === 'dd' ? toDD(dd) : style === 'dms' ? toDMS(dd, axis) : toDDM(dd, axis)
 }
 
 /** Normalise longitude into [-180, 180). */

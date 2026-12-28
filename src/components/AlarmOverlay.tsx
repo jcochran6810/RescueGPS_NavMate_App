@@ -101,7 +101,7 @@ export function AlarmOverlay() {
             <h2 className="text-2xl font-bold text-white">SOS from {nameOf(s.userId)}</h2>
             {s.words && <p className="mt-2 text-base text-white">{s.words}</p>}
             <p className="mt-2 text-sm text-red-50">
-              {s.position ? positionWords(s.position, s.at, fmt.accuracy) : 'No position came with it. Ask on the radio.'}
+              {s.position ? positionWords(s.position, s.at, fmt) : 'No position came with it. Ask on the radio.'}
             </p>
             <p className="text-sm text-red-50">Sent {when(s.at, now)}</p>
             <div className="mt-4 grid gap-2">

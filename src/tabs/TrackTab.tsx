@@ -2,6 +2,7 @@ import { useIncidents } from '@/store/useIncidents'
 import { useTeams } from '@/store/useTeams'
 import { useMemo, useState } from 'react'
 import { useFormat } from '@/hooks/useFormat'
+import { useCoordFormat } from '@/store/useCoordFormat'
 import { useTracker, INTERVAL_CHOICES } from '@/store/useTracker'
 import { useWaypoints } from '@/store/useWaypoints'
 import { useIncidentUnits } from '@/hooks/useIncidentUnits'
@@ -14,7 +15,7 @@ import {
   trailDistanceNM,
 } from '@/lib/geo'
 import { ACCURACY_GATES, QUALITY_LABEL, fixQuality } from '@/lib/track'
-import { toDD, toDMS } from '@/lib/coords'
+import { formatAxis } from '@/lib/coords'
 import { saveFile } from '@/lib/saveFile'
 import { trackToGPX } from '@/lib/transfer'
 import { toast } from '@/store/useToast'
@@ -67,6 +68,7 @@ export function TrackTab() {
   const incidentId = useIncidents((s) => s.activeIncident(activeTeamId)?.id ?? null)
   const stop = () => stopByCrew(incidentId)
   const fmt = useFormat()
+  const coordFormat = useCoordFormat((s) => s.format)
   const waypoints = useWaypoints((s) => s.visible())
   // Everyone else on this search, drawn on the map below.
   const units = useIncidentUnits()
@@ -157,13 +159,11 @@ export function TrackTab() {
       <div className="grid grid-cols-2 gap-2">
         <Stat
           label="Latitude"
-          value={fix ? toDD(fix.lat) : '—'}
-          hint={fix ? toDMS(fix.lat, 'lat') : undefined}
+          value={fix ? formatAxis(fix.lat, 'lat', coordFormat) : '—'}
         />
         <Stat
           label="Longitude"
-          value={fix ? toDD(fix.lon) : '—'}
-          hint={fix ? toDMS(fix.lon, 'lon') : undefined}
+          value={fix ? formatAxis(fix.lon, 'lon', coordFormat) : '—'}
         />
         <Stat
           label="SOG"
