@@ -23,6 +23,8 @@ import { EtaSpeedPicker } from '@/components/EtaSpeedPicker'
 export function NavCard() {
   const v = useNavCard()
   const stop = useNavigation((s) => s.stop)
+  const rerouteNow = useNavigation((s) => s.rerouteNow)
+  const pending = useNavigation((s) => s.pendingPlan != null)
   if (!v) return null
 
   if (v.phase === 'arrived') {
@@ -170,6 +172,12 @@ export function NavCard() {
       {v.notices.map((n) => (
         <Notice key={n.kind + n.text} notice={n} />
       ))}
+
+      {v.notices.some((n) => n.kind === 'off-course') && !v.stale && !pending && (
+        <Button className="mt-2 w-full" onClick={() => void rerouteNow()}>
+          Re-route now
+        </Button>
+      )}
 
       <PendingReroute />
 

@@ -684,6 +684,58 @@ describe('onFix — off course and re-routing', () => {
     expect(REROUTE_MIN_GAP_MS).toBe(20_000)
   })
 
+  it('Re-route now plans at once, however long the back-off still has to run', async () => {
+    // Every route misses the boat, so it stays off course, as one pushed off
+    // its line by traffic does.
+    planRouteMock.mockImplementation(() => mkPlan([A, B, C]))
+    await navigating()
+    let t = T0
+    const tick = async (ms: number) => {
+      t += ms
+      vi.setSystemTime(t)
+      useTracker.setState({ fix: fixAt(off()) })
+      useNavigation.getState().onFix(fixAt(off()))
+      await settle()
+    }
+    await tick(0)
+    for (let i = 0; i < 40; i++) await tick(1_000)
+    // Two by now, at +10 s and +30 s: the next by itself is 91 s off.
+    expect(useNavigation.getState().reroutes).toBe(2)
+    const log = useNavigation.getState().rerouteLog
+    planRouteMock.mockClear()
+    await tick(5_000)
+    expect(planRouteMock).not.toHaveBeenCalled()
+
+    await useNavigation.getState().rerouteNow()
+    expect(planRouteMock).toHaveBeenCalledTimes(1)
+    expect(planRouteMock.mock.calls[0][0].from).toEqual({ lat: off().lat, lon: off().lon })
+    expect(useNavigation.getState().status).toBe('navigating')
+    // The crew's own neither brings the next automatic one forward nor puts
+    // it off: still 121 s after the first, at +131 s.
+    expect(useNavigation.getState().rerouteLog).toEqual(log)
+    while (t < T0 + 130_000) await tick(1_000)
+    expect(planRouteMock).toHaveBeenCalledTimes(1)
+    await tick(1_000)
+    expect(planRouteMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('Re-route now does nothing on the route, or with a re-route already being made or read', async () => {
+    await navigating()
+    planRouteMock.mockClear()
+    useNavigation.getState().onFix(fixAt(go(A, 0, 0.5)))
+    await useNavigation.getState().rerouteNow()
+    expect(planRouteMock).not.toHaveBeenCalled()
+
+    useNavigation.getState().onFix(fixAt(off()))
+    useNavigation.setState({ rerouting: true })
+    await useNavigation.getState().rerouteNow()
+    useNavigation.setState({ rerouting: false, pendingPlan: mkPlan([A, C]) })
+    await useNavigation.getState().rerouteNow()
+    useNavigation.setState({ pendingPlan: null, status: 'preview' })
+    await useNavigation.getState().rerouteNow()
+    expect(planRouteMock).not.toHaveBeenCalled()
+  })
+
   it('keeps steering the current route when a re-route finds nothing', async () => {
     await navigating()
     const before = useNavigation.getState().plan

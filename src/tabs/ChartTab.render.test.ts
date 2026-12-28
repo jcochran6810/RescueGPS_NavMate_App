@@ -256,6 +256,16 @@ describe('Chart tab, by navigation state', () => {
     expect(r.banner).toContain('WP 1 · 000°T · 0.50 NM')
   })
 
+  it('off the route: a button makes the new route now, unless one is being made or read', () => {
+    const off = { offCourseSince: Date.now() }
+    const BUTTON = '>Re-route now</button>'
+    expect(render('navigating', CHARTED, { offCourseSince: null }).tab).not.toContain(BUTTON)
+    expect(render('navigating', CHARTED, off).tab).toContain(BUTTON)
+    expect(render('navigating', CHARTED, { ...off, rerouting: true }).tab).not.toContain(BUTTON)
+    expect(render('navigating', CHARTED, { ...off, pendingPlan: BEST_EFFORT }).tab).not.toContain(BUTTON)
+    useNavigation.setState({ offCourseSince: null })
+  })
+
   it('arrived: says so, with Done (one button — the passage is over)', () => {
     const r = render('arrived', CHARTED)
     expect(r.tab).toContain('You have arrived at Datum')

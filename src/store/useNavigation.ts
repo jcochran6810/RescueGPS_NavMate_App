@@ -438,6 +438,12 @@ export interface NavigationState {
   setOrigin: (place: Place | null) => Promise<void>
   replan: (reason: ReplanReason) => Promise<void>
   /**
+   * The crew asks for the new route: off the line, without waiting for the
+   * back-off between automatic ones (`rerouteGapMs`), which can hold the next
+   * for up to two minutes. It neither counts as one of those nor delays them.
+   */
+  rerouteNow: () => Promise<void>
+  /**
    * Begin steering. False (with `error` set) when there is nothing safe to
    * start: no plan, a `none` plan, or a best-effort plan not yet confirmed —
    * or when the boat is away from a start chosen by hand, in which case the
@@ -2135,6 +2141,12 @@ export const useNavigation = create<NavigationState>()(
             if (boat && samePlannedFor(plannedFor, plannedForBoat(boat))) return
           }
           await runPlan(reason)
+        },
+
+        rerouteNow: async () => {
+          const s = get()
+          if (s.status !== 'navigating' || s.offCourseSince == null || s.rerouting || s.pendingPlan) return
+          await runPlan('retry', useTracker.getState().fix)
         },
 
         start: () => {
