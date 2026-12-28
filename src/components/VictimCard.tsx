@@ -49,7 +49,7 @@ export function VictimCard({ incidentId }: { incidentId: string }) {
   }, [incidentId, load])
 
   async function save(draft: VictimDraft) {
-    const { add, edit } = useVictims.getState()
+    const { add, edit, failed } = useVictims.getState()
     if (open === 'new') {
       if (victimIsEmpty(draft)) return
       if (!(await add(incidentId, [victimRow(draft, incidentId)]))) {
@@ -59,7 +59,9 @@ export function VictimCard({ incidentId }: { incidentId: string }) {
     } else if (open) {
       await edit(open, victimChanges(draftOf(open), draft))
     }
-    toast('Saved', 'success')
+    const refused = useVictims.getState().failed.slice(failed.length)
+    if (refused.length > 0) toast(refused[0].reason, 'error')
+    else toast('Saved', 'success')
   }
 
   return (

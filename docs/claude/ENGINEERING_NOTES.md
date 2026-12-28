@@ -71,6 +71,27 @@ The rules every session needs stayed in CLAUDE.md.
   the words for the crew, and `@track:` (GeoJSON, longitude first) as the line to
   steer. A track that cannot be read says so; it is never replaced by legs laid
   on the phone, which could be a different search.
+- **Two questions about who is signed in.** `currentUserId()` says whose phone
+  this is and is what a store asks before it *keeps* something: it answers from
+  the stored sign-in, also when that has run out of signal, and for 12 hours
+  (`KEEP_OPEN_MS`) after the server ended it. `signedInId()` says whom the server
+  accepts right now and is asked before anything is *sent or read*. Never use
+  `getSession()` in a store: out of signal it says nobody is there, and a read
+  without a sign-in comes back empty and wipes the list on the screen.
+- **One queue engine.** `src/lib/opQueue.ts` (`drain`) sends every queue. No
+  answer (`isNoAnswer`: no signal, a gateway page, a sign-in that ran out) keeps
+  the work for as long as it takes; only a refusal counts, and after three it is
+  set aside with its reason. A change that touched no row is a refusal: ask for
+  the row back and use `changedNothing`.
+- **Every kind of unsent work is in `KINDS` in `src/lib/unsent.ts`.** The badge in
+  the header, the sign-out warning, "Sync now" and the "Not accepted" cards read
+  that list and nothing else. A new store that queues adds itself there, or its
+  refused writes vanish without a word again.
+- **A record belongs to the crew that made it.** The database lets only that crew
+  or a team admin change it. `mayChange` hides what would be refused;
+  `src/lib/markers.ts` saves another crew's pick-up of a drift marker as a full
+  row of its own and shows both as one marker; `src/lib/adopt.ts` has each phone
+  put its own crew's earlier records on a search that was opened later.
 - **Icons are generated from two masters.** `brand/emblem.png` is the
   RescueGPS cross, `brand/logo.png` the whole logo with the wordmark. Both have
   their navy field knocked out to transparency, so the artwork takes the colour

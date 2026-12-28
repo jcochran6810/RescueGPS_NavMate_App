@@ -7,7 +7,7 @@
  *     recorded or put back in front while a slow write was on its way.
  *   - No answer (no signal, a server that is down): everything stays queued.
  *   - A refusal is tried MAX_ATTEMPTS times and then set aside in `failed`,
- *     with the reason, where the crew sees it (components/FailedSync).
+ *     with the reason, where the crew sees it (components/NotAccepted).
  *   - Writes to one row keep their order: what follows a row the server never
  *     got is set aside, or waits, with it.
  */

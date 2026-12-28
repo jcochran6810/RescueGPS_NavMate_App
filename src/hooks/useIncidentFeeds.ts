@@ -10,6 +10,7 @@ import { useSos } from '@/store/useSos'
 import { useHazards, visibleHazards } from '@/store/useHazards'
 import { useSearchAreas } from '@/store/useSearchAreas'
 import { useCatchPoints, visibleCatchPoints } from '@/store/useCatchPoints'
+import { useVictims } from '@/store/useVictims'
 import type { CatchPoint, FieldAssignment, FieldMessage, IncidentHazard, SearchArea } from '@/lib/command'
 import type { CommandLkp } from '@/store/useSearchAreas'
 
@@ -109,6 +110,8 @@ export function useIncidentFeeds(): void {
       void useHazards.getState().load(incidentId)
       void useSearchAreas.getState().load(incidentId)
       void useCatchPoints.getState().load(incidentId)
+      // On every screen: the survival clock runs for these people.
+      void useVictims.getState().load(incidentId)
     }
     loadAll()
     // A teammate on the team's search is put on it first (everything command

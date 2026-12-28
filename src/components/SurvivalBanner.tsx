@@ -93,11 +93,11 @@ export function SurvivalBanner() {
       <div className="mx-auto flex max-w-3xl items-center justify-between gap-2">
         <span className="font-semibold">
           {past
-            ? 'Past the survival estimate — keep searching'
+            ? 'Past the survival estimate. Keep searching'
             : `Survival window ${formatSurvivalMinutes(est.remainingMinutes)} left`}
+          {person.who && <span className="block text-[11px] font-normal">For {person.who}</span>}
         </span>
-        <span className="tnum min-w-0 text-right text-[11px] opacity-80">
-          {person.who ? `${person.who} · ` : ''}
+        <span className="tnum shrink-0 text-[11px] opacity-80">
           {fmt.temp(waterTempC)} ·{' '}
           {formatSurvivalMinutes(elapsedMinutes)} in ·{' '}
           {pfd === 'yes' ? 'PFD' : 'PFD unknown'}
