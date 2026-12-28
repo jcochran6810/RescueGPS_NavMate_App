@@ -309,6 +309,8 @@ describe('status vs outcome (contract C2)', () => {
     expect(incidentStatusLabel({ status: 'found_deceased' })).toBe(
       'Closed · Found deceased',
     )
+    // A word this version does not know is left out, never shown as "undefined".
+    expect(incidentStatusLabel({ status: 'closed', outcome: 'something_new' as never })).toBe('Closed')
     expect(incidentStatusLabel({ status: 'closed', outcome: null })).toBe('Closed')
     expect(incidentStatusLabel({ status: 'cancelled', outcome: null })).toBe('Cancelled')
     expect(incidentStatusLabel({ status: 'active' })).toBe('Active')

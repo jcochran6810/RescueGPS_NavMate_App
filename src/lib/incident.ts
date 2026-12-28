@@ -254,7 +254,7 @@ export function incidentStatusLabel(i: Pick<Incident, 'status' | 'outcome'>): st
     case 'cancelled':
       return 'Cancelled'
     default:
-      return n.outcome ? `Closed · ${OUTCOME_LABEL[n.outcome]}` : 'Closed'
+      return n.outcome && OUTCOME_LABEL[n.outcome] ? `Closed · ${OUTCOME_LABEL[n.outcome]}` : 'Closed'
   }
 }
 
