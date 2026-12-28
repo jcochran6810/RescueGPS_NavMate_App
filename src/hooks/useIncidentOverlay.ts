@@ -19,7 +19,7 @@ import { useSarRecords } from '@/store/useSarRecords'
 import { crewSos, type SosEvent } from '@/lib/sos'
 
 const NONE: SosEvent[] = []
-const clock = (t: string) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+const clock = (t: string) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
 
 /**
  * The command picture for the maps: search segments (this crew's bright,
