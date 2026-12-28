@@ -78,8 +78,16 @@ export function isOffline(error: unknown): boolean {
   )
 }
 
-/** The database had no time for it: nothing is wrong with what was sent. */
-const BUSY_CODES = new Set(['40001', '40P01', '53300', '55P03', '57014', '57P01', '57P02', '57P03'])
+/**
+ * The database could not do it just then: a lost connection (08), two writes
+ * at once (40), no room or connections (53), a lock or a time limit, a
+ * restart (57P), a broken disk (58), taking no writes. Nothing is wrong with
+ * what was sent.
+ */
+const BUSY_CODES = /^(08|40|53|57P|58)|^(25006|55P03|57014)$/
+
+/** The database and its API always give a code of their own with a refusal. */
+const HAS_CODE = /^([0-9A-Z]{5}|PGRST\d+)$/
 
 /**
  * No answer from the database, so nothing is known about what was sent: no
@@ -90,17 +98,21 @@ export function isNoAnswer(error: unknown, status?: number): boolean {
   if (!error) return false
   if (isOffline(error) || isTransient(error)) return true
   const code = String(asErrorish(error).code ?? '')
-  if (BUSY_CODES.has(code) || /^PGRST30\d$/.test(code)) return true
+  if (BUSY_CODES.test(code) || /^PGRST30\d$/.test(code)) return true
   if (status === undefined) return false
   if ([0, 401, 408, 429].includes(status)) return true
-  // From a gateway, not from the database, which always gives its own code.
-  return status >= 500 && !/^[0-9A-Z]{5}$/.test(code)
+  // From something in between: a gateway, a usage limit, a network that asks
+  // to be paid first.
+  return (status >= 500 || [402, 403, 407].includes(status)) && !HAS_CODE.test(code)
 }
 
 /** Said no by this app itself, e.g. the database changed nothing (`changedNothing`). */
 export class Refused extends Error {
   override name = 'Refused'
 }
+
+/** The database made no change, and gave no error. */
+class NothingChanged extends Refused {}
 
 /**
  * The database reports a change it does not allow as success with no rows.
@@ -110,7 +122,21 @@ export function changedNothing(
   answer: { error: unknown; data?: unknown },
   why: string,
 ): Refused | null {
-  return !answer.error && Array.isArray(answer.data) && answer.data.length === 0 ? new Refused(why) : null
+  return !answer.error && Array.isArray(answer.data) && answer.data.length === 0 ? new NothingChanged(why) : null
+}
+
+/**
+ * "Nothing changed" is also what the database tells a stranger, and that is
+ * what a phone is whose sign-in ran out a moment ago. So it is believed only
+ * the second time, from somebody signed in.
+ */
+export async function believed<A extends { error: unknown; status?: number }>(
+  send: () => PromiseLike<A>,
+  signedIn: () => Promise<boolean>,
+): Promise<A | { error: unknown; status: number }> {
+  const answer = await send()
+  if (!(answer.error instanceof NothingChanged)) return answer
+  return (await signedIn()) ? send() : { error: new Error('Signed out'), status: 401 }
 }
 
 /**
@@ -125,7 +151,7 @@ export function isRefusal(error: unknown, status?: number): boolean {
   if (error instanceof Refused) return true
   if (isNoAnswer(error, status)) return false
   const code = String(asErrorish(error).code ?? '')
-  if (/^[0-9A-Z]{5}$/.test(code) || /^PGRST\d+$/.test(code)) return true
+  if (HAS_CODE.test(code)) return true
   return status !== undefined && status >= 400 && status < 500
 }
 

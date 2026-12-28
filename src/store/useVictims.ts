@@ -27,7 +27,8 @@ import { isUnsentIncident } from '@/store/useIncidents'
  * searching from whether or not it has reached the server.
  */
 type PendingOp =
-  | { kind: 'create'; row: VictimRow; attempts?: number }
+  /** `blind`: entered before this phone had seen who is on the list. */
+  | { kind: 'create'; row: VictimRow; blind?: boolean; attempts?: number }
   /** Only what was changed: the row is shared with command. */
   | { kind: 'update'; id: string; incident_id: string; patch: Record<string, unknown>; attempts?: number }
 type FailedOp = Failed<PendingOp>
@@ -90,6 +91,8 @@ const read = (incidentId: string) =>
 
 /** Entered here, and it turned out command already had them under this id. */
 const became = new Map<string, string>()
+/** Everybody on the server's list who was entered on this phone, or corrected instead. */
+const entered = new Set<string>()
 
 const nameOf = (r: Record<string, unknown>) => String(r.name ?? '').trim().toLowerCase()
 
@@ -107,37 +110,43 @@ async function update(id: string, patch: Record<string, unknown>) {
 async function send(op: PendingOp) {
   if (op.kind === 'update') return update(op.id, op.patch)
   const { row } = op
-  if (useVictims.getState().people[row.incident_id] === undefined) {
-    // Entered before this phone had seen who is on the list. Command's wizard
-    // very often has the same person already: correct them, not add a second.
+  if (op.blind || useVictims.getState().people[row.incident_id] === undefined) {
+    // Command's wizard very often has the same person already: correct them,
+    // not add a second.
     const there = await read(row.incident_id)
     if (there.error) return { error: there.error, status: there.status }
     const rows = (there.data ?? []) as unknown as VictimRow[]
     const seen = (people: VictimRow[]) =>
       useVictims.setState((s) => ({ people: { ...s.people, [row.incident_id]: people } }))
     const name = nameOf(row)
+    // Not somebody this phone has entered or corrected already: whoever was
+    // entered next is another person.
+    const others = rows.filter((r) => !entered.has(r.id))
     const same =
-      rows.find((r) => name !== '' && nameOf(r) === name) ??
-      (rows.length === 1 && (name === '' || nameOf(rows[0]) === '') ? rows[0] : undefined)
+      others.find((r) => name !== '' && nameOf(r) === name) ??
+      (others.length === 1 && (name === '' || nameOf(others[0]) === '') ? others[0] : undefined)
     if (same) {
       const patch = victimUpdatePatch(draftOf(row), row.incident_id)
       const answer = await update(same.id, patch)
       if (!answer.error) {
         became.set(row.id, same.id)
+        entered.add(same.id)
         seen(rows.map((r) => (r.id === same.id ? { ...r, ...patch } : r)))
       }
       return answer
     }
     seen(rows)
-    if (rows.length > 0 && name === '') {
+    if (others.length > 0 && name === '') {
       return {
         error: new Refused(
-          `Command already has ${rows.length} people on this search. Correct one of them, or send again to add another person.`,
+          `Command already has ${others.length} people on this search. Correct one of them, or send again to add another person.`,
         ),
       }
     }
   }
-  return supabase.from('victims').upsert(row, { onConflict: 'id', ignoreDuplicates: true })
+  const answer = await supabase.from('victims').upsert(row, { onConflict: 'id', ignoreDuplicates: true })
+  if (!answer.error) entered.add(row.id)
+  return answer
 }
 
 export const useVictims = create<VictimState>()(
@@ -154,12 +163,14 @@ export const useVictims = create<VictimState>()(
         if (!uid || !takeOver(uid)) return false
         // 1 ms apart: the table's order (created_at) is the order entered.
         const base = Date.now()
+        const blind = !firstOnIt && get().people[incidentId] === undefined
         set({
           people: firstOnIt ? { ...get().people, [incidentId]: get().people[incidentId] ?? [] } : get().people,
           pending: [
             ...get().pending,
             ...rows.map((r, i): PendingOp => ({
               kind: 'create',
+              ...(blind ? { blind } : {}),
               row: { ...r, id: newId(), incident_id: incidentId, created_at: new Date(base + i).toISOString() },
             })),
           ],
@@ -175,7 +186,7 @@ export const useVictims = create<VictimState>()(
           // No id to correct by: sent as entered now, which looks them up first.
           const people = { ...get().people }
           delete people[incident_id]
-          set({ people, pending: [...get().pending, { kind: 'create', row: { ...person, ...patch, id: newId() } }] })
+          set({ people, pending: [...get().pending, { kind: 'create', blind: true, row: { ...person, ...patch, id: newId() } }] })
         } else {
           const id = became.get(person.id) ?? person.id
           set({ pending: [...get().pending, { kind: 'update', id, incident_id, patch }] })
@@ -228,13 +239,19 @@ export const useVictims = create<VictimState>()(
       retryFailed: async (which) => {
         const next = putBack<PendingOp>(get(), which)
         if (!next) return
-        set(next)
+        // Refused because of who is on the list, which the crew has now seen:
+        // sent again means another person.
+        const seen = new Set(get().failed.filter((f) => f.op.kind === 'create' && get().people[incidentOf(f.op)]).map((f) => rowOf(f.op)))
+        set({ ...next, pending: next.pending.map((p) => (p.kind === 'create' && seen.has(rowOf(p)) ? { ...p, blind: false } : p)) })
         await get().flush()
       },
 
       discardFailed: () => set(thrownAway<PendingOp>(get(), rowOf)),
 
-      clearLocal: () => set({ people: {}, pending: [], failed: [], ownerId: null }),
+      clearLocal: () => {
+        entered.clear()
+        set({ people: {}, pending: [], failed: [], ownerId: null })
+      },
     }),
     {
       name: 'navmate.victims.v1',

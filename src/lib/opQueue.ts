@@ -11,7 +11,7 @@
  *   - Writes to one row keep their order: what follows a row the server never
  *     got is set aside, or waits, with it.
  */
-import { isRefusal, refusalReason, Refused } from '@/lib/retry'
+import { believed, isRefusal, refusalReason, Refused } from '@/lib/retry'
 
 export const MAX_ATTEMPTS = 3
 
@@ -99,7 +99,7 @@ export async function drain<Op extends QueueOp>(q: Drain<Op>): Promise<boolean> 
       const sending = op
       let answer: SentAnswer
       try {
-        answer = await q.send(sending)
+        answer = await believed(() => q.send(sending), async () => (await q.signedInId()) === uid)
       } catch (error) {
         answer = { error }
       }

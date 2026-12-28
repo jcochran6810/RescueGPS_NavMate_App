@@ -48,7 +48,8 @@ beforeEach(() => {
   table = []
   localStorage.clear()
   useAuth.setState({ user: { id: ME } as never })
-  useVictims.setState({ people: {}, pending: [], failed: [], syncing: false, ownerId: ME })
+  useVictims.getState().clearLocal()
+  useVictims.setState({ syncing: false, ownerId: ME })
 })
 
 describe('several people on one search', () => {
@@ -121,6 +122,45 @@ describe('entered before this phone had seen who is on the list', () => {
     // The form was open on the phone's own copy meanwhile.
     await useVictims.getState().edit(local, { injuries: 'cut arm' })
     expect(table[1].injuries).toBe('cut arm')
+  })
+
+  it('two people entered one after the other, both already known to command: neither is added twice', async () => {
+    table = [row('1', 'Ana'), row('2', 'Ben'), row('3', 'Cy')]
+    await enter('Ben', { injuries: 'cut hand' })
+    await enter('Cy', { hair_color: 'grey' })
+    await load()
+    expect(table).toHaveLength(3)
+    expect(table).toMatchObject([{ name: 'Ana' }, { id: '2', injuries: 'cut hand' }, { id: '3', hair_color: 'grey' }])
+    expect(names()).toEqual(['Ana', 'Ben', 'Cy'])
+  })
+
+  it('the same person entered again by the next crew on this phone is still not added twice', async () => {
+    table = [row('1', 'Ana'), row('2', 'Ben')]
+    await enter('Ben')
+    await load()
+    useVictims.getState().clearLocal()
+    await enter('Ben', { hair_color: 'grey' })
+    await load()
+    expect(table).toHaveLength(2)
+    expect(table[1].hair_color).toBe('grey')
+  })
+
+  it('two people of one name stay two people', async () => {
+    table = [row('1', 'John')]
+    await enter('John')
+    await enter('John', { hair_color: 'red' })
+    await load()
+    expect(table).toHaveLength(2)
+    expect(table[1]).toMatchObject({ name: 'John', hair_color: 'red' })
+  })
+
+  it('one command knows and one without a name: the second is another person', async () => {
+    table = [row('1', 'Ana')]
+    await enter('Ana')
+    await enter('', { hair_color: 'red' })
+    await load()
+    expect(table).toHaveLength(2)
+    expect(table[0].hair_color).not.toBe('red')
   })
 
   it('somebody else is added', async () => {

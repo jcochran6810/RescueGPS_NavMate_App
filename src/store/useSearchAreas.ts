@@ -3,7 +3,7 @@ import { persist, createJSONStorage } from 'zustand/middleware'
 import { supabase, errorMessage } from '@/lib/supabase'
 import { currentUserId, signedInId } from '@/lib/currentUser'
 import { briefly } from '@/lib/opQueue'
-import { changedNothing, isRefusal, refusalReason, Refused } from '@/lib/retry'
+import { believed, changedNothing, isRefusal, refusalReason, Refused } from '@/lib/retry'
 import {
   commandLkp,
   riverSegmentPatch,
@@ -237,15 +237,20 @@ export const useSearchAreas = create<SearchAreaState>()(
             for (const m of get().pendingMarks) {
               // Only under the sign-in that made it.
               if (m.ownerId && m.ownerId !== uid) continue
-              const answer = await supabase.from('search_areas').update(m.patch).eq('id', m.areaId).select('id')
-              const error = changedNothing(answer, NOT_YOURS) ?? answer.error
+              const { error, status } = await believed(
+                async () => {
+                  const answer = await supabase.from('search_areas').update(m.patch).eq('id', m.areaId).select('id')
+                  return { error: changedNothing(answer, NOT_YOURS) ?? answer.error, status: answer.status }
+                },
+                async () => (await signedInId()) === uid,
+              )
               // By the mark itself: a newer one on the same segment stays.
               const change = (next: PendingMark[]) =>
                 set({ pendingMarks: get().pendingMarks.flatMap((x) => (x === m ? next : [x])) })
               if (!error) {
                 change([])
                 set({ failedMarks: get().failedMarks.filter((f) => f.mark.areaId !== m.areaId) })
-              } else if (!isRefusal(error, answer.status)) {
+              } else if (!isRefusal(error, status)) {
                 return
               } else if (!(error instanceof Refused) && m.attempts + 1 < MAX_MARK_ATTEMPTS) {
                 change([{ ...m, attempts: m.attempts + 1 }])

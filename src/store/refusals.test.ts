@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/supabase', async () => (await import('@/test/fakeServer')).supabaseModule())
 
 import { ME, server, type Asked, type Reply } from '@/test/fakeServer'
+import { supabase } from '@/lib/supabase'
 import { flushAll, startSyncLoop } from '@/lib/syncAll'
 import { useWaypoints } from './useWaypoints'
 import { useSarRecords } from './useSarRecords'
@@ -152,6 +153,11 @@ const NOT_ANSWERS: Record<string, () => Reply> = {
   'given up waiting': () => Object.assign(new Error('signal timed out'), { name: 'TimeoutError' }),
   'a gateway page (503)': () => ({ status: 503, body: '<html>upstream connect error</html>' }),
   'too many requests (429)': () => ({ status: 429, body: { message: 'Too many requests' } }),
+  'the usage limit of the service (402)': () => ({ status: 402, body: { message: 'exceed_egress_quota' } }),
+  'something in between says no (403)': () => ({ status: 403, body: '<html>Forbidden by the network</html>' }),
+  'the database is out of space': () => ({ status: 503, body: { code: '53100', message: 'could not extend file', details: null, hint: null } }),
+  'the database takes no writes for now': () => ({ status: 405, body: { code: '25006', message: 'cannot execute INSERT in a read-only transaction', details: null, hint: null } }),
+  'the database lost its connection': () => ({ status: 503, body: { code: '08006', message: 'connection failure', details: null, hint: null } }),
   'the sign-in ran out (401)': () => ({ status: 401, body: { code: 'PGRST301', message: 'JWT expired', details: null, hint: null } }),
 }
 
@@ -184,6 +190,38 @@ describe('a refusal', () => {
     expect(q.refused()).toEqual([])
     expect(q.waiting()).toEqual([])
     expect(q.sent()).toEqual(['a'])
+  })
+
+  it.each([
+    ['task steps', kinds['task steps']],
+    ['segment marks', kinds['segment marks']],
+  ])('%s: "nothing changed" is not believed from a phone whose sign-in ran out during the pass', async (_kind, q) => {
+    q.put('a')
+    const signedIn = vi.spyOn(supabase.auth, 'getSession')
+    server.answer = (a) => {
+      if (a.method !== 'PATCH') return undefined
+      // The database answers a stranger like this: accepted, no rows.
+      signedIn.mockResolvedValue({ data: { session: null }, error: null } as never)
+      return { status: 200, body: [] }
+    }
+    await q.flush()
+    signedIn.mockRestore()
+    expect(q.waiting()).toEqual(['a'])
+    expect(q.refused()).toEqual([])
+    server.answer = () => undefined
+    await q.flush()
+    expect(q.waiting()).toEqual([])
+    expect(q.refused()).toEqual([])
+  })
+
+  it('"nothing changed" once, because the sign-in was just being renewed, is asked again', async () => {
+    const q = kinds['task steps']
+    q.put('a')
+    let asked = 0
+    server.answer = (a) => (a.method === 'PATCH' && asked++ === 0 ? { status: 200, body: [] } : undefined)
+    await q.flush()
+    expect(q.waiting()).toEqual([])
+    expect(q.refused()).toEqual([])
   })
 
   it('a read receipt command refused is kept too', async () => {
