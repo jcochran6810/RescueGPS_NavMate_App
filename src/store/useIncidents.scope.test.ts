@@ -47,6 +47,7 @@ function incident(over: Partial<Incident>): Incident {
 const calls: { table: string; method: string; args: unknown[] }[] = []
 let incidentRows: Incident[] = []
 let joinedRow: Incident | null = null
+let joinedError: unknown = null
 const rpcCalls: { name: string; args: unknown }[] = []
 let rpcAnswer: unknown = 'joined'
 
@@ -57,7 +58,7 @@ function builder(table: string) {
     return chain
   }
   for (const m of ['select', 'eq', 'or', 'not', 'order', 'is']) chain[m] = record(m)
-  chain.maybeSingle = () => Promise.resolve({ data: joinedRow, error: null })
+  chain.maybeSingle = () => Promise.resolve({ data: joinedRow, error: joinedError })
   chain.then = (resolve: (v: unknown) => unknown) =>
     Promise.resolve(
       table === 'team_members'
@@ -90,6 +91,7 @@ beforeEach(() => {
   rpcAnswer = 'joined'
   incidentRows = []
   joinedRow = null
+  joinedError = null
   vi.stubGlobal('navigator', { onLine: true })
   useTeams.setState({ activeTeamId: TEAM, teams: [] })
   useIncidents.setState({
@@ -122,6 +124,20 @@ describe('incident load scope', () => {
     useIncidents.setState({ currentIncidentId: joined.id })
     await useIncidents.getState().load()
     expect(useIncidents.getState().activeIncident(null)?.id).toBe(joined.id)
+  })
+
+  it('stays on the search it joined when the signal drops between the two reads', async () => {
+    // Losing it for a moment would end the pattern being steered on it.
+    const joined = incident({ client_id: crypto.randomUUID(), created_by: OTHER })
+    const team = incident({ created_at: '2026-10-02T05:00:00.000Z' })
+    incidentRows = [team]
+    joinedError = { message: 'Failed to fetch' }
+    useIncidents.setState({ cache: [joined, team], currentIncidentId: joined.id })
+    const seen: (string | undefined)[] = []
+    const stop = useIncidents.subscribe((s) => seen.push(s.activeIncident(TEAM)?.id))
+    await useIncidents.getState().load()
+    stop()
+    expect(new Set(seen)).toEqual(new Set([joined.id]))
   })
 })
 

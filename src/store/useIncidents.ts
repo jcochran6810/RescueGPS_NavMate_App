@@ -391,6 +391,9 @@ export const useIncidents = create<IncidentState>()(
                 rows = [normalizeIncident(joined.data as Incident), ...rows]
               } else if (!joined.error) {
                 tellGone(current)
+              } else {
+                // No answer is not "gone": they are still on it.
+                rows = [...get().cache.filter((i) => i.id === current), ...rows]
               }
             }
             set({ cache: rows })
