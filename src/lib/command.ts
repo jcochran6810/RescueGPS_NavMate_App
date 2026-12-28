@@ -623,6 +623,7 @@ export const CATCH_POINT_LABEL: Record<string, string> = {
 }
 
 export const CATCH_POINT_COLOR = '#f97316'
+export const CLUE_COLOR = '#e879f9'
 
 /* -------------------------------------------------------------------------
  * River segments (command's Narrow Water Search, NW4)
@@ -825,6 +826,8 @@ export interface MapIncidentLayer {
   lkp: (LatLon & { label: string }) | null
   /** Catch points (NW5): crews' and command's, drawn as diamonds. */
   catchPoints?: { id: string; lat: number; lon: number; label: string }[]
+  /** What was found, by any crew on this search. */
+  clues?: { id: string; lat: number; lon: number; label: string }[]
 }
 
 export interface LabelUnits {
@@ -864,6 +867,7 @@ export function buildIncidentLayer(input: {
   catchPoints?: CatchPoint[]
   /** Crews that have sent an SOS and not taken it back, with where they were. */
   sos?: { id: string; lat: number; lon: number; accuracyM: number | null; label: string }[]
+  clues?: { id: string; lat: number | null; lon: number | null; label: string }[]
   /** The crew's own units, for the labels. */
   fmt?: LabelUnits
 }): MapIncidentLayer {
@@ -929,5 +933,9 @@ export function buildIncidentLayer(input: {
         lon: p.lng,
         label: p.label?.trim() || CATCH_POINT_LABEL[p.kind] || 'Catch point',
       })),
+    clues: (input.clues ?? []).flatMap((c) => {
+      const at = validPoint(c.lat, c.lon)
+      return at ? [{ id: c.id, ...at, label: c.label }] : []
+    }),
   }
 }

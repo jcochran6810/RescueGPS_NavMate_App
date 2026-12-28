@@ -26,6 +26,8 @@ import {
   type SearchLkp,
 } from '@/lib/searchDatum'
 import { toDD, toDMS } from '@/lib/coords'
+import { CLUE_LABEL } from '@/lib/otherCrews'
+import { OtherCrews } from '@/components/OtherCrews'
 import { CoordInput } from '@/components/CoordInput'
 import { confirmFar, fixErrorNM } from '@/lib/positionCheck'
 import { describeFix, sayFixLoaded } from '@/lib/sayFix'
@@ -68,6 +70,7 @@ import type {
   EnvironmentPayload,
   Fix,
   LkpPayload,
+  SarKind,
   SarRecord,
 } from '@/lib/types'
 
@@ -79,6 +82,9 @@ import type {
  * coverage is precisely the one that must not be lost — and everything is
  * shaped to feed RescueGPS's drift engine when the unit is back in coverage.
  */
+const CLUES: SarKind[] = ['clue']
+const NOT_CLUES: SarKind[] = ['lkp', 'environment', 'drift_marker']
+
 const TITLES: Record<'incident' | 'datum' | 'clues', { title: string; blurb: string }> = {
   incident: {
     title: 'Incident',
@@ -433,58 +439,63 @@ export function DatumTab({
             clues={clues}
             onNavigate={onNavigate}
           />
+
+          <OtherCrews kinds={NOT_CLUES} />
         </>
       )}
 
       {section === 'clues' && (
-        <ClueCard
-          clues={clues}
-          onLog={async (clueType, note, photo) => {
-            const fix = await once()
-            const time = fix ? new Date(fix.timestamp).toISOString() : new Date().toISOString()
-            // The clue → evidence contract (N11): type, description and an
-            // optional photograph, in these keys. The text also stays in
-            // `note`, where everything else in NavMate keeps it.
-            const payload: CluePayload = {
-              clue_type: clueType,
-              ...(note ? { description: note } : {}),
-              ...(fix ? { accuracy_m: fix.accuracy } : {}),
-            }
-            const quality = fix ? describeFix(fix) : null
-            const created = await createRecord({
-              kind: 'clue',
-              lat: fix?.lat ?? null,
-              lon: fix?.lon ?? null,
-              recorded_at: time,
-              payload,
-              note,
-              team_id: activeTeamId,
-              incident_id: incident?.id ?? null,
-            })
-            let photoNote = ''
-            if (created && photo) {
-              const path = await useSarRecords.getState().attachPhoto(created.id, photo)
-              photoNote =
-                path === 'queued'
-                  ? '. Photo kept on this phone, it sends when there is signal'
-                  : path
-                    ? ' and photo'
-                    : '. The photo could not be kept'
-            }
-            toast(
-              created
-                ? (fix
-                    ? 'Clue logged with position' + (quality?.ok ? '' : ` (${quality?.note})`)
-                    : 'Clue logged with no position: there is no GPS fix') + photoNote
-                : 'Could not log the clue',
-              created ? 'success' : 'error',
-            )
-          }}
-          onRemove={async (id) => {
-            await removeRecord(id)
-            toast('Clue removed')
-          }}
-        />
+        <>
+          <ClueCard
+            clues={clues}
+            onLog={async (clueType, note, photo) => {
+              const fix = await once()
+              const time = fix ? new Date(fix.timestamp).toISOString() : new Date().toISOString()
+              // The clue → evidence contract (N11): type, description and an
+              // optional photograph, in these keys. The text also stays in
+              // `note`, where everything else in NavMate keeps it.
+              const payload: CluePayload = {
+                clue_type: clueType,
+                ...(note ? { description: note } : {}),
+                ...(fix ? { accuracy_m: fix.accuracy } : {}),
+              }
+              const quality = fix ? describeFix(fix) : null
+              const created = await createRecord({
+                kind: 'clue',
+                lat: fix?.lat ?? null,
+                lon: fix?.lon ?? null,
+                recorded_at: time,
+                payload,
+                note,
+                team_id: activeTeamId,
+                incident_id: incident?.id ?? null,
+              })
+              let photoNote = ''
+              if (created && photo) {
+                const path = await useSarRecords.getState().attachPhoto(created.id, photo)
+                photoNote =
+                  path === 'queued'
+                    ? '. Photo kept on this phone, it sends when there is signal'
+                    : path
+                      ? ' and photo'
+                      : '. The photo could not be kept'
+              }
+              toast(
+                created
+                  ? (fix
+                      ? 'Clue logged with position' + (quality?.ok ? '' : ` (${quality?.note})`)
+                      : 'Clue logged with no position: there is no GPS fix') + photoNote
+                  : 'Could not log the clue',
+                created ? 'success' : 'error',
+              )
+            }}
+            onRemove={async (id) => {
+              await removeRecord(id)
+              toast('Clue removed')
+            }}
+          />
+          <OtherCrews kinds={CLUES} />
+        </>
       )}
 
       <NextStep current={section} />
@@ -1615,15 +1626,7 @@ function DriftSteps({ steps }: { steps: DatumStep[] }) {
  * Clues
  * ---------------------------------------------------------------------- */
 
-const CLUE_TYPES: { id: CluePayload['clue_type']; label: string }[] = [
-  { id: 'debris', label: 'Debris' },
-  { id: 'clothing', label: 'Clothing' },
-  { id: 'vessel', label: 'Vessel' },
-  { id: 'life_jacket', label: 'Life jacket' },
-  { id: 'personal_item', label: 'Personal item' },
-  { id: 'fuel_sheen', label: 'Fuel sheen' },
-  { id: 'other', label: 'Other' },
-]
+const CLUE_TYPES = Object.entries(CLUE_LABEL) as [CluePayload['clue_type'], string][]
 
 function ClueCard({
   clues,
@@ -1663,9 +1666,9 @@ function ClueCard({
           className="min-h-11 w-32 shrink-0 rounded-xl border border-white/10 bg-navy-950/60 px-3 text-slate-100 focus:border-sky-400/60 focus:outline-none"
           aria-label="Clue type"
         >
-          {CLUE_TYPES.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.label}
+          {CLUE_TYPES.map(([id, label]) => (
+            <option key={id} value={id}>
+              {label}
             </option>
           ))}
         </select>
@@ -1718,7 +1721,7 @@ function ClueCard({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-slate-100">
-                    {CLUE_TYPES.find((t) => t.id === p.clue_type)?.label ?? p.clue_type}
+                    {CLUE_LABEL[p.clue_type] ?? p.clue_type}
                   </span>
                   <div className="flex items-center gap-2">
                     <span className="text-xs text-slate-400">

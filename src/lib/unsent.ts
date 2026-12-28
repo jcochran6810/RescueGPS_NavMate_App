@@ -4,6 +4,7 @@
  * about it, so none of them can call the work "sent" while part of it is not.
  */
 import { onPhotosChange, photosWaiting } from '@/lib/photoStash'
+import { KIND_LABEL } from '@/lib/otherCrews'
 import { wasNoAnswer } from '@/lib/retry'
 import { personName } from '@/lib/victim'
 import { useAssignments } from '@/store/useAssignments'
@@ -42,7 +43,6 @@ const quoted = (s: string) => `"${s.length > 40 ? `${s.slice(0, 40)}...` : s}"`
 const incidentName = (id: string) =>
   useIncidents.getState().visible().find((i) => i.id === id)?.incident_number ?? 'a search'
 const RECUT = 'Command has cut this water into new segments since. Tell command by radio what you searched, and mark the new segment.'
-const RECORD = { lkp: 'Last known position', clue: 'Clue', drift_marker: 'Drift marker', environment: 'Conditions' }
 
 /** In the order they are sent: an incident before what belongs to it. */
 const KINDS: Record<string, Kind> = {
@@ -102,7 +102,7 @@ const KINDS: Record<string, Kind> = {
       const { failed, visible } = useSarRecords.getState()
       return failed.map(({ op, reason }) => {
         const r = op.kind === 'create' ? op.record : visible().find((x) => x.id === op.id)
-        const name = r ? RECORD[r.kind] : 'Record'
+        const name = r ? KIND_LABEL[r.kind] : 'Record'
         return { what: op.kind === 'create' ? name : `${name}: ${op.kind === 'delete' ? 'removal' : 'change'}`, reason }
       })
     },

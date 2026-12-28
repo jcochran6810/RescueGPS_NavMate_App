@@ -24,7 +24,7 @@ import {
 import type { PathMarker } from '@/components/TrackPath'
 import { AlertBanner } from '@/components/AlertBanner'
 import { SosBanner, SosButton } from '@/components/Sos'
-import { CATCH_POINT_COLOR, type MapIncidentLayer } from '@/lib/command'
+import { CATCH_POINT_COLOR, CLUE_COLOR, type MapIncidentLayer } from '@/lib/command'
 import { formatPosition } from '@/lib/coords'
 import {
   alongForward,
@@ -1315,28 +1315,25 @@ export function SatelliteMap({
               )
             })}
 
-          {incident?.catchPoints?.map((cp) => {
-            // Catch points (NW5): a small orange diamond, labelled.
-            const p = project(cp.lat, cp.lon)
+          {/* Catch points (NW5): a small orange diamond. Clues: a small square. Both labelled. */}
+          {[
+            ...(incident?.catchPoints ?? []).map((c) => ({ ...c, id: `catch:${c.id}`, color: CATCH_POINT_COLOR, d: 'M0,-5 L5,0 L0,5 L-5,0 Z' })),
+            ...(incident?.clues ?? []).map((c) => ({ ...c, id: `clue:${c.id}`, color: CLUE_COLOR, d: 'M-4,-4 H4 V4 H-4 Z' })),
+          ].map((c) => {
+            const p = project(c.lat, c.lon)
             if (p.x < -200 || p.x > w + 200 || p.y < -200 || p.y > h + 200) return null
             return (
-              <g key={`catch:${cp.id}`}>
-                <path
-                  d="M0,-5 L5,0 L0,5 L-5,0 Z"
-                  fill={CATCH_POINT_COLOR}
-                  stroke="#06131f"
-                  strokeWidth="1"
-                  transform={`translate(${p.x} ${p.y})`}
-                />
+              <g key={c.id}>
+                <path d={c.d} fill={c.color} stroke="#06131f" strokeWidth="1" transform={`translate(${p.x} ${p.y})`} />
                 <text
                   x={p.x + 8}
                   y={p.y + 4}
                   transform={rot === 0 ? undefined : `rotate(${rot} ${p.x + 8} ${p.y + 4})`}
                   className="text-[10px] font-semibold"
-                  fill={CATCH_POINT_COLOR}
+                  fill={c.color}
                   style={{ paintOrder: 'stroke', stroke: '#06131f', strokeWidth: 3 }}
                 >
-                  {cp.label}
+                  {c.label}
                 </text>
               </g>
             )
