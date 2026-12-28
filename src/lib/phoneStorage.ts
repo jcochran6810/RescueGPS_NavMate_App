@@ -48,10 +48,12 @@ const PER_SEARCH: Record<string, string[]> = {
   'navmate.hazards.v1': ['byIncident'],
   'navmate.catchpoints.v1': ['byIncident'],
   'navmate.searchareas.v1': ['byIncident', 'lkpByIncident'],
+  'navmate.commandconditions.v1': ['byIncident'],
+  'navmate.ownunit.v1': ['units'],
   'navmate.victims.v1': ['people'],
 }
 /** Every list the server has too. Never `pending`, `outbox`, `failed`, `queue`, `receipts` or the like. */
-const COPIES = ['cache', 'byIncident', 'lkpByIncident', 'people', 'stations']
+const COPIES = ['cache', 'byIncident', 'lkpByIncident', 'people', 'units', 'stations']
 
 type Kept = { state?: Record<string, unknown> }
 function parsed(raw: string | null | undefined): Kept | null {

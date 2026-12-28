@@ -3,6 +3,7 @@ import { persist, createJSONStorage } from 'zustand/middleware'
 import { phoneStorage } from '@/lib/phoneStorage'
 import { supabase, errorMessage } from '@/lib/supabase'
 import { applyTrackRow, isMine, type UnitPosition } from '@/lib/command'
+import { batteryPct } from '@/lib/battery'
 import { currentUserId, signedInId } from '@/lib/currentUser'
 import { isIncidentGone, isRefusal, refusalReason } from '@/lib/retry'
 import { useAssignments, withPendingStatus } from '@/store/useAssignments'
@@ -83,6 +84,8 @@ interface Queued {
   altitude_m: number | null
   recorded_at: string
   provider: string
+  /** Left out when the phone does not say. */
+  battery_pct?: number
   /** The search assignment being searched at this fix. */
   assignment_id?: string | null
   /**
@@ -200,6 +203,7 @@ export const useIncidentShare = create<ShareState>()(
         const uid = await currentUserId()
         if (!uid) return
 
+        const battery = await batteryPct()
         const recordedAt = new Date(fix.timestamp).toISOString()
         const unitId = get().unitOwner === uid ? (get().unitIds[incidentId] ?? null) : null
         const doing = searchingNow(incidentId, uid, unitId)
@@ -222,6 +226,7 @@ export const useIncidentShare = create<ShareState>()(
           altitude_m: fix.altitude,
           recorded_at: recordedAt,
           provider: 'navmate',
+          ...(battery === null ? {} : { battery_pct: battery }),
           ...(Object.keys(extras).length > 0 ? { extras } : {}),
         }
 

@@ -5,6 +5,7 @@ import { useIncidents } from '@/store/useIncidents'
 import { useTeams } from '@/store/useTeams'
 import { useIncidentShare } from '@/store/useIncidentShare'
 import { useAssignments, withPendingStatus } from '@/store/useAssignments'
+import { useOwnUnit } from '@/store/useOwnUnit'
 import { useMessages, visibleMessages } from '@/store/useMessages'
 import { useSos } from '@/store/useSos'
 import { useHazards, visibleHazards } from '@/store/useHazards'
@@ -159,6 +160,13 @@ export function useIncidentFeeds(): void {
       for (const f of off) f()
     }
   }, [incidentId])
+
+  // This crew's own unit: command can send it home, or have it wrong.
+  useEffect(() => {
+    if (!incidentId || !unitId) return
+    void useOwnUnit.getState().load(incidentId, unitId)
+    return useOwnUnit.getState().subscribe(incidentId, unitId)
+  }, [incidentId, unitId])
 
   // Delivered on receipt: every message that reaches this phone says so.
   const cached = useMessages((s) => (incidentId ? s.byIncident[incidentId] : undefined))

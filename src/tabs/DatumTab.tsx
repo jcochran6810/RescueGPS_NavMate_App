@@ -55,6 +55,7 @@ import { NotAccepted } from '@/components/NotAccepted'
 import { useMayChange } from '@/hooks/useMayChange'
 import { currentMarkers, ownMarkerRow } from '@/lib/markers'
 import { IncidentCard } from '@/components/IncidentCard'
+import { OwnUnitCard } from '@/components/OwnUnitCard'
 import { AssignmentsCard } from '@/components/AssignmentsCard'
 import { RiverSegmentsCard } from '@/components/RiverSegmentsCard'
 import { SearchReportsCard } from '@/components/SearchReportForm'
@@ -186,6 +187,8 @@ export function DatumTab({
               renders nothing off an incident. */}
 
           <AssignmentsCard />
+
+          <OwnUnitCard />
 
           <RiverSegmentsCard />
 

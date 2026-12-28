@@ -15,6 +15,7 @@ import { useIncidents } from '@/store/useIncidents'
 import { useIncidentShare } from '@/store/useIncidentShare'
 import { useJoinRequests } from '@/store/useJoinRequests'
 import { useMessages } from '@/store/useMessages'
+import { UNIT_STATUS_LABEL, UNIT_TYPE_LABEL, useOwnUnit, type UnitPatch } from '@/store/useOwnUnit'
 import { useSarRecords } from '@/store/useSarRecords'
 import { useSearchAreas } from '@/store/useSearchAreas'
 import { useSearchReports } from '@/store/useSearchReports'
@@ -42,6 +43,8 @@ interface Kind {
 const quoted = (s: string) => `"${s.length > 40 ? `${s.slice(0, 40)}...` : s}"`
 const incidentName = (id: string) =>
   useIncidents.getState().visible().find((i) => i.id === id)?.incident_number ?? 'a search'
+const unitChange = ({ status, resource_type, endurance_hrs }: UnitPatch) =>
+  `Your unit: ${status ? UNIT_STATUS_LABEL[status] : resource_type ? UNIT_TYPE_LABEL[resource_type] : `${endurance_hrs ?? 'no'} hours`}`
 const RECUT = 'Command has cut this water into new segments since. Tell command by radio what you searched, and mark the new segment.'
 
 /** In the order they are sent: an incident before what belongs to it. */
@@ -192,6 +195,13 @@ const KINDS: Record<string, Kind> = {
     },
     retry: (which) => useVessels.getState().retryFailed(which),
     discard: () => useVessels.getState().discardFailed(),
+  },
+  'unit updates': {
+    store: useOwnUnit,
+    waiting: () => useOwnUnit.getState().pending.length,
+    refused: () => useOwnUnit.getState().failed.map(({ op, reason }) => ({ what: unitChange(op.patch), reason })),
+    retry: (which) => useOwnUnit.getState().retryFailed(which),
+    discard: () => useOwnUnit.getState().discardFailed(),
   },
   'join passwords': {
     store: useJoinRequests,

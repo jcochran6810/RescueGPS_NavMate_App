@@ -22,6 +22,7 @@ import { useWaypoints } from '@/store/useWaypoints'
 import { useSarRecords } from '@/store/useSarRecords'
 import { useVessels } from '@/store/useVessels'
 import { useAssignments } from '@/store/useAssignments'
+import { useOwnUnit } from '@/store/useOwnUnit'
 import { useJoinRequests } from '@/store/useJoinRequests'
 import { useMessages } from '@/store/useMessages'
 import { useHazards } from '@/store/useHazards'
@@ -91,6 +92,7 @@ function flushQueues(): Promise<void> {
       quietly(() => useSarRecords.getState().flush()),
       quietly(() => useVessels.getState().flush()),
       quietly(() => useAssignments.getState().flush()),
+      quietly(() => useOwnUnit.getState().flush()),
       quietly(() => useMessages.getState().flush()),
       quietly(() => useHazards.getState().flush()),
       quietly(() => useCatchPoints.getState().flush()),
