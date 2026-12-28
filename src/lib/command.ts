@@ -804,11 +804,11 @@ export function applyTrackRow<T extends UnitPosition>(
 
 /** What a map draws of the command picture. Plain positions, `lon`. */
 export interface MapIncidentLayer {
-  /** Search segments and search areas, outline only. */
+  /** Search segments, search areas and command's drift areas, outline only. */
   areas: {
     id: string
     ring: LatLon[]
-    kind: 'assignment' | 'search_area'
+    kind: 'assignment' | 'search_area' | 'drift'
     /** Tasked to this crew — drawn bright; everyone else's dimmed. */
     mine: boolean
     label: string
@@ -851,6 +851,10 @@ export function assignmentLabel(
   return parts.join(' · ')
 }
 
+/** The corners of a shape whatever corner it starts at, to about a metre. */
+const outline = (ring: LatLon[] | null): string | null =>
+  ring && [...new Set(ring.map((p) => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`))].sort().join(' ')
+
 /**
  * Turn the command rows into shapes. Anything that cannot be drawn honestly
  * — an unreadable polygon, a hazard with no position, one that has expired —
@@ -868,24 +872,25 @@ export function buildIncidentLayer(input: {
   /** Crews that have sent an SOS and not taken it back, with where they were. */
   sos?: { id: string; lat: number; lon: number; accuracyM: number | null; label: string }[]
   clues?: { id: string; lat: number | null; lon: number | null; label: string }[]
+  /** Command's drift run at this hour (lib/driftAreas). */
+  drift?: { id: string; ring: LatLon[]; label: string }[]
   /** The crew's own units, for the labels. */
   fmt?: LabelUnits
 }): MapIncidentLayer {
-  const areas: MapIncidentLayer['areas'] = []
+  // First, so everything else is drawn over them.
+  const areas: MapIncidentLayer['areas'] = (input.drift ?? []).map((d) => ({ ...d, kind: 'drift', mine: false }))
+  const given = new Set(input.assignments.filter((a) => a.status !== 'cancelled').map((a) => outline(parsePolygon(a.segment_geom))))
+  const done = new Map<string | null, string>()
   for (const a of liveSearchAreas(input.areas)) {
     const ring = searchAreaRing(a)
     if (ring) {
-      areas.push({
-        id: `area:${a.id}`,
-        ring,
-        kind: 'search_area',
-        mine: false,
-        label:
-          (a.name?.trim() || 'Search area') +
-          (a.source === RIVER_SEGMENT_SOURCE && a.status && a.status !== 'pending'
-            ? ` · ${RIVER_SEGMENT_STATUS_LABEL[a.status] ?? a.status}`
-            : ''),
-      })
+      const status = a.status && a.status !== 'pending' ? ` · ${RIVER_SEGMENT_STATUS_LABEL[a.status] ?? a.status}` : ''
+      // The same water as a task: drawn once, as the task.
+      if (given.has(outline(ring))) {
+        done.set(outline(ring), status)
+        continue
+      }
+      areas.push({ id: `area:${a.id}`, ring, kind: 'search_area', mine: false, label: (a.name?.trim() || 'Search area') + status })
     }
   }
   const tracks: NonNullable<MapIncidentLayer['tracks']> = []
@@ -900,7 +905,7 @@ export function buildIncidentLayer(input: {
         ring,
         kind: 'assignment',
         mine,
-        label: assignmentLabel(a, input.fmt),
+        label: assignmentLabel(a, input.fmt) + (done.get(outline(ring)) ?? ''),
       })
     }
   }

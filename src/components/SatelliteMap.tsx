@@ -1211,7 +1211,9 @@ export function SatelliteMap({
                   .join(' ') + ' Z'
               const first = project(a.ring[0].lat, a.ring[0].lon)
               const tone =
-                a.kind === 'search_area'
+                a.kind === 'drift'
+                  ? 'stroke-orange-300 fill-orange-400/10'
+                  : a.kind === 'search_area'
                   ? 'stroke-violet-300 fill-violet-400/5'
                   : a.mine
                     ? 'stroke-sky-300 fill-sky-400/15'
@@ -1222,7 +1224,7 @@ export function SatelliteMap({
                     d={d}
                     className={tone}
                     strokeWidth={a.mine ? 2 : 1.25}
-                    strokeDasharray={a.kind === 'search_area' ? '3 3' : a.mine ? undefined : '5 4'}
+                    strokeDasharray={a.kind === 'drift' ? '1 4' : a.kind === 'search_area' ? '3 3' : a.mine ? undefined : '5 4'}
                     strokeLinejoin="round"
                   />
                   <text
@@ -1231,7 +1233,9 @@ export function SatelliteMap({
                     transform={rot === 0 ? undefined : `rotate(${rot} ${first.x + 4} ${first.y - 4})`}
                     className={
                       'text-[10px] font-semibold ' +
-                      (a.kind === 'search_area'
+                      (a.kind === 'drift'
+                        ? 'fill-orange-200'
+                        : a.kind === 'search_area'
                         ? 'fill-violet-200'
                         : a.mine
                           ? 'fill-sky-100'

@@ -44,6 +44,7 @@ import { toDD } from '@/lib/coords'
 import { projectPosition } from '@/lib/sar'
 import type { EnvironmentPayload, Incident, LkpPayload, SarRecord } from '@/lib/types'
 import { useAuth } from '@/store/useAuth'
+import { useCommandDrift } from '@/store/useCommandDrift'
 import { useCommandConditions } from '@/store/useCommandConditions'
 import { useIncidents } from '@/store/useIncidents'
 import { useSarRecords } from '@/store/useSarRecords'
@@ -395,6 +396,24 @@ describe('one survival clock', () => {
     hours(14, { water_temp_f: 60 })
     expect(strip()).toBe('')
     useCommandConditions.setState({ byIncident: {} })
+  })
+
+  it('says what the drift areas from command are, and when they no longer hold', () => {
+    const clockOf = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+    const publish = (over: object) => useCommandDrift.setState({ byIncident: { inc: {
+      run_id: 'r', run_at: iso(NOW - H), lkp: { lat: 29, lng: -94, time: iso(NOW - 2 * H) },
+      hours: [{ at: iso(NOW), areas: [{ pct: 50, ring: [[-94, 29], [-93.9, 29], [-93.9, 29.1]] }] }], ...over,
+    } } })
+    put([], incident({ lkp_lat: 29, lkp_lng: -94, lkp_time: iso(NOW - 2 * H) }))
+    expect(datumScreen()).toContain('Command has sent none for this search')
+    publish({})
+    expect(datumScreen()).toContain(`On the map for ${clockOf(NOW)}: the 50% area holds 50 of every 100`)
+    expect(datumScreen()).not.toContain('Out of date')
+    useSearchAreas.setState({ lkpByIncident: { inc: { lat: 29.2, lon: -94, time: iso(NOW - 2 * H), source: null } } })
+    expect(datumScreen()).toContain('Out of date: the last known position has been changed')
+    publish({ hours: [{ at: iso(NOW - 9 * H), areas: [{ pct: 50, ring: [[-94, 29], [-93.9, 29], [-93.9, 29.1]] }] }] })
+    expect(datumScreen()).toContain('not now. Nothing is drawn.')
+    useCommandDrift.setState({ byIncident: {} })
   })
 
   it('without a water temperature the box to type it stays, with its own Save', () => {

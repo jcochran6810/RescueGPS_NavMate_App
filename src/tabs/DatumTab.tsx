@@ -27,6 +27,7 @@ import {
 } from '@/lib/searchDatum'
 import { toDD, toDMS } from '@/lib/coords'
 import { CLUE_LABEL } from '@/lib/otherCrews'
+import { DriftRunCard } from '@/components/DriftRunCard'
 import { CommandConditionsCard } from '@/components/CommandConditionsCard'
 import { OtherCrews } from '@/components/OtherCrews'
 import { CoordInput } from '@/components/CoordInput'
@@ -443,6 +444,8 @@ export function DatumTab({
             clues={clues}
             onNavigate={onNavigate}
           />
+
+          <DriftRunCard incidentId={incident?.id ?? null} />
 
           <CommandConditionsCard incidentId={incident?.id ?? null} />
 

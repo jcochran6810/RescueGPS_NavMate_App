@@ -49,6 +49,7 @@ const PER_SEARCH: Record<string, string[]> = {
   'navmate.catchpoints.v1': ['byIncident'],
   'navmate.searchareas.v1': ['byIncident', 'lkpByIncident'],
   'navmate.commandconditions.v1': ['byIncident'],
+  'navmate.commanddrift.v1': ['byIncident'],
   'navmate.ownunit.v1': ['units'],
   'navmate.victims.v1': ['people'],
 }

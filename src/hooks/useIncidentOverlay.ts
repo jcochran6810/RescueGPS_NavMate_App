@@ -8,6 +8,7 @@ import {
   useIncidentMessages,
   useIncidentSearchPicture,
 } from '@/hooks/useIncidentFeeds'
+import { useDriftRun } from '@/hooks/useDriftRun'
 import { useNow } from '@/hooks/useNow'
 import { useFormat } from '@/hooks/useFormat'
 import { unitName, useIncidentShare } from '@/store/useIncidentShare'
@@ -36,6 +37,7 @@ export function useIncidentOverlay(): MapIncidentLayer | null {
   const events = useSos((s) => (incidentId ? s.others[incidentId] : undefined)) ?? NONE
   const units = useIncidentShare((s) => s.units)
   const records = useSarRecords((s) => s.visible())
+  const drift = useDriftRun(incidentId)
   // A minute's resolution is plenty to drop an expired hazard.
   const now = useNow(60_000)
   const minute = Math.floor(now.getTime() / 60_000)
@@ -52,6 +54,10 @@ export function useIncidentOverlay(): MapIncidentLayer | null {
             nowMs: minute * 60_000,
             catchPoints,
             fmt,
+            drift: (drift?.now?.areas ?? []).map((a) => ({
+              id: `drift:${a.pct}`, ring: a.ring,
+              label: `Drift ${a.pct}% at ${clock(new Date(drift!.now!.atMs).toISOString())}, run ${clock(new Date(drift!.run.runAtMs).toISOString())}${drift!.old ? ' · OLD, position changed since' : ''}`,
+            })),
             // Every crew's, whatever team: where something was found is the first thing the next boat needs.
             clues: records
               .filter((r) => r.kind === 'clue' && r.incident_id === incidentId && !r.deleted_at)
@@ -68,6 +74,6 @@ export function useIncidentOverlay(): MapIncidentLayer | null {
             }),
           })
         : null,
-    [incidentId, assignments, areas, hazards, lkp, userId, unitId, minute, catchPoints, fmt, events, messages, units, records],
+    [incidentId, assignments, areas, hazards, lkp, userId, unitId, minute, catchPoints, fmt, drift, events, messages, units, records],
   )
 }

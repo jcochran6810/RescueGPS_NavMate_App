@@ -365,7 +365,8 @@ describe('buildIncidentLayer', () => {
       areas: [
         {
           id: 's1', incident_id: 'inc', name: 'Area 1', area_type: null,
-          polygon: SQUARE, coordinates: null, status: null, priority: null,
+          // Not the water of a task: that is drawn once (searchAreasOnMap.test.ts).
+          polygon: { ...SQUARE, coordinates: [SQUARE.coordinates[0].map(([lon, lat]) => [lon + 1, lat])] }, coordinates: null, status: null, priority: null,
         },
       ],
       hazards: [hazard(), hazard({ id: 'gone', active: false })],
