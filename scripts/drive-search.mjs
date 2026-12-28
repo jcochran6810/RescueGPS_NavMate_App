@@ -24,7 +24,10 @@ import { fileURLToPath } from 'node:url'
 
 const DIST = fileURLToPath(new URL('../dist', import.meta.url))
 const TYPES = { '.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.svg':'image/svg+xml','.webmanifest':'application/manifest+json' }
-const server = createServer(async (req,res)=>{ let p=join(DIST,decodeURIComponent(req.url.split('?')[0]))
+const server = createServer(async (req,res)=>{
+  // Vercel's own paths are not in the build: missing, not the app's page.
+  if (/^\/(_vercel|api)\//.test(req.url)) { res.writeHead(404); return res.end('no') }
+  let p=join(DIST,decodeURIComponent(req.url.split('?')[0]))
   try{ if((await stat(p)).isDirectory()) p=join(p,'index.html') }catch{ p=join(DIST,'index.html') }
   try{ const b=await readFile(p); res.writeHead(200,{'Content-Type':TYPES[extname(p)]??'application/octet-stream'}); res.end(b) }catch{ res.writeHead(404); res.end('no') } })
 await new Promise(r=>server.listen(0,r))
@@ -39,6 +42,7 @@ const context = await browser.newContext({ viewport:{width:390,height:844}, serv
   permissions:['geolocation'], geolocation:{latitude:LAT,longitude:LON,accuracy:5} })
 // Nothing leaves this machine: the database is refused and so is every other host.
 await context.route(u => u.hostname !== '127.0.0.1', r => r.abort())
+await context.routeWebSocket(/./, ws => ws.close())
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==','base64')
 for (const host of ['server.arcgisonline.com','gis.charttools.noaa.gov','tiles.openseamap.org'])
   await context.route(`**://${host}/**`, r=>r.fulfill({status:200,contentType:'image/png',body:PNG}))
@@ -160,8 +164,9 @@ ok('steering starts', /STEERING/i.test(await bodyText()))
  * filter given one jump has no velocity to report — which is also why the
  * card is right to say nothing in that case.
  */
-for (let i = 1; i <= 6; i++) {
-  await context.setGeolocation({ latitude: LAT + 0.0004 * i, longitude: LON, accuracy: 5 })
+for (let i = 1; i <= 8; i++) {
+  // 0.0001 degrees in 1.2 s is 18 kn. Any faster is a jump to the filter.
+  await context.setGeolocation({ latitude: LAT + 0.0001 * i, longitude: LON, accuracy: 5 })
   await page.waitForTimeout(1200)
 }
 await page.waitForTimeout(1500)
@@ -211,7 +216,7 @@ await page.waitForTimeout(400)
 await page.getByRole('button',{name:/Skip to next/i}).click()
 await page.waitForTimeout(400)
 const movedOn = await pointLabel()
-await openTab(/^Clues\b/)
+await openTab(/^Clue log\b/)
 ok('another screen says a pattern is being steered', (await bodyText()).includes(`Point ${movedOn}`), movedOn)
 await page.reload({ waitUntil: 'networkidle' })
 await openTab(/^Search pattern\b/)

@@ -23,7 +23,10 @@ import { join, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 const DIST = fileURLToPath(new URL('../dist', import.meta.url))
 const TYPES = { '.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.svg':'image/svg+xml','.webmanifest':'application/manifest+json' }
-const server = createServer(async (req,res)=>{ let p=join(DIST,decodeURIComponent(req.url.split('?')[0]))
+const server = createServer(async (req,res)=>{
+  // Vercel's own paths are not in the build: missing, not the app's page.
+  if (/^\/(_vercel|api)\//.test(req.url)) { res.writeHead(404); return res.end('no') }
+  let p=join(DIST,decodeURIComponent(req.url.split('?')[0]))
   try{ if((await stat(p)).isDirectory()) p=join(p,'index.html') }catch{ p=join(DIST,'index.html') }
   try{ const b=await readFile(p); res.writeHead(200,{'Content-Type':TYPES[extname(p)]??'application/octet-stream'}); res.end(b) }catch{ res.writeHead(404); res.end('no') } })
 await new Promise(r=>server.listen(0,r))
@@ -37,6 +40,7 @@ const context = await browser.newContext({ viewport:{width:390,height:844}, serv
 // Offline-only: no PostgREST, so records stay in the local queue and cache.
 // Nothing leaves this machine: the database is refused and so is every other host.
 await context.route(u => u.hostname !== '127.0.0.1', r => r.abort())
+await context.routeWebSocket(/./, ws => ws.close())
 const page = await context.newPage()
 const errors=[]; page.on('pageerror',e=>errors.push(String(e)))
 await page.addInitScript(()=>{ const now=Math.floor(Date.now()/1000)
@@ -111,7 +115,7 @@ ok('Begin search pattern appears after Take me there',
 await page.getByRole('button',{name:'Begin search pattern'}).click()
 await page.waitForTimeout(900)
 ok('it opens the search pattern screen',
-   (await page.getByText(/Pick a pattern around the datum/i).count())>0)
+   (await page.getByRole('heading',{name:/^Search pattern$/i}).count())>0)
 
 ok('no uncaught page errors', errors.length===0, errors.slice(0,2).join(' | '))
 await browser.close(); server.close()

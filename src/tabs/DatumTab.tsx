@@ -88,7 +88,7 @@ const TITLES: Record<'incident' | 'datum' | 'clues', { title: string; blurb: str
   },
   clues: {
     title: 'Clue log',
-    blurb: 'What was found, where and when — with a photograph. It reaches command as evidence.',
+    blurb: 'What was found, where and when, with a photograph. It reaches command as evidence.',
   },
 }
 
@@ -159,7 +159,7 @@ export function DatumTab({
         {queued > 0 && (
           <p className="mt-1 text-xs text-sky-300">
             {queued} record{queued === 1 ? '' : 's'} waiting to sync
-            {online ? '' : ' — offline'}.
+            {online ? '' : ', offline'}.
           </p>
         )}
       </div>
@@ -248,7 +248,7 @@ export function DatumTab({
                 created
                   ? online
                     ? 'LKP recorded'
-                    : 'LKP recorded offline — will sync later'
+                    : 'LKP recorded offline. It is sent when there is signal'
                   : 'Could not record the LKP',
                 created ? 'success' : 'error',
               )
@@ -467,16 +467,16 @@ export function DatumTab({
               const path = await useSarRecords.getState().attachPhoto(created.id, photo)
               photoNote =
                 path === 'queued'
-                  ? ' — photo kept on this phone, it sends when there is signal'
+                  ? '. Photo kept on this phone, it sends when there is signal'
                   : path
                     ? ' and photo'
-                    : ' — photo could not be kept'
+                    : '. The photo could not be kept'
             }
             toast(
               created
                 ? (fix
                     ? 'Clue logged with position' + (quality?.ok ? '' : ` (${quality?.note})`)
-                    : 'Clue logged — no GPS fix, position blank') + photoNote
+                    : 'Clue logged with no position: there is no GPS fix') + photoNote
                 : 'Could not log the clue',
               created ? 'success' : 'error',
             )
@@ -849,7 +849,7 @@ function LkpCard({
           <textarea
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="Notes — who saw them, what they were wearing, activity…"
+            placeholder="Who saw them, what they were wearing, what they were doing"
             rows={2}
             aria-label="LKP notes"
             className="mt-2 w-full rounded-xl border border-white/10 bg-navy-950/60 px-3 py-2 text-slate-100 placeholder:text-slate-400 focus:border-sky-400/60 focus:outline-none"
@@ -997,7 +997,7 @@ function ConditionsCard({
       <Label>On-scene conditions</Label>
       <p className="mb-2 text-xs text-slate-400">
         Wind is where it blows <em>from</em>; current is where it flows{' '}
-        <em>toward</em> — the conventions RescueGPS uses. A retrieved drift
+        <em>toward</em>, as on RescueGPS. A retrieved drift
         marker beats any estimate; log one below.
       </p>
 
@@ -1153,7 +1153,7 @@ function MarkerCountdown({ since }: { since: number }) {
       aria-live={due ? 'polite' : 'off'}
     >
       {due ? (
-        <>Reading due — {mm}:{ss} overdue</>
+        <>Reading due, {mm}:{ss} overdue</>
       ) : (
         <>Next reading in {mm}:{ss}</>
       )}
@@ -1373,8 +1373,9 @@ function WorksheetCard({
       <Card>
         <Label>Datum worksheet</Label>
         <EmptyState>
-          Record an LKP above and the worksheet computes the datum — where the
-          victim most probably is now — and the radius to search around it.
+          Record the last known position (LKP) above. The worksheet then works
+          out the datum, where the person most probably is now, and how far
+          round it to search.
         </EmptyState>
       </Card>
     )
@@ -1636,8 +1637,8 @@ function ClueCard({
     <Card>
       <Label>Clue log</Label>
       <p className="mb-2 text-xs text-slate-400">
-        Anything found gets a position and a time — a clue is a datum in its
-        own right, and RescueGPS back-drifts them to refine the origin and
+        Anything found gets a position and a time. RescueGPS works back from
+        each one to where it came from, and
         files each one as evidence, photograph included.
       </p>
 

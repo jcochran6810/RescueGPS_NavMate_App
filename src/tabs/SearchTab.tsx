@@ -221,7 +221,8 @@ export function SearchTab() {
   const markers: PathMarker[] = []
   if (lkp && datum && !datum.driftUnknown) {
     markers.push({ id: 'datum', name: 'DATUM', lat: datum.datum.lat, lon: datum.datum.lon })
-    if (datum.divergenceNM > 0) {
+    // Closer together than 100 yd the three names only cover each other.
+    if (datum.divergenceNM >= 0.05) {
       markers.push({ id: 'datum-left', name: 'LEFT', lat: datum.datumLeft.lat, lon: datum.datumLeft.lon })
       markers.push({ id: 'datum-right', name: 'RIGHT', lat: datum.datumRight.lat, lon: datum.datumRight.lon })
     }
