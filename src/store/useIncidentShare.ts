@@ -80,27 +80,35 @@ interface Queued {
   /**
    * Whether the crew had said "searching" when this was taken. Command counts
    * only that part of a track as searched water, never the run out or home.
+   * Left out when the crew has said nothing: command may have set the unit to
+   * "searching" itself, by radio, and "false" would overrule it.
    */
   extras?: { searching: boolean }
 }
 
-/** What this crew is searching right now, from its own taps and its tasks. */
+/**
+ * What this crew is searching right now, from its own taps and its tasks.
+ * True: it said so. False: it said it is under way or done. Null: it said nothing.
+ */
 export function searchingNow(
   incidentId: string,
   userId: string,
   unitId: string | null,
-): { searching: boolean; assignmentId: string | null } {
+): { searching: boolean | null; assignmentId: string | null } {
   const { byIncident, pending } = useAssignments.getState()
-  const task = withPendingStatus(byIncident[incidentId] ?? [], pending).find(
-    (a) => a.status === 'searching' && isMine(a, userId, unitId),
-  )
+  const mine = withPendingStatus(byIncident[incidentId] ?? [], pending).filter((a) => isMine(a, userId, unitId))
+  const task = mine.find((a) => a.status === 'searching')
   if (task) return { searching: true, assignmentId: task.id }
   const { startedAt, byIncident: areas } = useSearchAreas.getState()
   // A segment somebody else has since finished, or command re-cut, is over.
   const onSegment = (areas[incidentId] ?? []).some(
     (a) => startedAt[a.id] && a.status === 'in_progress' && !a.deleted_at,
   )
-  return { searching: onSegment, assignmentId: null }
+  if (onSegment) return { searching: true, assignmentId: null }
+  const said =
+    mine.some((a) => a.status !== 'assigned' && a.status !== 'cancelled') ||
+    (areas[incidentId] ?? []).some((a) => a.searched_by === userId)
+  return { searching: said ? false : null, assignmentId: null }
 }
 
 interface ShareState {
@@ -185,7 +193,7 @@ export const useIncidentShare = create<ShareState>()(
           altitude_m: fix.altitude,
           recorded_at: recordedAt,
           provider: 'navmate',
-          extras: { searching: doing.searching },
+          ...(doing.searching === null ? {} : { extras: { searching: doing.searching } }),
         }
 
         // Oldest out first: a two-hour-old position is of no use to anyone

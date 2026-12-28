@@ -211,6 +211,15 @@ describe('a river segment', () => {
 
 describe('the shared track says when the crew is searching', () => {
   const fix = (t: number) => ({ lat: 29.3, lon: -94.8, speed: 3, heading: 0, accuracy: 5, altitude: null, timestamp: t }) as Fix
+  it('a crew that has said nothing is not reported as "not searching": command may have set it by radio', async () => {
+    expect(searchingNow('inc', 'u1', 'unit-1')).toEqual({ searching: null, assignmentId: null })
+    await useIncidentShare.getState().publish(fix(Date.now()), 'inc')
+    expect(sent('asset_tracks')[0].row).not.toHaveProperty('extras')
+    // Under way is something the crew said.
+    await useAssignments.getState().setStatus(task(), 'en_route')
+    expect(searchingNow('inc', 'u1', 'unit-1').searching).toBe(false)
+  })
+
   it('from the task, only while it is being searched', async () => {
     const t = Date.now()
     await useIncidentShare.getState().publish(fix(t), 'inc')
@@ -220,8 +229,8 @@ describe('the shared track says when the crew is searching', () => {
     await useSearchReports.getState().report(input())
     useIncidentShare.setState({ lastPublishedAt: 0 })
     await useIncidentShare.getState().publish(fix(t + 30000), 'inc')
-    expect(sent('asset_tracks').map((c) => [(c.row.extras as { searching: boolean }).searching, c.row.assignment_id])).toEqual([
-      [false, null], [true, task().id], [false, null],
+    expect(sent('asset_tracks').map((c) => [(c.row.extras as { searching: boolean } | undefined)?.searching, c.row.assignment_id])).toEqual([
+      [undefined, null], [true, task().id], [false, null],
     ])
   })
 
@@ -233,6 +242,6 @@ describe('the shared track says when the crew is searching', () => {
     expect(searchingNow('inc', 'u1', 'unit-1').searching).toBe(false)
     // Another crew's segment is not this crew's search.
     useSearchAreas.setState({ byIncident: { inc: [segment({ status: 'in_progress' })] }, startedAt: {} })
-    expect(searchingNow('inc', 'u1', 'unit-1').searching).toBe(false)
+    expect(searchingNow('inc', 'u1', 'unit-1').searching).toBeNull()
   })
 })
