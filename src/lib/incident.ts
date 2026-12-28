@@ -8,7 +8,7 @@
  * field names, ready to be inserted rather than translated.
  */
 
-import { currentMarkers } from '@/lib/markers'
+import { currentMarkers, markerDrift } from '@/lib/markers'
 import type { Incident, IncidentOutcome, SarRecord, CluePayload, DriftMarkerPayload, LkpPayload } from './types'
 import { driftStartsAt, notRecorded } from './sar'
 import { enteredAtMs, latestConditions, searchLkp, type SearchLkp } from './searchDatum'
@@ -343,6 +343,9 @@ export function incidentHandoff(input: HandoffInput): string {
       field_drift_data: markers
         .map((m) => m.payload as DriftMarkerPayload)
         .filter((p) => p.retrieve != null)
+        // A pick-up nobody can read a drift from keeps its two positions, and
+        // its drift stays empty rather than looking measured.
+        .map((p) => (markerDrift(p).why === null ? p : { ...p, set_deg: undefined, drift_kts: undefined, distance_nm: undefined }))
         .map((p) => ({
           marker_type: p.marker_type,
           deploy_lat: p.deploy.lat,

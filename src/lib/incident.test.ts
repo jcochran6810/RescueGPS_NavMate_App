@@ -172,6 +172,23 @@ describe('incidentHandoff', () => {
     expect(out.field_drift_data).toHaveLength(0)
   })
 
+  it('sends where a marker was picked up, and no drift nobody can believe', () => {
+    // 18.6 km north in half an hour is 20.1 knots: a jumped position.
+    const records = [
+      record({
+        kind: 'drift_marker',
+        payload: {
+          marker_type: 'orange',
+          deploy: { lat: 29.5, lon: -94.8, time: '2026-08-06T12:00:00.000Z', accuracy_m: 5 },
+          retrieve: { lat: 29.6674, lon: -94.8, time: '2026-08-06T12:30:00.000Z', accuracy_m: 5 },
+          set_deg: 0, drift_kts: 20.1, distance_nm: 10.04, hours: 0.5,
+        },
+      }),
+    ]
+    const [row] = JSON.parse(incidentHandoff({ incident: INCIDENT, records })).field_drift_data
+    expect(row).toMatchObject({ retrieve_lat: 29.6674, bearing: null, speed_knots: null, distance_km: null })
+  })
+
   it('names the conditions nobody recorded, for the drift engine', () => {
     const lkp = record({
       kind: 'lkp', lat: 29.5, lon: -94.8,

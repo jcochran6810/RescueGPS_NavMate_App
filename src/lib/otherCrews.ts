@@ -8,7 +8,7 @@
  */
 import { compassPoint } from '@/lib/geo'
 import { recordsForSearch } from '@/lib/incident'
-import { currentMarkers } from '@/lib/markers'
+import { currentMarkers, markerDrift } from '@/lib/markers'
 import { latestConditions } from '@/lib/searchDatum'
 import type { CluePayload, DriftMarkerPayload, SarKind, SarRecord } from '@/lib/types'
 
@@ -58,8 +58,9 @@ export function readsAs(r: SarRecord, fmt: { knots: (kn: number) => string; temp
   }
   if (r.kind === 'drift_marker') {
     const p = r.payload as DriftMarkerPayload
-    const read = p.retrieve ? p : p.samples?.at(-1)
-    const way = read?.drift_kts != null && read.set_deg != null ? `drifted ${fmt.knots(read.drift_kts)} toward ${deg(read.set_deg)}` : ''
+    const last = p.samples?.at(-1)
+    const read = p.retrieve ? markerDrift(p).reading : last ? { driftKts: last.drift_kts, setDeg: last.set_deg } : null
+    const way = read ? `drifted ${fmt.knots(read.driftKts)} toward ${deg(read.setDeg)}` : ''
     return [p.retrieve ? 'picked up' : 'in the water', way, r.note.trim()].filter(Boolean).join(', ')
   }
   return r.note.trim()

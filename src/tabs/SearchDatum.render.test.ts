@@ -137,6 +137,47 @@ describe('which last known position the search works from', () => {
   })
 })
 
+describe('a drift marker that was picked up', () => {
+  const T = NOW - H
+  const north = (metres: number) => 29.5 + metres / 1852 / 60
+  const marker = (metres: number, minutes: number, samples: object[] = []) => {
+    const kts = metres / 1852 / (minutes / 60)
+    return rec({
+      kind: 'drift_marker', lat: 29.5, lon: -94.8, recorded_at: iso(T),
+      payload: {
+        marker_type: 'orange', samples,
+        deploy: { lat: 29.5, lon: -94.8, time: iso(T), accuracy_m: 5 },
+        retrieve: { lat: north(metres), lon: -94.8, time: iso(T + minutes * MIN), accuracy_m: 5 },
+        set_deg: 0, drift_kts: kts, distance_nm: metres / 1852, hours: minutes / 60,
+      } as never,
+    })
+  }
+  const USE = 'Use as current'
+
+  it('offers a drift it can believe as the current', () => {
+    put([marker(926, 30)])
+    expect(datumScreen()).toContain('drift 1.00 kn')
+    expect(datumScreen()).toContain(USE)
+  })
+
+  it('says why there is none, and offers nothing to use, after a few seconds or a jumped position', () => {
+    put([marker(9, 0.1)])
+    expect(datumScreen()).toContain('not moved further than the position is accurate')
+    expect(datumScreen()).not.toContain(USE)
+    put([marker(18_600, 30)])
+    expect(datumScreen()).toContain('faster than any current')
+    expect(datumScreen()).not.toContain('drift 20.1')
+    expect(datumScreen()).not.toContain(USE)
+  })
+
+  it('offers the last reading taken in the water instead, and says that is what it is', () => {
+    const s = { lat: north(500), lon: -94.8, time: iso(T + 15 * MIN), set_deg: 0, drift_kts: 1.12, distance_nm: 0.27, hours: 0.25 }
+    put([marker(18_600, 30, [s])])
+    expect(datumScreen()).toMatch(/Last reading in the water: set .* drift 1\.12 kn/)
+    expect(datumScreen()).toContain(USE)
+  })
+})
+
 describe('time in the water', () => {
   it('starts the drift on both screens, so both show the same datum', () => {
     // Last position 4 h ago, went in 1 h ago; 2 kn toward 090.

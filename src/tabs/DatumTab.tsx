@@ -54,7 +54,7 @@ import {
 import { Button, Card, EmptyState, Input, Label, Stat } from '@/components/ui'
 import { NotAccepted } from '@/components/NotAccepted'
 import { useMayChange } from '@/hooks/useMayChange'
-import { currentMarkers, ownMarkerRow } from '@/lib/markers'
+import { currentMarkers, markerDrift, ownMarkerRow, pickedUp, type MarkerReading } from '@/lib/markers'
 import { IncidentCard } from '@/components/IncidentCard'
 import { OwnUnitCard } from '@/components/OwnUnitCard'
 import { AssignmentsCard } from '@/components/AssignmentsCard'
@@ -333,35 +333,23 @@ export function DatumTab({
                 return
               }
               const p = marker.payload as DriftMarkerPayload
-              const obs = observedDrift(
-                {
-                  lat: p.deploy.lat,
-                  lon: p.deploy.lon,
-                  time: new Date(p.deploy.time).getTime(),
-                },
-                { lat: fix.lat, lon: fix.lon, time: fix.timestamp },
-              )
-              if (!obs) {
+              const picked = pickedUp(p, fix)
+              if (!picked) {
                 toast('Retrieve time is not after the deploy time', 'error')
                 return
               }
-              await saveMarker(marker, {
-                ...p,
-                retrieve: {
-                  lat: fix.lat,
-                  lon: fix.lon,
-                  time: new Date(fix.timestamp).toISOString(),
-                  accuracy_m: fix.accuracy,
-                },
-                set_deg: obs.setDeg,
-                drift_kts: obs.driftKts,
-                distance_nm: obs.distanceNM,
-                hours: obs.hours,
-              })
-              toast(
-                `Set ${Math.round(obs.setDeg)}°, drift ${obs.driftKts.toFixed(2)} kn observed`,
-                'success',
-              )
+              // Where and when it came out is always kept. A drift nobody can
+              // believe is not: it would be offered as the current.
+              await saveMarker(marker, picked)
+              const { reading, why } = markerDrift(picked)
+              if (why === null && reading) {
+                toast(
+                  `Set ${Math.round(reading.setDeg)}°, drift ${reading.driftKts.toFixed(2)} kn observed`,
+                  'success',
+                )
+              } else {
+                toast(`Pick-up recorded, with no drift from it. ${why}`, 'info')
+              }
             }}
             onRecord={async (marker) => {
               const fix = await once()
@@ -408,17 +396,17 @@ export function DatumTab({
                 'success',
               )
             }}
-            onUseAsCurrent={async (p) => {
+            onUseAsCurrent={async (p, reading) => {
               const payload: EnvironmentPayload = {
-                current_toward_deg: p.set_deg ?? null,
-                current_kts: p.drift_kts ?? null,
+                current_toward_deg: reading.setDeg,
+                current_kts: reading.driftKts,
                 current_from_marker: true,
               }
               // Measured at the marker, so that is where the reading belongs.
               const at = observationPosition({
                 fix: useTracker.getState().fix,
                 nowMs: Date.now(),
-                marker: p,
+                marker: reading.at ? { deploy: p.deploy, samples: [reading.at] } : p,
               })
               const created = await createRecord({
                 kind: 'environment',
@@ -1177,7 +1165,7 @@ function DriftMarkerCard({
   onDeploy: (markerType: DriftMarkerPayload['marker_type']) => Promise<void>
   onRetrieve: (marker: SarRecord) => Promise<void>
   onRecord: (marker: SarRecord) => Promise<void>
-  onUseAsCurrent: (payload: DriftMarkerPayload) => Promise<void>
+  onUseAsCurrent: (payload: DriftMarkerPayload, reading: MarkerReading) => Promise<void>
 }) {
   const [markerType, setMarkerType] =
     useState<DriftMarkerPayload['marker_type']>('orange')
@@ -1244,19 +1232,7 @@ function DriftMarkerCard({
                   </span>
                 </div>
                 {retrieved ? (
-                  <div className="mt-1 flex items-center justify-between gap-2">
-                    <span className="tnum text-xs text-slate-300">
-                      Set {formatBearing(p.set_deg ?? Number.NaN)} · drift{' '}
-                      {(p.drift_kts ?? 0).toFixed(2)} kn over{' '}
-                      {formatDuration(p.hours ?? 0)}
-                    </span>
-                    <button
-                      onClick={() => void onUseAsCurrent(p)}
-                      className="shrink-0 rounded-lg border border-sky-400/40 px-2 py-1 text-xs text-sky-300 hover:bg-sky-500/10"
-                    >
-                      Use as current
-                    </button>
-                  </div>
+                  <PickedUp p={p} onUse={(r) => void onUseAsCurrent(p, r)} />
                 ) : (
                   <>
                     <div className="mt-1 tnum text-xs text-slate-400">
@@ -1302,6 +1278,30 @@ function DriftMarkerCard({
         </ul>
       )}
     </Card>
+  )
+}
+
+/** What a marker already out of the water says, and why when it says nothing. */
+function PickedUp({ p, onUse }: { p: DriftMarkerPayload; onUse: (r: MarkerReading) => void }) {
+  const { reading, why } = markerDrift(p)
+  return (
+    <div className="mt-1 space-y-1">
+      {why !== null && <p className="text-xs text-amber-200">Picked up, with no drift from it. {why}</p>}
+      {reading && (
+        <div className="flex items-center justify-between gap-2">
+          <span className="tnum text-xs text-slate-300">
+            {reading.over === 'last' ? 'Last reading in the water: set' : 'Set'} {formatBearing(reading.setDeg)} · drift{' '}
+            {reading.driftKts.toFixed(2)} kn over {formatDuration(reading.hours)}
+          </span>
+          <button
+            onClick={() => onUse(reading)}
+            className="min-h-11 shrink-0 rounded-lg border border-sky-400/40 px-3 py-1 text-xs text-sky-300 hover:bg-sky-500/10"
+          >
+            Use as current
+          </button>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -1355,7 +1355,7 @@ function WorksheetCard({
       result,
       observations: markers
         .map((m) => m.payload as DriftMarkerPayload)
-        .filter((p) => p.set_deg != null)
+        .filter((p) => markerDrift(p).reading?.over === 'whole')
         .map((p) => ({
           setDeg: p.set_deg!,
           driftKts: p.drift_kts!,
