@@ -58,6 +58,7 @@ import { TeamTab } from '@/tabs/TeamTab'
 import { DataTab } from '@/tabs/DataTab'
 import { HelpTab } from '@/tabs/HelpTab'
 import { SettingsTab } from '@/tabs/SettingsTab'
+import { useAdoptOwnRecords } from '@/hooks/useAdoptOwnRecords'
 import { useRouteLink } from '@/hooks/useRouteLink'
 import { useSavedRoutes } from '@/store/useSavedRoutes'
 
@@ -332,6 +333,7 @@ export default function App() {
 function IncidentTelemetry() {
   useIncidentTelemetry()
   useIncidentFeeds()
+  useAdoptOwnRecords()
   useAlertFeed()
   useTaskSteering()
   return null

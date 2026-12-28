@@ -10,6 +10,7 @@ import { useTracker } from '@/store/useTracker'
 import { useMapAction } from '@/store/useMapAction'
 import { useCoordFormat } from '@/store/useCoordFormat'
 import { useFormat } from '@/hooks/useFormat'
+import { useMayChange } from '@/hooks/useMayChange'
 import { toast } from '@/store/useToast'
 import { formatPosition } from '@/lib/coords'
 import { bearingDeg, compassPoint, haversineNM, isAtPosition } from '@/lib/geo'
@@ -41,6 +42,7 @@ export function WaypointSheet() {
   const activeTeamId = useTeams((s) => s.activeTeamId)
   const incident = useIncidents((s) => s.activeIncident(activeTeamId))
   const attach = useWaypoints((s) => s.attachToIncident)
+  const mayChange = useMayChange()
   const fix = useTracker((s) => s.fix)
   const ask = useMapAction((s) => s.ask)
   const format = useCoordFormat((s) => s.format)
@@ -98,13 +100,14 @@ export function WaypointSheet() {
 
       {/* A waypoint saved before the incident was opened, or under another
           one, can be put on this search so command sees it (C4). */}
-      {incident && w.incident_id !== incident.id && (
+      {incident && w.incident_id !== incident.id && mayChange(w) && (
         <Button
           variant="default"
           className="mt-3 w-full"
           onClick={async () => {
             await attach(w.id, incident.id)
-            toast(`Attached to ${incident.incident_number}`, 'success')
+            const no = useWaypoints.getState().failed.find((f) => f.op.kind === 'update' && f.op.id === w.id)
+            toast(no ? no.reason : `Attached to ${incident.incident_number}`, no ? 'error' : 'success')
           }}
         >
           Attach to incident {incident.incident_number}

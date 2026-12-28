@@ -14,6 +14,7 @@ import { useHeading } from '@/store/useHeading'
 import { useNavigation, type Place } from '@/store/useNavigation'
 import { useNavUi } from '@/store/useNavUi'
 import { useOnline } from '@/hooks/useOnline'
+import { useMayChange } from '@/hooks/useMayChange'
 import { toast } from '@/store/useToast'
 import { formatPlace } from '@/lib/placeText'
 import { useCoordFormat } from '@/store/useCoordFormat'
@@ -159,6 +160,7 @@ export function ChartTab() {
   const [base, setBase] = useState<MapBase>('chart')
   const [seamarks, setSeamarks] = useState(true)
   const [editing, setEditing] = useState(false)
+  const mayChange = useMayChange()
   const [showSaved, setShowSaved] = useState(false)
   const savedCount = useSavedRoutes((s) => s.routes.length)
   const plan_ = usePlanCourse()
@@ -414,6 +416,8 @@ export function ChartTab() {
         })
       : null
 
+  // A team boat is its admins' and its creator's to change.
+  const ourBoat = !boat || mayChange(boat)
   const boatCard = (
     <Card className="p-3">
       <div className="flex items-center justify-between gap-2">
@@ -437,7 +441,7 @@ export function ChartTab() {
             </span>
           )}
         </div>
-        {scopeBoats.length > 0 ? (
+        {scopeBoats.length > 0 && ourBoat ? (
           <Button
             variant="ghost"
             className="shrink-0 px-3"
@@ -471,7 +475,11 @@ export function ChartTab() {
         </div>
       )}
 
-      {(editing || scopeBoats.length === 0) && (
+      {!ourBoat && (
+        <p className="mt-2 text-[11px] text-slate-400">Wrong figures? A team admin can change this boat.</p>
+      )}
+
+      {((editing && ourBoat) || scopeBoats.length === 0) && (
         <VesselForm
           key={boat?.id ?? 'new'}
           vessel={boat}
@@ -479,7 +487,7 @@ export function ChartTab() {
           onDone={() => setEditing(false)}
         />
       )}
-      {boat && (editing || scopeBoats.length === 0) ? (
+      {boat && ourBoat && (editing || scopeBoats.length === 0) ? (
         <p className="mt-2 text-[11px] text-slate-400">
           Saving the boat re-plans the route for its new draft, stand-off and speed.
         </p>
@@ -1223,9 +1231,12 @@ function VesselForm({
 
     setSaving(true)
     try {
+      const id = vessel ? vessel.id : (await addVessel(next))?.id
       if (vessel) await updateVessel(vessel.id, next)
-      else await addVessel(next)
-      toast(vessel ? 'Boat updated' : 'Boat added', 'success')
+      const no = useVessels.getState().failed.find((f) => (f.op.kind === 'create' ? f.op.vessel.id : f.op.id) === id)
+      if (!id) toast('The boat could not be saved', 'error')
+      else if (no) toast(no.reason, 'error')
+      else toast(vessel ? 'Boat updated' : 'Boat added', 'success')
       onDone()
     } finally {
       setSaving(false)

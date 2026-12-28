@@ -1,0 +1,26 @@
+/**
+ * What a crew logged before its search was opened belongs to that search: the
+ * last known position is very often recorded first. Each phone puts its own
+ * crew's records on it, because only they (or a team admin) may change them.
+ */
+import { mayChange } from '@/lib/mayChange'
+import type { Incident, SarRecord } from '@/lib/types'
+import { useSarRecords } from '@/store/useSarRecords'
+
+/** A previous search's records are older than this and stay out of it. */
+const BEFORE_MS = 24 * 3_600_000
+
+export function untaggedFor(incident: Pick<Incident, 'team_id' | 'created_at'>, records: SarRecord[]): SarRecord[] {
+  const from = new Date(incident.created_at).getTime() - BEFORE_MS
+  return records.filter(
+    (r) => r.incident_id === null && r.team_id === incident.team_id && new Date(r.recorded_at).getTime() >= from,
+  )
+}
+
+/** Put what this crew may change on the incident. How many went. */
+export async function adoptOwn(incident: Pick<Incident, 'id' | 'team_id' | 'created_at'>): Promise<number> {
+  const { visible, updateRecord } = useSarRecords.getState()
+  const mine = untaggedFor(incident, visible()).filter(mayChange)
+  for (const r of mine) await updateRecord(r.id, { incident_id: incident.id })
+  return mine.length
+}

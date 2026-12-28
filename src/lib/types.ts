@@ -126,6 +126,8 @@ export interface DriftSample {
 }
 
 export interface DriftMarkerPayload {
+  /** The marker's first row, when this row is another crew's about it (lib/markers). */
+  of?: string
   marker_type: 'orange' | 'smoke' | 'dye' | 'debris' | 'custom'
   deploy: { lat: number; lon: number; time: string; accuracy_m?: number | null }
   retrieve?: { lat: number; lon: number; time: string; accuracy_m?: number | null }

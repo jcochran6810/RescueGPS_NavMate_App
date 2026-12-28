@@ -18,6 +18,7 @@ import { useSarRecords } from '@/store/useSarRecords'
 import { useOnline } from '@/hooks/useOnline'
 import { useNow } from '@/hooks/useNow'
 import { toast } from '@/store/useToast'
+import { adoptOwn, untaggedFor } from '@/lib/adopt'
 import { download } from '@/lib/transfer'
 import {
   canUpdateIncident,
@@ -109,21 +110,10 @@ export function IncidentCard() {
         return
       }
 
-      // Adopt what the crew already logged in this scope before the incident
-      // existed — the LKP is very often recorded first. Bounded to the last
-      // 24 h so a previous search's records are not swept in.
-      const cutoff = Date.now() - 24 * 3_600_000
-      const orphans = sar
-        .visible()
-        .filter(
-          (r) =>
-            r.incident_id === null &&
-            (activeTeamId ? r.team_id === activeTeamId : r.team_id === null) &&
-            new Date(r.recorded_at).getTime() >= cutoff,
-        )
-      for (const r of orphans) {
-        await sar.updateRecord(r.id, { incident_id: created.id })
-      }
+      // What was logged before the incident existed (lib/adopt). Teammates'
+      // phones put theirs on it themselves; the position counts at once.
+      const orphans = untaggedFor(created, sar.visible())
+      const attached = await adoptOwn(created)
       // A logged LKP fills the position only when the wizard gave none.
       const lkp = orphans.find((r) => r.kind === 'lkp')
       if (lkp && lkp.lat != null && lkp.lon != null && created.lkp_lat == null) {
@@ -152,8 +142,8 @@ export function IncidentCard() {
       setWizardOpen(false)
       toast(
         `${created.incident_number} opened` +
-          (orphans.length > 0 ? ` — ${orphans.length} record${orphans.length === 1 ? '' : 's'} attached` : '') +
-          (online ? '' : ' — offline, will sync') +
+          (attached > 0 ? `, ${attached} record${attached === 1 ? '' : 's'} attached` : '') +
+          (online ? '' : ', sent when there is signal') +
           passwordNote,
         'success',
       )

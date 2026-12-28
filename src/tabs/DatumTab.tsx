@@ -37,6 +37,8 @@ import {
 } from '@/lib/sar'
 import { Button, Card, EmptyState, Input, Label, Stat } from '@/components/ui'
 import { NotAccepted } from '@/components/NotAccepted'
+import { useMayChange } from '@/hooks/useMayChange'
+import { currentMarkers, ownMarkerRow } from '@/lib/markers'
 import { IncidentCard } from '@/components/IncidentCard'
 import { AssignmentsCard } from '@/components/AssignmentsCard'
 import { RiverSegmentsCard } from '@/components/RiverSegmentsCard'
@@ -125,7 +127,28 @@ export function DatumTab({
 
   const lkp = records.find((r) => r.kind === 'lkp') ?? null
   const environment = records.find((r) => r.kind === 'environment') ?? null
-  const markers = records.filter((r) => r.kind === 'drift_marker')
+  const markerRows = records.filter((r) => r.kind === 'drift_marker')
+  const markers = currentMarkers(markerRows)
+  const mayChange = useMayChange()
+  /** Saved in this crew's own row about the marker (lib/markers). */
+  async function saveMarker(marker: SarRecord, payload: DriftMarkerPayload) {
+    const own = ownMarkerRow(markerRows, marker, mayChange)
+    if (own) {
+      const { of } = own.payload as DriftMarkerPayload
+      await updateRecord(own.id, { payload: { ...payload, of } })
+      return
+    }
+    await createRecord({
+      kind: 'drift_marker',
+      lat: marker.lat,
+      lon: marker.lon,
+      recorded_at: marker.recorded_at,
+      payload: { ...payload, of: payload.of ?? marker.id },
+      note: marker.note,
+      team_id: marker.team_id,
+      incident_id: marker.incident_id,
+    })
+  }
   const clues = records.filter((r) => r.kind === 'clue')
   const queued = pendingCount()
 
@@ -302,22 +325,19 @@ export function DatumTab({
                 toast('Retrieve time is not after the deploy time', 'error')
                 return
               }
-              const patch: Partial<SarRecord> = {
-                payload: {
-                  ...p,
-                  retrieve: {
-                    lat: fix.lat,
-                    lon: fix.lon,
-                    time: new Date(fix.timestamp).toISOString(),
-                    accuracy_m: fix.accuracy,
-                  },
-                  set_deg: obs.setDeg,
-                  drift_kts: obs.driftKts,
-                  distance_nm: obs.distanceNM,
-                  hours: obs.hours,
+              await saveMarker(marker, {
+                ...p,
+                retrieve: {
+                  lat: fix.lat,
+                  lon: fix.lon,
+                  time: new Date(fix.timestamp).toISOString(),
+                  accuracy_m: fix.accuracy,
                 },
-              }
-              await updateRecord(marker.id, patch)
+                set_deg: obs.setDeg,
+                drift_kts: obs.driftKts,
+                distance_nm: obs.distanceNM,
+                hours: obs.hours,
+              })
               toast(
                 `Set ${Math.round(obs.setDeg)}°, drift ${obs.driftKts.toFixed(2)} kn observed`,
                 'success',
@@ -362,9 +382,7 @@ export function DatumTab({
                 distance_nm: obs.distanceNM,
                 hours: obs.hours,
               }
-              await updateRecord(marker.id, {
-                payload: { ...p, samples: [...(p.samples ?? []), sample] },
-              })
+              await saveMarker(marker, { ...p, samples: [...(p.samples ?? []), sample] })
               toast(
                 `Drift ${obs.driftKts.toFixed(2)} kn toward ${Math.round(obs.setDeg)}° recorded`,
                 'success',
@@ -1436,6 +1454,7 @@ function ClueCard({
   ) => Promise<void>
   onRemove: (id: string) => Promise<void>
 }) {
+  const mayChange = useMayChange()
   const [clueType, setClueType] = useState<CluePayload['clue_type']>('debris')
   const [note, setNote] = useState('')
   const [photo, setPhoto] = useState<File | null>(null)
@@ -1524,15 +1543,18 @@ function ClueCard({
                         minute: '2-digit',
                       })}
                     </span>
-                    <button
-                      onClick={() => {
-                        if (!confirm('Remove this clue?')) return
-                        void onRemove(c.id)
-                      }}
-                      className="rounded-lg border border-red-500/30 px-2 py-0.5 text-xs text-red-300 hover:bg-red-500/10"
-                    >
-                      ×
-                    </button>
+                    {mayChange(c) && (
+                      <button
+                        onClick={() => {
+                          if (!confirm('Remove this clue?')) return
+                          void onRemove(c.id)
+                        }}
+                        aria-label="Remove this clue"
+                        className="min-h-11 min-w-11 rounded-lg border border-red-500/30 text-red-300 hover:bg-red-500/10"
+                      >
+                        ×
+                      </button>
+                    )}
                   </div>
                 </div>
                 {c.lat != null && c.lon != null && (
