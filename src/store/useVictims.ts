@@ -9,6 +9,7 @@ import { changedNothing, Refused } from '@/lib/retry'
 import {
   VICTIM_COLUMNS,
   draftOf,
+  EMPTY_VICTIM,
   victimRow,
   victimUpdatePatch,
   type VictimDraft,
@@ -289,13 +290,14 @@ function fromOneDraftPerIncident(stored: unknown) {
     failed?: { incidentId: string; reason: string; failedAt: string }[]
   }
   const row = (incidentId: string, id: string): VictimRow => ({
-    ...victimRow(old.drafts![incidentId], incidentId),
+    // A field missing in it must not cost the whole list.
+    ...victimRow({ ...EMPTY_VICTIM, ...old.drafts![incidentId] }, incidentId),
     id,
     incident_id: incidentId,
     created_at: new Date().toISOString(),
   })
   const op = (incidentId: string): PendingOp[] =>
-    old.drafts?.[incidentId] ? [{ kind: 'create', row: row(incidentId, newId()) }] : []
+    old.drafts?.[incidentId] ? [{ kind: 'create', blind: true, row: row(incidentId, newId()) }] : []
   const pending = old.pending ?? []
   const failed = old.failed ?? []
   const unsent = new Set([...pending, ...failed.map((f) => f.incidentId)])
@@ -310,15 +312,30 @@ function fromOneDraftPerIncident(stored: unknown) {
   }
 }
 
-/** The people from the new-incident wizard had a queue of their own. */
+/**
+ * The people from the new-incident wizard had a queue of their own. A
+ * description still waiting for the same incident was written about the first
+ * of them, unless it names another one.
+ */
 const OLD_WIZARD_KEY = 'navmate-wizard-victims'
 export function takeOldWizardQueue(): void {
   try {
     const rows = JSON.parse(localStorage.getItem(OLD_WIZARD_KEY) ?? 'null')?.state?.pending as VictimRow[] | undefined
     if (rows?.length) {
+      const list = [...rows]
+      const described = (op: PendingOp) => {
+        if (op.kind !== 'create' || !op.blind) return false
+        const name = nameOf(op.row)
+        const ours = list.filter((r) => r.incident_id === op.row.incident_id)
+        const who = ours.find((r) => nameOf(r) === name) ?? (name === '' || (ours[0] && nameOf(ours[0]) === '') ? ours[0] : undefined)
+        if (!who) return false
+        list[list.indexOf(who)] = { ...who, ...victimUpdatePatch(draftOf(op.row), who.incident_id) }
+        return true
+      }
+      const pending = useVictims.getState().pending.filter((op) => !described(op))
       useVictims.setState((s) => ({
         people: { ...Object.fromEntries(rows.map((r) => [r.incident_id, []])), ...s.people },
-        pending: [...s.pending, ...rows.map((row): PendingOp => ({ kind: 'create', row }))],
+        pending: [...list.map((row): PendingOp => ({ kind: 'create', row })), ...pending],
       }))
     }
     localStorage.removeItem(OLD_WIZARD_KEY)

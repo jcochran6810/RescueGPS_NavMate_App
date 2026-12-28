@@ -195,6 +195,11 @@ describe('what an older version of the app left on the phone', () => {
     expect(table.map((r) => r.name)).toEqual(['Ana'])
   })
 
+  it('one with a field missing does not cost the others', async () => {
+    await upgrade({ drafts: { [INC]: { name: 'Ana', age: '41' }, other: old('Ben') }, pending: [INC, 'other'], attempts: {}, failed: [] })
+    expect(useVictims.getState().pending.map((op) => op.kind === 'create' && [op.row.name, op.row.age])).toEqual([['Ana', 41], ['Ben', null]])
+  })
+
   it('a refused one keeps its reason', async () => {
     await upgrade({ drafts: { [INC]: old('Ana') }, pending: [], failed: [{ incidentId: INC, reason: 'no', failedAt: 'then' }] })
     expect(useVictims.getState().failed).toMatchObject([{ reason: 'no', failedAt: 'then' }])
@@ -221,6 +226,27 @@ describe('what an older version of the app left on the phone', () => {
     signal(true)
     await load()
     expect(table).toMatchObject([{ id: '1', injuries: 'cut hand' }])
+  })
+
+  it('an unsent description is not added twice when the first try got lost and the list was read meanwhile', async () => {
+    table = [row('1', 'Ana')]
+    await upgrade({ drafts: { [INC]: { ...old('Ana'), injuries: 'cut hand' } }, pending: [INC], attempts: {}, failed: [] })
+    useVictims.setState({ people: { [INC]: [row('1', 'Ana')] } })
+    await useVictims.getState().flush()
+    expect(table).toMatchObject([{ id: '1', injuries: 'cut hand' }])
+    expect(table).toHaveLength(1)
+  })
+
+  it.each([
+    ['by name', 'Ben', [['1', 'Ana', null], ['2', 'Ben', 'cut hand']]],
+    ['without a name: the first one', '', [['1', 'Ana', 'cut hand'], ['2', 'Ben', null]]],
+    ['with another name: one more person', 'Cleo', [['1', 'Ana', null], ['2', 'Ben', null], [expect.any(String), 'Cleo', 'cut hand']]],
+  ])('people from the new-incident form and a description of one of them, both unsent, %s', async (_, name, after) => {
+    await upgrade({ drafts: { [INC]: { ...old(name), injuries: 'cut hand' } }, pending: [INC], attempts: {}, failed: [] })
+    localStorage.setItem('navmate-wizard-victims', JSON.stringify({ state: { pending: [row('1', 'Ana'), row('2', 'Ben')] }, version: 0 }))
+    takeOldWizardQueue()
+    for (let i = 0; i < 3; i++) await useVictims.getState().flush()
+    expect(table.map((r) => [r.id, r.name, r.injuries ?? null])).toEqual(after)
   })
 
   it('the people from the new-incident form', async () => {
