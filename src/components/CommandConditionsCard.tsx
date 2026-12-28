@@ -30,7 +30,9 @@ export function CommandConditionsCard({ incidentId }: { incidentId: string | nul
     <Card>
       <Label>Conditions from command</Label>
       {c === null ? (
-        <p className="text-xs text-slate-400">Command has recorded nothing for the last hours that this phone knows of.</p>
+        <p className="text-xs text-slate-400">
+          {rows ? 'Command has recorded nothing for the last hours that this phone knows of.' : 'Not read from command yet. That needs a signal.'}
+        </p>
       ) : (
         <>
           <ul className="tnum space-y-1 text-sm text-slate-100">

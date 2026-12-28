@@ -509,6 +509,10 @@ describe('one survival clock', () => {
       hours: [{ at: iso(NOW), areas: [{ pct: 50, ring: [[-94, 29], [-93.9, 29], [-93.9, 29.1]] }] }], ...over,
     } } })
     put([], incident({ lkp_lat: 29, lkp_lng: -94, lkp_time: iso(NOW - 2 * H) }))
+    // Never asked is not the same as asked, and command has none.
+    expect(datumScreen()).not.toContain('Command has sent none')
+    expect(datumScreen()).toMatch(/Drift areas from command.{0,80}Not read from command yet/)
+    useCommandDrift.setState({ byIncident: { inc: null } })
     expect(datumScreen()).toContain('Command has sent none for this search')
     publish({})
     expect(datumScreen()).toContain(`On the map for ${clockOf(NOW)}: the 50% area holds 50 of every 100`)

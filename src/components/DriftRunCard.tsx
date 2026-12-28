@@ -1,3 +1,4 @@
+import { useCommandDrift } from '@/store/useCommandDrift'
 import { useDriftRun } from '@/hooks/useDriftRun'
 import { Card, Label } from '@/components/ui'
 
@@ -7,12 +8,16 @@ const day = (ms: number) => new Date(ms).toLocaleDateString([], { day: 'numeric'
 /** What the drift areas on the map are, and whether they still hold. */
 export function DriftRunCard({ incidentId }: { incidentId: string | null }) {
   const drift = useDriftRun(incidentId)
+  const asked = useCommandDrift((s) => incidentId !== null && incidentId in s.byIncident)
   if (!incidentId) return null
   if (!drift) {
     return (
       <Card>
         <Label>Drift areas from command</Label>
-        <p className="text-xs text-slate-400">Command has sent none for this search. Yours below are your own worksheet.</p>
+        <p className="text-xs text-slate-400">
+          {asked ? 'Command has sent none for this search.' : 'Not read from command yet. That needs a signal.'} Yours below are your own
+          worksheet.
+        </p>
       </Card>
     )
   }

@@ -47,7 +47,7 @@ describe('teammates\' waypoints, clues and people after a gap in the signal', ()
   it('are read again when the live link is (back) up', async () => {
     const off = subscribeIncidentRecords('inc-1')
     await settle()
-    expect(read()).toEqual([])
+    server.reset()
     status('SUBSCRIBED')
     await settle()
     expect(read()).toEqual(['environmental_data', 'incident_shared_state', 'sar_records', 'victims', 'waypoints'])
@@ -58,6 +58,13 @@ describe('teammates\' waypoints, clues and people after a gap in the signal', ()
     status('SUBSCRIBED')
     await settle()
     expect(read()).toEqual(['environmental_data', 'incident_shared_state', 'sar_records', 'victims', 'waypoints'])
+    off()
+  })
+
+  it("command's weather and drift run are read at once: the survival clock needs its water temperature", async () => {
+    const off = subscribeIncidentRecords('inc-1')
+    await settle()
+    expect(read()).toEqual(['environmental_data', 'incident_shared_state'])
     off()
   })
 

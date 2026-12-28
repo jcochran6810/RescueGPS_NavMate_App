@@ -1,4 +1,4 @@
-import { subscribeIncidentRecords } from '@/lib/liveRecords'
+import { readFromCommand, subscribeIncidentRecords } from '@/lib/liveRecords'
 import { useEffect, useMemo } from 'react'
 import { useAuth } from '@/store/useAuth'
 import { useIncidents } from '@/store/useIncidents'
@@ -126,7 +126,9 @@ export function useIncidentFeeds(): void {
       .getState()
       .ensureParticipant(incidentId)
       .then((on) => {
-        if (on && !gone) loadAll()
+        if (!on || gone) return
+        loadAll()
+        readFromCommand(incidentId)
       })
     const off = [
       useAssignments.getState().subscribe(incidentId),

@@ -29,12 +29,17 @@ interface Change<T> {
 /** The slowest of the reasons to read again: these are whole lists. */
 export const RECORDS_REFRESH_MS = 5 * 60_000
 
+/** What only command records: the survival clock runs on its water temperature. */
+export function readFromCommand(incidentId: string): void {
+  void useCommandConditions.getState().load(incidentId)
+  void useCommandDrift.getState().load(incidentId)
+}
+
 function readAgain(incidentId: string): void {
   void useWaypoints.getState().load()
   void useSarRecords.getState().load()
   void useVictims.getState().load(incidentId)
-  void useCommandConditions.getState().load(incidentId)
-  void useCommandDrift.getState().load(incidentId)
+  readFromCommand(incidentId)
 }
 
 /** Subscribe to the incident's waypoints, field records and subject; returns unsubscribe. */
@@ -68,6 +73,8 @@ export function subscribeIncidentRecords(incidentId: string): () => void {
     .subscribe((status) => {
       if (status === 'SUBSCRIBED') readAgain(incidentId)
     })
+  // Not only once the live link is up: on a poor signal that can take minutes.
+  readFromCommand(incidentId)
   const again = () => readAgain(incidentId)
   const onVisible = () => {
     if (document.visibilityState === 'visible') again()
