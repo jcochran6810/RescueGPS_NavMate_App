@@ -10,7 +10,7 @@ import { useIncidentUnits } from '@/hooks/useIncidentUnits'
 import { navigateTo } from '@/store/navigateTo'
 import { goTo, useSection } from '@/store/useSection'
 import { useTracker } from '@/store/useTracker'
-import { runState, steerable, useTaskSteer } from '@/store/useTaskSteer'
+import { runState, steerable, useTaskSteer, type RunState } from '@/store/useTaskSteer'
 import { toast } from '@/store/useToast'
 import { formatBearing } from '@/lib/geo'
 import { readOrders, TRACK_UNREADABLE } from '@/lib/taskOrders'
@@ -85,6 +85,13 @@ export function TaskTrack({ task }: { task: FieldAssignment }) {
   )
 }
 
+const NOT_THE_SAME: Record<Exclude<RunState, 'same'>, string> = {
+  changed: 'Command has changed this task. You are still on the old track.',
+  gone: 'Command has taken this task back. Ask before you go on.',
+  given: 'Command has given this task to another unit. Ask before you go on.',
+  left: 'You are not on this search any more. Ask command before you go on.',
+}
+
 /** The Search pattern step while a task's track is being steered. */
 export function TaskSteerScreen() {
   const run = useTaskSteer((s) => s.run)
@@ -93,11 +100,11 @@ export function TaskSteerScreen() {
   const trail = useTracker((s) => s.trail)
   const units = useIncidentUnits()
   const picture = useIncidentOverlay()
-  const { incidentId } = useFieldIdentity()
-  const tasks = useIncidentAssignments(incidentId)
+  const crew = useFieldIdentity()
+  const tasks = useIncidentAssignments(crew.incidentId)
   if (!run) return null
 
-  const state = runState(run, tasks)
+  const state = runState(run, tasks, crew)
   const task = tasks.find((t) => t.id === run.taskId)
   return (
     <div className="space-y-3">
@@ -112,9 +119,7 @@ export function TaskSteerScreen() {
         )}
         {state !== 'same' && (
           <div role="alert" className="mt-2 rounded-xl border border-amber-400/50 bg-amber-500/15 px-3 py-2 text-sm text-amber-100">
-            {state === 'gone'
-              ? 'Command has taken this task back. Ask before you go on.'
-              : 'Command has changed this task. You are still on the old track.'}
+            {NOT_THE_SAME[state]}
             {state === 'changed' && task && taskPlan(task) && (
               <Button className="mt-2 w-full" onClick={() => useTaskSteer.getState().start(task)}>
                 Steer the new track
@@ -127,7 +132,7 @@ export function TaskSteerScreen() {
           <Button
             onClick={() => {
               setTarget(null)
-              toast('Stopped steering. The task is still yours.', 'info')
+              toast(state === 'same' || state === 'changed' ? 'Stopped steering. The task is still yours.' : 'Stopped steering.', 'info')
             }}
           >
             Stop steering

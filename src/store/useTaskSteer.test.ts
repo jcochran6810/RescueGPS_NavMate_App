@@ -58,11 +58,16 @@ describe("steering command's track", () => {
   it('says when command changes the track or takes the task back, and does not move the line itself', () => {
     state().start(task())
     const run = state().run!
-    expect(runState(run, [task({ status: 'searching' })])).toBe('same')
+    const crew = { incidentId: 'inc', userId: 'me', unitId: 'unit-1' }
+    expect(runState(run, [task({ status: 'searching' })], crew)).toBe('same')
     const moved = task({ instructions: TRACK.replace('29.31', '29.32') })
-    expect(runState(run, [moved])).toBe('changed')
-    expect(runState(run, [task({ status: 'cancelled' })])).toBe('gone')
-    expect(runState(run, [])).toBe('gone')
+    expect(runState(run, [moved], crew)).toBe('changed')
+    expect(runState(run, [task({ status: 'cancelled' })], crew)).toBe('gone')
+    expect(runState(run, [], crew)).toBe('gone')
+    // Another boat has it now: two boats must not search the same box.
+    expect(runState(run, [task({ asset_id: 'unit-2' })], crew)).toBe('given')
+    // Left the search, or it was closed: command took nothing back.
+    expect(runState(run, [], { ...crew, incidentId: null, unitId: null })).toBe('left')
     expect(state().run).toBe(run)
   })
 })

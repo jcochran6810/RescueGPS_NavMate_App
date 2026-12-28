@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import { assignmentLabel, type FieldAssignment } from '@/lib/command'
+import { assignmentLabel, isMine, type FieldAssignment } from '@/lib/command'
 import { buildLegs, type LatLon } from '@/lib/search'
 import { shouldAdvance, type SteerFix, type SteerablePlan } from '@/lib/steer'
 import { taskPlan, type TaskPlan } from '@/lib/taskTrack'
@@ -74,12 +74,19 @@ export function steerable(run: TaskRun): SteerablePlan {
   return { points: run.points, legs: buildLegs(run.points, () => true).legs }
 }
 
-export type RunState = 'same' | 'changed' | 'gone'
+/** 'given': another unit has it now. 'left': this crew is not on that search any more. */
+export type RunState = 'same' | 'changed' | 'gone' | 'given' | 'left'
 
-/** Is the task still the one being steered? */
-export function runState(run: TaskRun, tasks: FieldAssignment[]): RunState {
+/** Is the task still the one being steered, and still this crew's? */
+export function runState(
+  run: TaskRun,
+  tasks: FieldAssignment[],
+  crew: { incidentId: string | null; userId: string | null; unitId: string | null },
+): RunState {
+  if (crew.incidentId !== run.incidentId) return 'left'
   const task = tasks.find((t) => t.id === run.taskId)
   if (!task || task.status === 'cancelled') return 'gone'
+  if (!isMine(task, crew.userId, crew.unitId)) return 'given'
   const now = taskPlan(task)?.points
   return now && JSON.stringify(now) === JSON.stringify(run.points) ? 'same' : 'changed'
 }
