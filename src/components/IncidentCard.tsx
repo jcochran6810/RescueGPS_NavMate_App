@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { useFormat } from '@/hooks/useFormat'
-import { useAlerts } from '@/store/useAlerts'
 import { useJoinRequests } from '@/store/useJoinRequests'
 import { JoinAccess, JoinWaiting } from '@/components/JoinRequests'
 import { useIncidents } from '@/store/useIncidents'
@@ -25,13 +24,14 @@ import {
   incidentTypeLabel,
   newIncidentNumber,
   incidentStatusLabel,
-  CLOSE_OPTIONS,
-  closePatch,
+  leaveQuestion,
+  SUSPENDED_NOTICE,
   incidentHandoff,
 } from '@/lib/incident'
 import { currentLkp } from '@/lib/searchDatum'
 import { useSearchPicture } from '@/hooks/useSearchDatum'
 import { Button, Card, Label } from '@/components/ui'
+import { CloseIncident } from '@/components/CloseIncident'
 import { JoinIncidentButton } from '@/components/JoinIncident'
 import { IncidentWizard } from '@/components/IncidentWizard'
 import { NotAccepted } from '@/components/NotAccepted'
@@ -89,7 +89,6 @@ export function IncidentCard() {
   const [opening, setOpening] = useState(false)
   const [closing, setClosing] = useState(false)
   const [leaving, setLeaving] = useState(false)
-  const [closeAs, setCloseAs] = useState(CLOSE_OPTIONS[0].value)
 
   async function open() {
     setOpening(true)
@@ -165,8 +164,8 @@ export function IncidentCard() {
         <Card>
           <Label>Search incident</Label>
           <p className="mb-2 text-xs text-slate-400">
-            Open an incident and everything the team logs — LKP, conditions,
-            markers, clues — belongs to this search, ready to hand to command.
+            Open an incident and everything the team logs (LKP, conditions,
+            markers, clues) belongs to this search, ready to hand to command.
           </p>
           <Button variant="primary" className="w-full" onClick={() => setWizardOpen(true)}>
             {draft.incidentType ? 'Continue new search incident' : 'Start New Search Incident'}
@@ -222,7 +221,7 @@ export function IncidentCard() {
       <div className="text-sm">
         <div className="font-semibold text-slate-50">
           {incident.incident_number}
-          {incident.incident_name ? ` — ${incident.incident_name}` : ''}
+          {incident.incident_name ? `, ${incident.incident_name}` : ''}
         </div>
         <div className="text-xs text-slate-300">
           {incidentTypeLabel(incident.incident_type)} · running{' '}
@@ -230,6 +229,13 @@ export function IncidentCard() {
           {incidents.pendingCount() > 0 && !online ? ' · offline, will sync' : ''}
         </div>
       </div>
+
+      {suspended && (
+        <div role="status" className="mt-2 rounded-xl bg-amber-500/10 px-3 py-2 text-sm text-amber-100">
+          <strong className="block">{SUSPENDED_NOTICE.title}</strong>
+          {SUSPENDED_NOTICE.body}
+        </div>
+      )}
 
       <NotReaching incidentId={incident.id} />
 
@@ -286,11 +292,11 @@ export function IncidentCard() {
                 `navmate-handoff-${incident.incident_number}-${stamp}.json`,
                 report,
                 'application/json',
-                'Handoff exported, ready for command',
+                'Saved on this phone. Nothing was sent: pass the file on yourself',
               )
             }}
           >
-            Handoff to command
+            Save handoff file
           </Button>
           {joined ? (
             <Button
@@ -300,7 +306,7 @@ export function IncidentCard() {
                 setLeaving(true)
                 try {
                   const left = online ? await sendBeforeLeaving() : null
-                  if (left && !window.confirm(`Not sent yet: ${left}. Once you leave, command may refuse what has not been sent. Leave anyway?`)) return
+                  if (!window.confirm(leaveQuestion(incident.incident_number, left))) return
                   const told = await incidents.leaveIncident(incident.id)
                   const now = useIncidents.getState().activeIncident(activeTeamId)
                   const next = now ? ` You are now on ${now.incident_number}.` : ''
@@ -319,51 +325,12 @@ export function IncidentCard() {
             </Button>
           ) : (
             <Button variant="ghost" onClick={() => setClosing(true)}>
-              Close incident…
+              Close incident
             </Button>
           )}
         </div>
       ) : (
-        <div className="mt-3 space-y-2">
-          <select
-            value={closeAs}
-            onChange={(e) => setCloseAs(e.target.value as typeof closeAs)}
-            className="min-h-11 w-full rounded-xl border border-white/10 bg-navy-950/60 px-3 text-slate-100 focus:border-sky-400/60 focus:outline-none"
-            aria-label="Close incident as"
-          >
-            {CLOSE_OPTIONS.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </select>
-          <div className="grid grid-cols-2 gap-2">
-            <Button variant="ghost" onClick={() => setClosing(false)}>
-              Keep searching
-            </Button>
-            <Button
-              variant="primary"
-              onClick={async () => {
-                // Not news to the crew that did it.
-                useAlerts.getState().tell([], { [`own-close:${incident.id}`]: '1' })
-                await incidents.closeIncident(incident.id, closeAs)
-                setClosing(false)
-                // Says what was written — "Closed · Found alive", or
-                // "Cancelled" — in the words the command side will show.
-                toast(
-                  `${incident.incident_number} — ${incidentStatusLabel({
-                    status: 'active',
-                    outcome: null,
-                    ...closePatch(closeAs),
-                  })}`,
-                  'success',
-                )
-              }}
-            >
-              Close
-            </Button>
-          </div>
-        </div>
+        <CloseIncident incident={incident} onDone={() => setClosing(false)} />
       )}
     </Card>
   )

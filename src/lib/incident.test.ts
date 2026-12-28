@@ -4,6 +4,8 @@ import {
   incidentHandoff,
   INCIDENT_TYPES,
   CLOSE_OPTIONS,
+  closeQuestion,
+  leaveQuestion,
   incidentTypeLabel,
   recordsForSearch,
   canonicalIncidentType,
@@ -256,6 +258,21 @@ describe('choice lists', () => {
     expect(canonicalIncidentType('piw')).toBe('missing_person_piw')
     expect(incidentTypeLabel('piw')).toBe('Person in water')
     expect(incidentTypeLabel('missing_person_piw')).toBe('Person in water')
+  })
+})
+
+describe('questions before something that cannot be taken back', () => {
+  it('closing names the search, the result and who it stops', () => {
+    expect(closeQuestion('INC-1', 'found_alive')).toBe(
+      'Close INC-1 as "Found alive"? Command and every crew on it see this, and the search stops for all of them. Only command can open it again.',
+    )
+    expect(closeQuestion('INC-1', 'not_found')).toContain('as "Not found, search ended"?')
+  })
+
+  it('leaving is always asked, with what is not sent yet when there is any', () => {
+    expect(leaveQuestion('INC-1', null)).toMatch(/^Leave INC-1\? Command no longer sees where you are/)
+    expect(leaveQuestion('INC-1', null)).not.toContain('Not sent yet')
+    expect(leaveQuestion('INC-1', '2 clues')).toContain('Not sent yet: 2 clues.')
   })
 })
 

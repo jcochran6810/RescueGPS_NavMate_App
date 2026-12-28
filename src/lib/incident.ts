@@ -85,7 +85,7 @@ export function incidentTypeLabel(value: string): string {
 export const OUTCOME_LABEL: Record<IncidentOutcome, string> = {
   found_alive: 'Found alive',
   found_deceased: 'Found deceased',
-  not_found: 'Search ended — not found',
+  not_found: 'Not found, search ended',
   false_alarm: 'False alarm',
 }
 
@@ -99,6 +99,49 @@ export const CLOSE_OPTIONS: { value: CloseChoice; label: string }[] = [
   { value: 'false_alarm', label: OUTCOME_LABEL.false_alarm },
   { value: 'cancelled', label: 'Cancelled' },
 ]
+
+/** Asked before the search is closed: the result goes to command and stops everybody. */
+export function closeQuestion(number: string, choice: CloseChoice): string {
+  const label = CLOSE_OPTIONS.find((o) => o.value === choice)!.label
+  return `Close ${number} as "${label}"? Command and every crew on it see this, and the search stops for all of them. Only command can open it again.`
+}
+
+/** Asked before a crew leaves a search. `unsent`: what is still on this phone, in words. */
+export function leaveQuestion(number: string, unsent: string | null): string {
+  return [
+    `Leave ${number}? Command no longer sees where you are, and its tasks and messages no longer reach this phone.`,
+    ...(unsent ? [`Not sent yet: ${unsent}. Once you leave, command may refuse what has not been sent.`] : []),
+  ].join(' ')
+}
+
+/** Said while a search is suspended. It is not over: the crew stays on it. */
+export const SUSPENDED_NOTICE = {
+  title: 'This search is suspended',
+  body: 'Command has stopped it for now. Ask command by radio what to do next. You stay on it: what you record still goes to it, and this notice goes when the search starts again.',
+}
+
+/**
+ * Asked before the team at the top is changed while a search is on, or null
+ * when the search does not notice. The team decides which search a teammate's
+ * phone is on, and under which team everything is saved.
+ */
+export function teamChangeQuestion(c: {
+  /** The search now, and after the change. */
+  from: Pick<Incident, 'id' | 'incident_number'> | null
+  to: Pick<Incident, 'id' | 'incident_number'> | null
+  fromTeam: string
+  toTeam: string
+}): string | null {
+  if (!c.from) return null
+  const number = c.from.incident_number
+  if (c.to?.id === c.from.id) {
+    return `You are on ${number}. You stay on it, but this phone no longer works with what ${c.fromTeam} recorded there, and what you record next is saved under ${c.toTeam}. Change anyway?`
+  }
+  const lost = `This takes you off ${number}: command no longer sees where you are, its tasks, messages and survival clock go from this phone`
+  return c.to
+    ? `${lost}, and you go to ${c.to.incident_number} instead. Change anyway?`
+    : `${lost}, and what you record next goes to no search. Change anyway?`
+}
 
 const LEGACY_OUTCOMES: IncidentOutcome[] = [
   'found_alive',
