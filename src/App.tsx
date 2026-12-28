@@ -2,6 +2,7 @@ import { startSyncLoop } from '@/lib/syncAll'
 import { useCallback, useEffect, useRef } from 'react'
 import { useAuth } from '@/store/useAuth'
 import { useTeams } from '@/store/useTeams'
+import { startWith } from '@/store/changeTeam'
 import { toast } from '@/store/useToast'
 import { useSarRecords } from '@/store/useSarRecords'
 import { useIncidents } from '@/store/useIncidents'
@@ -207,10 +208,7 @@ export default function App() {
         toast(error, 'error')
         return
       }
-      if (team) {
-        useTeams.getState().setActiveTeam(team.id)
-        toast(`Joined ${team.name}`, 'success')
-      }
+      if (team) startWith(team, `Joined ${team.name}`)
     })()
   }, [session, ready])
 

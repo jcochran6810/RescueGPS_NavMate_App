@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Button, Input, Label } from '@/components/ui'
 import { useTeams } from '@/store/useTeams'
+import { startWith } from '@/store/changeTeam'
 import { useFormat } from '@/hooks/useFormat'
 import { useTracker } from '@/store/useTracker'
 import { supabase, errorMessage } from '@/lib/supabase'
@@ -149,11 +150,11 @@ export function NearbyTeams() {
             variant="primary"
             onClick={async () => {
               if (!code.trim()) return toast('Enter the join code', 'error')
-              const { error } = await joinTeam(code)
+              const { team, error } = await joinTeam(code)
               if (error) return toast(error, 'error')
               setCode('')
               setSelected(null)
-              toast(`Joined ${selected.name}`, 'success')
+              if (team) startWith(team, `Joined ${team.name}`)
             }}
           >
             Join

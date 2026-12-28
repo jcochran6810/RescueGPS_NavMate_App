@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTeams } from '@/store/useTeams'
+import { searchLostWith, startWith } from '@/store/changeTeam'
 import { useAuth } from '@/store/useAuth'
 import { toast } from '@/store/useToast'
 import { TeamInvite } from '@/components/TeamInvite'
@@ -195,8 +196,9 @@ export function TeamTab() {
             variant="ghost"
             className="mt-4 w-full"
             onClick={async () => {
-              if (!confirm(`Leave ${team.name}? You will lose access to its waypoints.`))
-                return
+              const search = searchLostWith(null)
+              const off = search ? ` It also takes you off ${search.incident_number}: command no longer sees where you are.` : ''
+              if (!confirm(`Leave ${team.name}? You will lose access to its waypoints.${off}`)) return
               const { error } = await leaveTeam(team.id)
               toast(error ?? `Left ${team.name}`, error ? 'error' : 'info')
             }}
@@ -227,10 +229,10 @@ export function TeamTab() {
             variant="primary"
             onClick={async () => {
               if (!newName.trim()) return toast('Enter a team name', 'error')
-              const { error } = await createTeam(newName)
+              const { team: made, error } = await createTeam(newName)
               if (error) return toast(error, 'error')
               setNewName('')
-              toast('Team created', 'success')
+              if (made) startWith(made, `${made.name} created`)
             }}
           >
             Create
@@ -252,10 +254,10 @@ export function TeamTab() {
           <Button
             onClick={async () => {
               if (!code.trim()) return toast('Enter a join code', 'error')
-              const { error } = await joinTeam(code)
+              const { team: joined, error } = await joinTeam(code)
               if (error) return toast(error, 'error')
               setCode('')
-              toast('Joined team', 'success')
+              if (joined) startWith(joined, `Joined ${joined.name}`)
             }}
           >
             Join
@@ -266,7 +268,7 @@ export function TeamTab() {
 
       {activeTeamId === null && teams.length > 0 && (
         <p className="text-center text-xs text-slate-400">
-          You are in “Private” scope — new waypoints stay on your account only.
+          You are in "Private": new waypoints stay on your account only.
         </p>
       )}
     </div>

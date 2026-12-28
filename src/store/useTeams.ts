@@ -26,6 +26,7 @@ interface TeamState {
   load: () => Promise<void>
   loadMembers: (teamId: string) => Promise<void>
   setActiveTeam: (teamId: string | null) => void
+  /** Creating or joining does not choose the team: `startWith` (store/changeTeam) does, and asks first on a search. */
   createTeam: (name: string) => Promise<{ team?: Team; error?: string }>
   joinTeam: (code: string) => Promise<{ team?: Team; error?: string }>
   leaveTeam: (teamId: string) => Promise<{ error?: string }>
@@ -164,7 +165,6 @@ export const useTeams = create<TeamState>((set, get) => ({
     if (error) return { error: describeError(error) }
     const team = data as Team
     await get().load()
-    get().setActiveTeam(team.id)
     return { team }
   },
 
@@ -175,7 +175,6 @@ export const useTeams = create<TeamState>((set, get) => ({
     if (error) return { error: describeError(error) }
     const team = data as Team
     await get().load()
-    get().setActiveTeam(team.id)
     return { team }
   },
 

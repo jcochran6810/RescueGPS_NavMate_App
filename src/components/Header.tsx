@@ -1,3 +1,4 @@
+import { changeTeam } from '@/store/changeTeam'
 import { useTeams } from '@/store/useTeams'
 import { useTracker } from '@/store/useTracker'
 import { useUnsent } from '@/hooks/useUnsent'
@@ -16,7 +17,7 @@ import { goBack, goTo, useSection } from '@/store/useSection'
  * the bottom bar, under the thumb, not in a menu up here.
  */
 export function Header() {
-  const { teams, activeTeamId, setActiveTeam } = useTeams()
+  const { teams, activeTeamId } = useTeams()
   const tab = useSection((s) => s.tab)
   const canGoBack = useSection((s) => s.canGoBack)
   const held = useUnsent()
@@ -101,10 +102,11 @@ export function Header() {
           <select
             id="team-switcher"
             value={activeTeamId ?? ''}
-            onChange={(e) => setActiveTeam(e.target.value || null)}
+            // On a "no" the list goes back by itself: its value is the team in force.
+            onChange={(e) => changeTeam(e.target.value || null)}
             className="min-h-9 flex-1 rounded-lg border border-white/10 bg-navy-900 px-2 text-sm text-slate-200 focus:border-sky-400/60 focus:outline-none"
           >
-            <option value="">Private — only me</option>
+            <option value="">Private, only me</option>
             {teams.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
