@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
+import { phoneStorage } from '@/lib/phoneStorage'
 import {
   fetchPredictions,
   fetchStations,
@@ -162,7 +163,7 @@ export const useTides = create<TideState>()(
       // Extreme times are Dates. JSON flattens them to strings, so they are
       // revived on the way back in; a string masquerading as a Date would blow
       // up on the first .getTime() in the UI.
-      storage: createJSONStorage(() => localStorage, {
+      storage: createJSONStorage(() => phoneStorage, {
         reviver: (key, value) =>
           key === 'at' && typeof value === 'string' ? new Date(value) : value,
       }),

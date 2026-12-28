@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
+import { phoneStorage } from '@/lib/phoneStorage'
 import { chime } from '@/lib/alarm'
 import type { Alert, Known } from '@/lib/alerts'
 
@@ -62,7 +63,7 @@ export const useAlerts = create<AlertState>()(
     }),
     {
       name: 'navmate.alerts.v1',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => phoneStorage),
       partialize: (s) => ({ list: s.list, known: s.known, muted: s.muted, ownerId: s.ownerId }),
     },
   ),

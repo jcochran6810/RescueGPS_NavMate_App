@@ -17,6 +17,8 @@
  * says so through `durable()`.
  */
 
+import { inMemoryOnly } from '@/lib/phoneStorage'
+
 export type PhotoKind = 'waypoint' | 'sar'
 
 export interface StashedPhoto {
@@ -138,6 +140,7 @@ export async function stashPhotos(
   } catch (e) {
     console.warn('photo stash failed, keeping in memory', e instanceof Error ? e.message : String(e))
     for (const r of rows) memory.set(r.id, r)
+    inMemoryOnly('photos', true)
   }
   return rows
 }
@@ -163,6 +166,7 @@ export async function removeStashed(ids: string[]): Promise<void> {
   if (kept) nowKept(kept.filter((p) => !ids.includes(p.id)))
   for (const id of ids) memory.delete(id)
   if (!hasIdb()) return
+  if (memory.size === 0) inMemoryOnly('photos', false)
   try {
     await tx('readwrite', (s) => {
       for (const id of ids) s.delete(id)

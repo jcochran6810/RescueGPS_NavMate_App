@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
+import { phoneStorage } from '@/lib/phoneStorage'
 import {
   ARRIVAL_FT_CHOICES,
   DEFAULT_ARRIVAL_FT,
@@ -412,7 +413,7 @@ export const useTracker = create<TrackerState>()(
     {
       name: 'navmate-tracker',
       version: 2,
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => phoneStorage),
       // Only the preferences are kept. A trail restored on next launch would
       // look like the crew teleported between shifts.
       // `arrivalFt` needs no version bump: a v2 payload simply lacks the key,

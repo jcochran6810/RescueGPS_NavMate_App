@@ -13,6 +13,7 @@ import { useSupport } from '@/store/useSupport'
 import { installErrorReporting } from '@/lib/errlog'
 import { AuthScreen } from '@/components/AuthScreen'
 import { SignedOutBanner } from '@/components/SignedOutBanner'
+import { StorageBanner } from '@/components/StorageBanner'
 import { RecoverPassword } from '@/components/RecoverPassword'
 import { Header } from '@/components/Header'
 import { UpdateBanner } from '@/components/UpdateBanner'
@@ -262,6 +263,7 @@ export default function App() {
       <Header />
       <UpdateBanner />
       {signedOut && <SignedOutBanner />}
+      <StorageBanner />
       {/* Clears the bottom bar and the strips above it. */}
       <main
         className={

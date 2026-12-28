@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
+import { phoneStorage } from '@/lib/phoneStorage'
 import type { Hemispheres } from '@/lib/coordBoxes'
 
 /**
@@ -46,7 +47,7 @@ export const useCoordFormat = create<CoordFormatState>()(
     }),
     {
       name: 'navmate.coordformat.v1',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => phoneStorage),
     },
   ),
 )

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
+import { phoneStorage } from '@/lib/phoneStorage'
 import type { RoutePlan } from '@/lib/routing'
 import { cleanLabel, planFromPoints, type SharedRoute } from '@/lib/routeShare'
 
@@ -128,7 +129,7 @@ export const useSavedRoutes = create<SavedRoutesState>()(
     {
       name: 'navmate.routes.v1',
       version: 1,
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => phoneStorage),
       partialize: (s) => ({ routes: s.routes, ownerId: s.ownerId }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<SavedRoutesState>

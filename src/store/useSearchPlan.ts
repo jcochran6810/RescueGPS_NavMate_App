@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
+import { phoneStorage } from '@/lib/phoneStorage'
 import type { LkpChoice } from '@/lib/searchDatum'
 import type { LatLon, PatternCode, SeaClass, SearchPatternPlan } from '@/lib/search'
 import { haversineNM } from '@/lib/geo'
@@ -186,7 +187,7 @@ export const useSearchPlan = create<SearchPlanState>()(
     },
     {
       name: 'navmate.searchplan.v1',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => phoneStorage),
       partialize: (s) => ({
         ownerId: s.ownerId,
         searchId: s.searchId,

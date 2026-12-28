@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
+import { phoneStorage } from '@/lib/phoneStorage'
 import { signedInId } from '@/lib/currentUser'
 import { supabase, errorMessage } from '@/lib/supabase'
 import { isRefusal } from '@/lib/retry'
@@ -401,7 +402,7 @@ export const useSos = create<SosState>()(
     },
     {
       name: 'navmate.sos.v1',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => phoneStorage),
       partialize: (s) => ({ entries: s.entries, outbox: s.outbox, seen: s.seen }),
     },
   ),

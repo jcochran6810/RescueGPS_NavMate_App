@@ -5,6 +5,7 @@ import {
   type PersistStorage,
   type StorageValue,
 } from 'zustand/middleware'
+import { phoneStorage } from '@/lib/phoneStorage'
 import {
   liveAhead,
   liveChartNear,
@@ -687,7 +688,7 @@ type PersistedNav = ReturnType<typeof partializeNav>
  * are compared by reference first, so an unchanged passage costs nothing.
  */
 function navStorage(): PersistStorage<PersistedNav> | undefined {
-  const json = createJSONStorage<PersistedNav>(() => localStorage)
+  const json = createJSONStorage<PersistedNav>(() => phoneStorage)
   if (!json) return undefined
   let last: StorageValue<PersistedNav> | null = null
   const same = (a: PersistedNav, b: PersistedNav) =>

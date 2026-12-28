@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
+import { phoneStorage } from '@/lib/phoneStorage'
 import { prependFrom, setAsideFor, takeUnsent } from '@/lib/accountStash'
 import { currentUserId, signedInId } from '@/lib/currentUser'
 import { newId } from '@/lib/newId'
@@ -214,7 +215,7 @@ export const useSearchReports = create<SearchReportState>()(
     }),
     {
       name: 'navmate.searchreports.v1',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => phoneStorage),
       partialize: (s) => ({ pending: s.pending, failed: s.failed, received: s.received, ownerId: s.ownerId }),
     },
   ),

@@ -1,6 +1,7 @@
 import { setAsideFor, takeUnsent, prependFrom } from '@/lib/accountStash'
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
+import { phoneStorage } from '@/lib/phoneStorage'
 import { supabase, errorMessage } from '@/lib/supabase'
 import { currentUserId, signedInId } from '@/lib/currentUser'
 import { briefly, drain, putBack, type FailedOp } from '@/lib/opQueue'
@@ -240,7 +241,7 @@ export const useCatchPoints = create<CatchPointState>()(
     }),
     {
       name: 'navmate.catchpoints.v1',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => phoneStorage),
       partialize: (s) => ({
         byIncident: s.byIncident,
         outbox: s.outbox,

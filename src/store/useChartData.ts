@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
+import { phoneStorage } from '@/lib/phoneStorage'
 import {
   bandForSpan,
   chartForBox,
@@ -331,7 +332,7 @@ export const useChartData = create<ChartDataState>()(
     }),
     {
       name: 'navmate.chart.v1',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => phoneStorage),
       // Only the index of saved areas. The features themselves live in the
       // service worker's cache — see the note at the top of this file.
       partialize: (s) => ({ saved: s.saved }),

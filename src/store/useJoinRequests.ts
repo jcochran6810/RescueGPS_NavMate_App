@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
+import { phoneStorage } from '@/lib/phoneStorage'
 import { signedInId } from '@/lib/currentUser'
 import { supabase, errorMessage } from '@/lib/supabase'
 import { useAlerts } from '@/store/useAlerts'
@@ -259,7 +260,7 @@ export const useJoinRequests = create<JoinState>()(
     }),
     {
       name: 'navmate.join.v1',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => phoneStorage),
       partialize: (s) => ({ asked: s.asked, passwords: s.passwords }),
     },
   ),

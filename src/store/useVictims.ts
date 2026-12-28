@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
+import { phoneStorage } from '@/lib/phoneStorage'
 import { supabase, errorMessage } from '@/lib/supabase'
 import { prependFrom, setAsideFor, takeUnsent } from '@/lib/accountStash'
 import { currentUserId, signedInId } from '@/lib/currentUser'
@@ -286,7 +287,7 @@ export const useVictims = create<VictimState>()(
     {
       name: 'navmate.victims.v1',
       version: 1,
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => phoneStorage),
       partialize: (s) => ({ people: s.people, pending: s.pending, failed: s.failed, ownerId: s.ownerId }),
       migrate: (stored, version) => (version === 0 ? fromOneDraftPerIncident(stored) : (stored as VictimState)) as VictimState,
     },

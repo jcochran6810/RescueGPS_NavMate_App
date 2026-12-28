@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
+import { phoneStorage } from '@/lib/phoneStorage'
 import { assignmentLabel, isMine, type FieldAssignment } from '@/lib/command'
 import { buildLegs, type LatLon } from '@/lib/search'
 import { shouldAdvance, type SteerFix, type SteerablePlan } from '@/lib/steer'
@@ -66,7 +67,7 @@ export const useTaskSteer = create<TaskSteerState>()(
         }
       },
     }),
-    { name: 'navmate.tasksteer.v1', storage: createJSONStorage(() => localStorage) },
+    { name: 'navmate.tasksteer.v1', storage: createJSONStorage(() => phoneStorage) },
   ),
 )
 

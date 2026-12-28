@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
+import { phoneStorage } from '@/lib/phoneStorage'
 import { supabase, errorMessage } from '@/lib/supabase'
 import { mapOf, setAsideFor, takeUnsent } from '@/lib/accountStash'
 import { currentUserId, signedInId } from '@/lib/currentUser'
@@ -337,7 +338,7 @@ export const useSearchAreas = create<SearchAreaState>()(
     }),
     {
       name: 'navmate.searchareas.v1',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => phoneStorage),
       partialize: (s) => ({
         byIncident: s.byIncident,
         lkpByIncident: s.lkpByIncident,

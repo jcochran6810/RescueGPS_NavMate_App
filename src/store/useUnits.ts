@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
+import { phoneStorage } from '@/lib/phoneStorage'
 import type {
   AltitudeUnit,
   DepthUnit,
@@ -49,7 +50,7 @@ export const useUnits = create<UnitsState>()(
     }),
     {
       name: 'navmate.units.v1',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => phoneStorage),
       // v2: height shows in feet. Older builds printed altitude in metres
       // whatever was chosen, so a saved 'm' is not a choice anyone saw take
       // effect; it is reset once. Settings still changes it.

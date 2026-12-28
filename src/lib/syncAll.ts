@@ -32,6 +32,7 @@ import { useSearchReports } from '@/store/useSearchReports'
 import { useSos } from '@/store/useSos'
 import { drainPendingPhotos } from '@/lib/photoStash'
 import { briefly } from '@/lib/opQueue'
+import { saveOwed } from '@/lib/phoneStorage'
 import { inWords, retryLostSignal, unsent } from '@/lib/unsent'
 
 export const SYNC_EVERY_MS = 20_000
@@ -95,6 +96,8 @@ function flushQueues(): Promise<void> {
     ])
   })().finally(() => {
     running = null
+    // The queues are shorter now: what did not fit on the phone may fit.
+    saveOwed()
   })
   return running
 }

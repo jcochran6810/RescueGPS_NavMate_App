@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
+import { phoneStorage } from '@/lib/phoneStorage'
 import { ETA_SPEED_MODES, MAX_CUSTOM_KN, type EtaSpeedMode } from '@/lib/etaSpeed'
 
 /**
@@ -37,7 +38,7 @@ export const useEtaSpeed = create<EtaSpeedState>()(
     {
       name: 'navmate.eta.v1',
       version: 1,
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => phoneStorage),
       partialize: (s) => ({ mode: s.mode, customKn: s.customKn }),
       // Whatever is stored is read back as untrusted: a mode that is not one
       // of the four, or a speed that is not a sane number, is dropped.

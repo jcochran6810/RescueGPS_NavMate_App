@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
+import { phoneStorage } from '@/lib/phoneStorage'
 import {
   headingFromOrientation,
   headingWander,
@@ -440,7 +441,7 @@ export const useHeading = create<HeadingState>()(
     {
       name: 'navmate.heading',
       version: 1,
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => phoneStorage),
       // Only the preference survives a reload. A heading is a live reading and
       // a stale one restored from disk would be a lie the moment it appeared.
       partialize: (s) => ({ reference: s.reference }),

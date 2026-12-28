@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
+import { phoneStorage } from '@/lib/phoneStorage'
 import { supabase, errorMessage } from '@/lib/supabase'
 import { applyTrackRow, isMine, type UnitPosition } from '@/lib/command'
 import { currentUserId, signedInId } from '@/lib/currentUser'
@@ -233,8 +234,8 @@ export const useIncidentShare = create<ShareState>()(
 
       flush: async () => {
         if (get().queue.length === 0 || !online() || get().sending) return
-        set({ sending: true })
         try {
+          set({ sending: true })
           const uid = await signedInId()
           if (!uid) return
           for (;;) {
@@ -404,7 +405,7 @@ export const useIncidentShare = create<ShareState>()(
     }),
     {
       name: 'navmate.share.v1',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => phoneStorage),
       // The buffer survives a reload, because the phone being closed is
       // exactly when the gap in the shared track would otherwise appear.
       // Other units' positions do not: they are stale the moment the app is

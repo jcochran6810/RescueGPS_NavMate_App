@@ -1,6 +1,7 @@
 import { setAsideFor, takeUnsent, prependFrom, mapOf } from '@/lib/accountStash'
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
+import { phoneStorage } from '@/lib/phoneStorage'
 import { supabase, errorMessage } from '@/lib/supabase'
 import { currentUserId, signedInId } from '@/lib/currentUser'
 import { newId } from '@/lib/newId'
@@ -414,7 +415,7 @@ export const useMessages = create<MessageState>()(
     }),
     {
       name: 'navmate.messages.v1',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => phoneStorage),
       partialize: (s) => ({
         byIncident: s.byIncident,
         outbox: s.outbox,
@@ -435,8 +436,8 @@ let again = false
 async function sendQueue(): Promise<void> {
   const { getState: get, setState: set } = useMessages
   if (get().outbox.length === 0 && get().receipts.length === 0) return
-  set({ syncing: true })
   try {
+    set({ syncing: true })
     const uid = await signedInId()
     const owner = get().ownerId
     if (!uid || (owner !== null && owner !== uid)) return

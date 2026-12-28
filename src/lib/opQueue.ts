@@ -84,11 +84,11 @@ export async function drain<Op extends QueueOp>(q: Drain<Op>): Promise<boolean> 
     askedAgain.add(q.name)
     return false
   }
-  q.set({ syncing: true })
   /** What this pass is about. */
   const now = new Set(q.get().pending)
   let landed = false
   try {
+    q.set({ syncing: true })
     // Never under another account: refused at best, credited to the wrong
     // crew member at worst. The queue waits for its owner to sign in.
     const owner = q.get().ownerId

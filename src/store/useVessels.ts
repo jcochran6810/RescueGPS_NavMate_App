@@ -1,6 +1,7 @@
 import { setAsideFor, takeUnsent, prependFrom } from '@/lib/accountStash'
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
+import { phoneStorage } from '@/lib/phoneStorage'
 import { supabase, errorMessage } from '@/lib/supabase'
 import { briefly, drain, putBack, thrownAway, type FailedOp as QueuedFailure } from '@/lib/opQueue'
 import { currentUserId, signedInId } from '@/lib/currentUser'
@@ -390,7 +391,7 @@ export const useVessels = create<VesselState>()(
     }),
     {
       name: 'navmate.vessels.v1',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => phoneStorage),
       partialize: (s) => ({
         cache: s.cache,
         pending: s.pending,

@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { phoneStorage } from '@/lib/phoneStorage'
 import { supabase } from '@/lib/supabase'
 import { signedInId } from '@/lib/currentUser'
 import { changedNothing, describeError, refusalReason, retrying } from '@/lib/retry'
@@ -146,10 +147,10 @@ export const useTeams = create<TeamState>((set, get) => ({
   setActiveTeam: (teamId) => {
     set({ activeTeamId: teamId, members: [] })
     if (teamId) {
-      localStorage.setItem(ACTIVE_TEAM_KEY, teamId)
+      phoneStorage.setItem(ACTIVE_TEAM_KEY, teamId)
       void get().loadMembers(teamId)
     } else {
-      localStorage.removeItem(ACTIVE_TEAM_KEY)
+      phoneStorage.removeItem(ACTIVE_TEAM_KEY)
     }
   },
 
