@@ -17,7 +17,8 @@ import {
 } from '@/lib/geo'
 import { ACCURACY_GATES, QUALITY_LABEL, fixQuality } from '@/lib/track'
 import { toDD, toDMS } from '@/lib/coords'
-import { download, trackToGPX } from '@/lib/transfer'
+import { saveFile } from '@/lib/saveFile'
+import { trackToGPX } from '@/lib/transfer'
 import { toast } from '@/store/useToast'
 import { AddWaypointButton } from '@/components/AddWaypoint'
 import { Button, Card, Label, Segmented, Stat } from '@/components/ui'
@@ -356,12 +357,12 @@ export function TrackTab() {
             onClick={() => {
               if (trail.length < 2) return toast('No track recorded yet', 'error')
               const stamp = new Date().toISOString().slice(0, 10)
-              download(
+              void saveFile(
                 `navmate-track-${stamp}.gpx`,
                 trackToGPX(trail, `NavMate track ${stamp}`),
                 'application/gpx+xml',
+                'Track exported',
               )
-              toast('Track exported', 'success')
             }}
           >
             Export track (GPX)

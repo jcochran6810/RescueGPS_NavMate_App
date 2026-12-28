@@ -67,6 +67,8 @@ uninstall and reinstall once.
   use the live site (`VITE_PUBLIC_ORIGIN`). `api/enc.js` allows
   `https://localhost` to read its responses.
 - **No service worker**: the app carries its own files.
+- **Saving a file** (track, waypoints, handoff, report) opens Android's own "save as" screen
+  (`SaveFilePlugin.java`, `src/lib/saveFile.ts`). A web page's download link does nothing in the app.
 
 ## Building locally
 

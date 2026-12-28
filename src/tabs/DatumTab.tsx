@@ -37,7 +37,7 @@ import { TEMP_SUFFIX, tempToCelsius } from '@/lib/units'
 import { useUnits } from '@/store/useUnits'
 import { SatelliteMap } from '@/components/SatelliteMap'
 import { formatBearing, formatDuration, haversineNM } from '@/lib/geo'
-import { download } from '@/lib/transfer'
+import { saveFile } from '@/lib/saveFile'
 import {
   SEARCH_OBJECT_TYPES,
   searchObjectType,
@@ -1555,8 +1555,7 @@ function WorksheetCard({
             const report = buildReport()
             if (!report) return
             const stamp = new Date().toISOString().slice(0, 16).replace(':', '')
-            download(`navmate-datum-${stamp}.json`, report, 'application/json')
-            toast('Datum report exported', 'success')
+            void saveFile(`navmate-datum-${stamp}.json`, report, 'application/json', 'Datum report exported')
           }}
         >
           Export report

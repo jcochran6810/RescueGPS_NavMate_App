@@ -143,17 +143,6 @@ export function serialize(waypoints: Waypoint[], format: ExportFormat): {
   }
 }
 
-export function download(filename: string, body: string, mime: string): void {
-  const url = URL.createObjectURL(new Blob([body], { type: mime }))
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
-
 /**
  * A coordinate cell from an import: a number, or any text the strict
  * coordinate parser accepts, so a file carrying `27° 59' 16.3" N` imports

@@ -1,3 +1,4 @@
+import { saveFile } from '@/lib/saveFile'
 import { useMemo, useState } from 'react'
 import { Sheet } from '@/components/Sheet'
 import { Button } from '@/components/ui'
@@ -119,15 +120,7 @@ export function RouteActions({
   }
 
   function downloadGpx() {
-    const blob = new Blob([gpxOf(shared)], { type: 'application/gpx+xml' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = gpxFileName(shared)
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    void saveFile(gpxFileName(shared), gpxOf(shared), 'application/gpx+xml', 'Route saved as a GPX file')
   }
 
   return (

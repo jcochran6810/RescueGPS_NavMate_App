@@ -19,7 +19,7 @@ import { useOnline } from '@/hooks/useOnline'
 import { useNow } from '@/hooks/useNow'
 import { toast } from '@/store/useToast'
 import { adoptLkp, adoptOwn, untaggedFor } from '@/lib/adopt'
-import { download } from '@/lib/transfer'
+import { saveFile } from '@/lib/saveFile'
 import {
   canUpdateIncident,
   incidentTypeLabel,
@@ -282,14 +282,11 @@ export function IncidentCard() {
                   .map((v) => victimRow(v, incident.id)),
               })
               const stamp = new Date().toISOString().slice(0, 16).replace(':', '')
-              download(
+              void saveFile(
                 `navmate-handoff-${incident.incident_number}-${stamp}.json`,
                 report,
                 'application/json',
-              )
-              toast(
-                'Handoff exported — RescueGPS table shapes, ready for command',
-                'success',
+                'Handoff exported, ready for command',
               )
             }}
           >

@@ -6,7 +6,8 @@ import { useWaypoints } from '@/store/useWaypoints'
 import { useTeams } from '@/store/useTeams'
 import { useOnline } from '@/hooks/useOnline'
 import { toast } from '@/store/useToast'
-import { download, importReport, parseImport, serialize, type ExportFormat } from '@/lib/transfer'
+import { saveFile } from '@/lib/saveFile'
+import { importReport, parseImport, serialize, type ExportFormat } from '@/lib/transfer'
 import { activeVessel } from '@/store/useNavigation'
 import { useSavedRoutes } from '@/store/useSavedRoutes'
 import { toDD } from '@/lib/coords'
@@ -150,8 +151,7 @@ export function DataTab() {
                 if (waypoints.length === 0)
                   return toast('No waypoints to export', 'error')
                 const { filename, body, mime } = serialize(waypoints, f.id)
-                download(filename, body, mime)
-                toast(`Exported ${f.label}`, 'success')
+                void saveFile(filename, body, mime, `Exported ${f.label}`)
               }}
             >
               {f.label}
