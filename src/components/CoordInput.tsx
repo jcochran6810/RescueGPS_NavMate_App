@@ -317,7 +317,7 @@ function AxisRow({
               value={b.hemi}
               onChange={(hemi) => onEdit({ hemi })}
               options={HEMIS[axis]}
-              className="w-20 shrink-0"
+              className="w-23 shrink-0"
             />
           </>
         )}
