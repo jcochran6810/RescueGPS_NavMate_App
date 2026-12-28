@@ -6,7 +6,7 @@ import { MiniDomParser } from '@/test/miniDom'
 import { MAX_SAVED_ROUTES, useSavedRoutes } from '@/store/useSavedRoutes'
 import { thinLine } from './gpxImport'
 import { gpxOf } from './routeShare'
-import { importReport, parseImport, trackToGPX } from './transfer'
+import { importReport, parseImport, serialize, trackToGPX } from './transfer'
 
 beforeAll(() => void vi.stubGlobal('DOMParser', MiniDomParser))
 beforeEach(() => useSavedRoutes.setState({ routes: [] }))
@@ -71,9 +71,71 @@ describe('a GPX file with routes and tracks', () => {
       'Nothing was imported.',
       'The file has no waypoints, routes or tracks in it.',
     ])
-    expect(() => parseImport('<kml><Document></Document></kml>')).toThrow(/cannot read KML yet/)
-    expect(() => parseImport('<html><body></body></html>')).toThrow('That file is not GPX')
-    expect(() => parseImport('<gpx><rte></gpx>')).toThrow(/not valid GPX/)
+    expect(() => parseImport('<html><body></body></html>')).toThrow('That file is not GPX or KML')
+    expect(() => parseImport('<gpx><rte></gpx>')).toThrow(/damaged/)
+    expect(() => parseImport('PK\u0003\u0004', 'plan.kmz')).toThrow(/save it as KML first/)
+  })
+})
+
+describe('a KML file', () => {
+  const kml = (inside: string) => `<?xml version="1.0"?>\n<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2"><Document>${inside}</Document></kml>`
+  const mark = (name: string, inside: string) => `<Placemark><name>${name}</name>${inside}</Placemark>`
+  const on = (coordinates: string) => `<coordinates>${coordinates}</coordinates>`
+
+  it('its points and lines come in, longitude first', () => {
+    const r = parseImport(
+      kml(
+        `<Folder>${mark('Buoy 4 &amp; 5', `<description><![CDATA[<b>Red</b><br>lit at night]]></description><Point>${on('-94.7253,29.3412,0')}</Point>`)}</Folder>` +
+          mark('To the jetty', `<LineString><tessellate>1</tessellate>${on('\n -94.8,29.5,0 -94.7,29.4,0\n -94.7,29.3\n')}</LineString>`) +
+          mark('With spaces', `<LineString>${on('-94.8, 29.5, 0 -94.7, 29.4, 0')}</LineString>`) +
+          mark('Morning', '<gx:Track><when>2026-12-28T10:00:00Z</when><gx:coord>-94.1 29.1 3</gx:coord><gx:coord>-94.2 29.2 3</gx:coord></gx:Track>'),
+      ),
+      'incident.kml',
+    )
+    expect(r.waypoints).toEqual([{ name: 'Buoy 4 & 5', lat: 29.3412, lon: -94.7253, note: 'Red lit at night' }])
+    expect(r.lines!.map((l) => [l.kind, l.name, l.points])).toEqual([
+      ['route', 'To the jetty', [{ lat: 29.5, lon: -94.8 }, { lat: 29.4, lon: -94.7 }, { lat: 29.3, lon: -94.7 }]],
+      ['route', 'With spaces', [{ lat: 29.5, lon: -94.8 }, { lat: 29.4, lon: -94.7 }]],
+      ['track', 'Morning', [{ lat: 29.1, lon: -94.1 }, { lat: 29.2, lon: -94.2 }]],
+    ])
+    expect(r).toMatchObject({ skipped: 0, notes: [] })
+  })
+
+  it('what is left out is said, and nothing is guessed', () => {
+    const r = parseImport(
+      kml(
+        mark('Wrong way round', `<Point>${on('29.3,-94.8')}</Point>`) +
+          mark('Half', `<Point>${on('-94.8')}</Point>`) +
+          mark('Nowhere', '') +
+          mark('Broken', `<LineString>${on('-94.8,29.5 -94.7,2x.4 -94.7,29.3')}</LineString>`) +
+          mark('Box 1', `<Polygon><outerBoundaryIs><LinearRing>${on('-94.8,29.5 -94.7,29.5 -94.7,29.4 -94.8,29.5')}</LinearRing></outerBoundaryIs></Polygon>`) +
+          '<NetworkLink><Link><href>http://example.com/x.kml</href></Link></NetworkLink>',
+      ),
+    )
+    expect(importReport(r, { waypoints: 0, lines: 0 })).toEqual([
+      'Nothing was imported.',
+      '3 waypoints left out: no position that can be read.',
+      'Route "Broken" left out: 1 of its 3 points cannot be read.',
+      '1 area left out: NavMate reads points and lines from a file, not areas.',
+      'Part of this file is kept on the internet and was not opened.',
+    ])
+  })
+
+  it('what is saved as KML is what other programs expect, and reads back', () => {
+    const w = {
+      id: 'w', user_id: 'u', team_id: null, name: 'Hull <1> & "2"', lat: 29.3412, lon: -94.7253, note: 'wind < 5 kn, sea > 1 m\nline 2', photos: [],
+      created_at: '2026-12-28T10:00:00.000Z', updated_at: '2026-12-28T10:00:00.000Z',
+    }
+    const { filename, mime, body } = serialize([w, { ...w, name: 'West', lat: -9e-7, note: '' }], 'kml')
+    expect(filename).toMatch(/^navmate-waypoints-\d{4}-\d\d-\d\d\.kml$/)
+    expect(mime).toBe('application/vnd.google-earth.kml+xml')
+    expect(body).toContain('<Point><coordinates>-94.7253,29.3412</coordinates></Point>')
+    expect(body).toContain('<name>Hull &lt;1&gt; &amp; &quot;2&quot;</name>')
+    expect(body).toContain('<when>2026-12-28T10:00:00.000Z</when>')
+    expect(parseImport(body, filename).waypoints).toEqual([
+      { name: 'Hull <1> & "2"', lat: 29.3412, lon: -94.7253, note: 'wind < 5 kn, sea > 1 m\nline 2' },
+      { name: 'West', lat: -9e-7, lon: -94.7253, note: '' },
+    ])
   })
 })
 

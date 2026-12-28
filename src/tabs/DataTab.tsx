@@ -18,6 +18,7 @@ import { Button, Card, Input, Label, Spinner } from '@/components/ui'
 const FORMATS: { id: ExportFormat; label: string }[] = [
   { id: 'json', label: 'JSON' },
   { id: 'gpx', label: 'GPX' },
+  { id: 'kml', label: 'KML' },
   { id: 'csv', label: 'CSV' },
 ]
 
@@ -142,7 +143,7 @@ export function DataTab() {
             </button>
           ))}
         </div>
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-4 gap-2">
           {FORMATS.map((f) => (
             <Button
               key={f.id}
@@ -200,11 +201,11 @@ export function DataTab() {
       </Card>
 
       <Card>
-        <Label>Restore from a backup file</Label>
+        <Label>Open a file: a backup, or from a plotter or a map</Label>
         <input
           ref={fileRef}
           type="file"
-          accept="application/json,.json,.gpx,application/gpx+xml,text/csv,.csv"
+          accept="application/json,.json,.gpx,application/gpx+xml,.kml,application/vnd.google-earth.kml+xml,text/csv,.csv"
           hidden
           onChange={async (e) => {
             const file = e.target.files?.[0]
@@ -232,12 +233,12 @@ export function DataTab() {
         />
         <Button onClick={() => fileRef.current?.click()} disabled={importing}>
           {importing && <Spinner />}
-          Import JSON / GPX / CSV
+          Import JSON / GPX / KML / CSV
         </Button>
         <p className="mt-1.5 text-xs text-slate-400">
           Waypoints go into your current scope
-          {activeTeamId ? ' and are shared with the active team' : ' as private'}. Routes and tracks
-          in a GPX file are kept on this phone as saved routes.
+          {activeTeamId ? ' and are shared with the active team' : ' as private'}. Routes, tracks
+          and lines in a GPX or KML file are kept on this phone as saved routes.
         </p>
         {report && (
           <div role="status" ref={reportRef} className="mt-2 rounded-xl border border-white/10 px-3 py-2 text-xs text-slate-300">

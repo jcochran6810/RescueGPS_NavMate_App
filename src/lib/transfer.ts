@@ -1,7 +1,8 @@
-/** Export and import of waypoint sets: JSON, GPX and CSV. */
+/** Export and import of waypoint sets: JSON, GPX, KML and CSV. */
 
 import { parseCoord, type Axis } from './coords'
 import { gpxLines, type GpxLine } from './gpxImport'
+import { readKml } from './kmlImport'
 import type { NewWaypoint, Waypoint } from './types'
 
 /** What an import produced — including how many rows were left behind, so
@@ -10,13 +11,13 @@ export interface ImportResult {
   waypoints: NewWaypoint[]
   /** Rows that carried no usable coordinate. */
   skipped: number
-  /** The routes and tracks of a GPX file. */
+  /** The routes and tracks of a GPX or KML file. */
   lines?: GpxLine[]
   /** What was left out of those or changed, in words. */
   notes?: string[]
 }
 
-export type ExportFormat = 'json' | 'gpx' | 'csv'
+export type ExportFormat = 'json' | 'gpx' | 'kml' | 'csv'
 
 /** The subset of a GPS fix a track needs. */
 export interface TrackPoint {
@@ -63,6 +64,23 @@ export function toGPX(waypoints: Waypoint[]): string {
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
     `<gpx version="1.1" creator="NavMate" ` +
     `xmlns="http://www.topografix.com/GPX/1/1">\n${pts}\n</gpx>\n`
+  )
+}
+
+/** For Google Earth and most mapping programs. A place is written "longitude,latitude", the other way round from GPX. */
+export function toKML(waypoints: Waypoint[]): string {
+  const marks = waypoints
+    .map(
+      (w) =>
+        `    <Placemark>\n      <name>${escapeXml(w.name)}</name>\n` +
+        (w.note ? `      <description>${escapeXml(w.note)}</description>\n` : '') +
+        `      <TimeStamp><when>${new Date(w.created_at).toISOString()}</when></TimeStamp>\n` +
+        `      <Point><coordinates>${w.lon},${w.lat}</coordinates></Point>\n    </Placemark>`,
+    )
+    .join('\n')
+  return (
+    `<?xml version="1.0" encoding="UTF-8"?>\n` +
+    `<kml xmlns="http://www.opengis.net/kml/2.2">\n  <Document>\n    <name>NavMate waypoints</name>\n${marks}\n  </Document>\n</kml>\n`
   )
 }
 
@@ -122,6 +140,12 @@ export function serialize(waypoints: Waypoint[], format: ExportFormat): {
         filename: `navmate-waypoints-${stamp}.gpx`,
         mime: 'application/gpx+xml',
         body: toGPX(waypoints),
+      }
+    case 'kml':
+      return {
+        filename: `navmate-waypoints-${stamp}.kml`,
+        mime: 'application/vnd.google-earth.kml+xml',
+        body: toKML(waypoints),
       }
     case 'csv':
       return {
@@ -257,22 +281,29 @@ function hasCsvHeader(text: string): boolean {
 }
 
 /**
- * Read a JSON, GPX or CSV backup into waypoints ready to be inserted.
+ * Read a JSON, GPX, KML or CSV file into waypoints ready to be inserted.
  * Photos are not carried across — they live in Storage, and a file from
  * another account could not be read anyway.
  */
 export function parseImport(text: string, filename = ''): ImportResult {
   const lower = filename.toLowerCase()
-  const looksXml = lower.endsWith('.gpx') || text.trim().startsWith('<')
+  // A .kmz is a KML packed with its pictures.
+  if (text.startsWith('PK')) throw new Error('That file is packed. If it is a KMZ, save it as KML first')
+  const looksXml = lower.endsWith('.gpx') || lower.endsWith('.kml') || text.trim().startsWith('<')
 
   if (looksXml) {
     const doc = new DOMParser().parseFromString(text, 'application/xml')
     if (doc.getElementsByTagName('parsererror').length > 0) {
-      throw new Error('That file is not valid GPX')
+      throw new Error('That file is damaged, or is not GPX or KML')
     }
     const root = doc.documentElement.localName
-    if (root === 'kml') throw new Error('NavMate cannot read KML yet. Save it as GPX first')
-    if (root !== 'gpx') throw new Error('That file is not GPX')
+    if (root === 'kml') {
+      return readKml(doc, (la, lo) => {
+        const p = { lat: toCoord(la, 'lat'), lon: toCoord(lo, 'lon') }
+        return isValidLatLon(p.lat, p.lon) ? p : null
+      })
+    }
+    if (root !== 'gpx') throw new Error('That file is not GPX or KML')
     const placeOf = (n: Element) => ({ lat: toCoord(n.getAttribute('lat'), 'lat'), lon: toCoord(n.getAttribute('lon'), 'lon') })
     const parsed = Array.from(doc.getElementsByTagNameNS('*', 'wpt')).map((n) => ({
       name: n.getElementsByTagNameNS('*', 'name')[0]?.textContent?.trim() || 'Imported',

@@ -39,10 +39,11 @@ export class MiniDomParser {
   parseFromString(xml: string): El {
     const doc = new El('#document')
     const open = [doc]
-    const token = /<\?[^]*?\?>|<!--[^]*?-->|<(\/?)([\w:]+)([^>]*?)(\/?)>|([^<]+)/g
-    for (const [, closing, tag, attrs, alone, text] of xml.matchAll(token)) {
+    const token = /<\?[^]*?\?>|<!--[^]*?-->|<!\[CDATA\[([^]*?)\]\]>|<(\/?)([\w:]+)([^>]*?)(\/?)>|([^<]+)/g
+    for (const [, asIs, closing, tag, attrs, alone, text] of xml.matchAll(token)) {
       const here = open[open.length - 1]
-      if (text !== undefined) here.add(plain(text))
+      if (asIs !== undefined) here.add(asIs)
+      else if (text !== undefined) here.add(plain(text))
       else if (closing) {
         if (open.pop()!.localName !== tag.replace(/^.*:/, '')) return broken()
       } else if (tag) {
