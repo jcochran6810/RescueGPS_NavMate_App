@@ -39,7 +39,7 @@ export function JoinWaiting() {
   )
 }
 
-/** For the person in charge: who asks to join, and the word that lets a crew in without asking. */
+/** For the person in charge, and who opened the search: who asks to join, and the word that lets a crew in without asking. */
 export function JoinAccess({ incident }: { incident: Incident }) {
   const userId = useAuth((s) => s.user?.id ?? null)
   const incoming = useJoinRequests((s) => s.incoming)
@@ -47,13 +47,12 @@ export function JoinAccess({ incident }: { incident: Incident }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)
   const [word, setWord] = useState('')
-  const runs = !!userId && incident.current_ic_id === userId
-  if (!runs && incident.created_by !== userId) return null
+  if (!userId || (incident.current_ic_id !== userId && incident.created_by !== userId)) return null
   const requests = incoming.filter((r) => r.incident_id === incident.id)
 
   return (
     <div className="mt-3 space-y-2">
-      {runs && requests.length > 0 && (
+      {requests.length > 0 && (
         <div className="rounded-xl border border-amber-400/50 bg-amber-500/10 px-3 py-2">
           <Label>Asks to join</Label>
           <ul className="space-y-3">

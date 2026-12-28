@@ -46,8 +46,11 @@ export function useAlertFeed(): void {
     useAlerts.getState().tell(alerts, learned)
   }, [userId, unitId, incidentId, incidents, tasks, messages, events, allRecords, units])
 
-  // Answers to requests to join, and requests for the search this person runs.
-  const runs = incidents.some((i) => i.id === incidentId && i.current_ic_id === userId) ? incidentId : null
+  // Answers to requests to join, and requests for the search this person runs
+  // or opened. The database decides who may read them; the list is empty for others.
+  const runs = incidents.some((i) => i.id === incidentId && (i.current_ic_id === userId || i.created_by === userId))
+    ? incidentId
+    : null
   useEffect(() => {
     if (!userId) return
     const off = useJoinRequests.getState().subscribe(userId, runs)
