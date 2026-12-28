@@ -54,6 +54,23 @@ The rules every session needs stayed in CLAUDE.md.
   `backStack.test.ts` holds the orderings that broke it while it was written.
   The search is four sections (`incident`, `datum`, `search`, `clues`) sharing
   `DatumTab`'s records and handlers via its `section` prop.
+- **One SOS is one alarm, however many rows it is.** An SOS is a `field_events`
+  row plus a message `sos:<id>` to the person in charge (who may not be able to
+  read the row); a position found later is a second row with
+  `extras.follows_sos`, a false alarm a row with `extras.cancels_sos` plus
+  `sos-cancel:<id>`. `src/lib/sos.ts` (`openAlarms`) puts them together: answered
+  once is answered, and only the sender can take one back. A new screen that
+  reads any of these rows goes through it, or the same SOS sounds twice. Never
+  add an upper limit to the retries of the alarm row itself.
+- **What was read is remembered on the phone first.** The database cannot mark a
+  message to everyone as read for one person until its `field_message_reads`
+  table is live, so `useMessages.seen` decides what covers the screen and the
+  server row only adds to it. Clearing it brings every emergency back.
+- **Orders from command may carry lines meant for a computer.**
+  `src/lib/taskOrders.ts` is the one reader of `field_assignments.instructions`:
+  the words for the crew, and `@track:` (GeoJSON, longitude first) as the line to
+  steer. A track that cannot be read says so; it is never replaced by legs laid
+  on the phone, which could be a different search.
 - **Icons are generated from two masters.** `brand/emblem.png` is the
   RescueGPS cross, `brand/logo.png` the whole logo with the wordmark. Both have
   their navy field knocked out to transparency, so the artwork takes the colour
