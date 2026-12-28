@@ -1,7 +1,11 @@
 import { useEffect, useMemo } from 'react'
 import { useIncidents } from '@/store/useIncidents'
 import { useTeams } from '@/store/useTeams'
+import { useNavigation } from '@/store/useNavigation'
+import { useSearchPlan } from '@/store/useSearchPlan'
+import { useTaskSteer } from '@/store/useTaskSteer'
 import { useTracker } from '@/store/useTracker'
+import { followSearch, needsPosition } from '@/lib/autoTrack'
 import { useVessels } from '@/store/useVessels'
 import { useOnline } from '@/hooks/useOnline'
 import {
@@ -100,16 +104,17 @@ export function useIncidentTelemetry(): void {
       .then(() => registerUnit(incidentId, vesselId))
   }, [incidentId, vesselId, online, registerUnit])
 
-  /*
-   * On an incident the track runs by itself: command must have every boat's
-   * track even if the crew forgot to press Start, and after the phone killed
-   * the app in a pocket. Not if the crew stopped it by hand on this incident.
-   */
-  useEffect(() => {
-    if (!incidentId) return
-    const t = useTracker.getState()
-    if (!t.watching && t.stoppedFor !== incidentId) t.start()
-  }, [incidentId])
+  // On a search the track runs by itself, and stops when it is over
+  // (lib/autoTrack). Read again whenever something else that needs it ends.
+  useNavigation((s) => s.status)
+  useNavigation((s) => s.reconfirm)
+  useSearchPlan((s) => s.run !== null)
+  useTaskSteer((s) => s.run?.incidentId)
+  const needed = needsPosition(incidentId)
+  useEffect(() => followSearch(incidentId, needed), [incidentId, needed])
+
+  // The search this phone is on: when it ends, the crew chooses the next one.
+  useEffect(() => useIncidents.getState().noteOn(incident), [incident])
 
   // Every fix is offered; the store decides how often one is actually sent.
   useEffect(() => {

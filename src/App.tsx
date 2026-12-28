@@ -3,17 +3,16 @@ import { useCallback, useEffect, useRef } from 'react'
 import { useAuth } from '@/store/useAuth'
 import { useTeams } from '@/store/useTeams'
 import { toast } from '@/store/useToast'
-import { useTides } from '@/store/useTides'
 import { useSarRecords } from '@/store/useSarRecords'
 import { useIncidents } from '@/store/useIncidents'
 import { useVessels } from '@/store/useVessels'
 import { useWaypoints } from '@/store/useWaypoints'
 import { useAdmin } from '@/store/useAdmin'
-import { useSupport } from '@/store/useSupport'
 import { installErrorReporting } from '@/lib/errlog'
 import { AuthScreen } from '@/components/AuthScreen'
 import { SignedOutBanner } from '@/components/SignedOutBanner'
 import { StorageBanner } from '@/components/StorageBanner'
+import { signedOutHere } from '@/lib/autoTrack'
 import { RecoverPassword } from '@/components/RecoverPassword'
 import { Header } from '@/components/Header'
 import { UpdateBanner } from '@/components/UpdateBanner'
@@ -161,19 +160,7 @@ export default function App() {
     // Signed out, or somebody else signed in on a phone that was still open
     // for the last person.
     if (!userId || (before && before !== userId)) {
-      // The passage — destination, route, the names of another crew's
-      // waypoints — goes with the account. First, so the team reset below
-      // does not look like a boat change to a route still being steered.
-      useNavigation.getState().reset()
-      useTaskSteer.getState().setTarget(null)
-      useSearchPlan.getState().reset()
-      useTeams.getState().reset()
-      // The waypoint cache is deliberately NOT cleared here — it may hold an
-      // unsynced queue, and its ownerId guard stops another account from
-      // inheriting it. The tide station pin carries no such protection.
-      useTides.getState().reset()
-      useAdmin.getState().reset()
-      useSupport.getState().reset()
+      signedOutHere()
     }
     if (!userId) return
     // A passage left on this phone by another account is not this crew's.

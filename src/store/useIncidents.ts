@@ -95,6 +95,8 @@ interface IncidentState {
    * closed and re-opened — which on a phone happens constantly.
    */
   currentIncidentId: string | null
+  /** The search this phone was last on, joined or their team's. */
+  lastSearchId: string | null
   /**
    * Searches a crew has left without command knowing yet, each under the
    * sign-in that left. It stays put when somebody else signs in: only they
@@ -106,6 +108,14 @@ interface IncidentState {
   visible: () => Incident[]
   /** The search currently being run in a scope: newest active/suspended. */
   activeIncident: (teamId: string | null) => Incident | null
+  /**
+   * The search this crew was on is over. They are on none until they say
+   * which of the others, already running, is theirs now.
+   */
+  searchEnded: (teamId: string | null) => { over: Incident; others: Incident[] } | null
+  goOnWith: (id: string) => void
+  /** Told whenever the search this phone is on changes. */
+  noteOn: (incident: Incident | null) => void
   pendingCount: () => number
 
   load: () => Promise<void>
@@ -350,6 +360,24 @@ function tellGone(id: string): void {
 
 const OPEN: IncidentStatus[] = ['active', 'suspended']
 
+/**
+ * With no team, only a search this crew opened in NavMate: a cache written
+ * before the load was scoped can still hold other crews' private incidents
+ * and command's, and adopting one would tag this crew's waypoints, tracks and
+ * records to someone else's search.
+ */
+const inScope = (i: Incident, teamId: string | null, me: string | null) =>
+  teamId ? i.team_id === teamId : i.team_id === null && i.created_by === me && isFieldCreated(i)
+const isOpenFor = (i: Incident, teamId: string | null, me: string | null) => OPEN.includes(i.status) && inScope(i, teamId, me)
+const openedBefore = (i: Incident, over: Incident) => Date.parse(i.created_at) <= Date.parse(over.ended_at ?? over.updated_at)
+
+/** The search this crew was on, if it is over. */
+function endedSearch(s: IncidentState, teamId: string | null): Incident | null {
+  const last = s.visible().find((i) => i.id === (s.currentIncidentId ?? s.lastSearchId))
+  if (!last || OPEN.includes(last.status)) return null
+  return last.id === s.currentIncidentId || inScope(last, teamId, s.ownerId) ? last : null
+}
+
 export const useIncidents = create<IncidentState>()(
   persist(
     (set, get) => ({
@@ -360,6 +388,7 @@ export const useIncidents = create<IncidentState>()(
       syncing: false,
       ownerId: null,
       currentIncidentId: null,
+      lastSearchId: null,
       leaving: [],
 
       visible: () => (isAnothers(get().ownerId) ? NONE : merge(get().cache, get().failed, get().pending)),
@@ -370,31 +399,51 @@ export const useIncidents = create<IncidentState>()(
        * A joined incident wins over the team-scoped rule, because it is the
        * one the crew said out loud they are on — and it may carry another
        * team's id, or none at all when the command system opened it, so the
-       * scope test below would never find it. It still has to be open: a
-       * joined search that has since been closed falls back rather than
-       * pinning this crew to a finished incident.
+       * scope test would never find it.
+       *
+       * When their search ends, nothing is put in its place by itself: a crew
+       * whose search command closed was moved to any other open one without a
+       * word, and their clues and track were filed there. Until they choose
+       * (`searchEnded`), what they record belongs to no search. One the team
+       * opens after that is theirs again without asking.
        */
       activeIncident: (teamId) => {
+        const { currentIncidentId, ownerId } = get()
         const all = get().visible()
-        const current = get().currentIncidentId
-        if (current) {
-          const joined = all.find((i) => i.id === current)
-          if (joined && OPEN.includes(joined.status)) return joined
-        }
-        // With no team, only a search this crew opened in NavMate: a cache
-        // written before the load was scoped can still hold other crews'
-        // private incidents and command's, and adopting one would tag this
-        // crew's waypoints, tracks and records to someone else's search.
-        const me = get().ownerId
-        return (
-          all.find(
-            (i) =>
-              OPEN.includes(i.status) &&
-              (teamId
-                ? i.team_id === teamId
-                : i.team_id === null && i.created_by === me && isFieldCreated(i)),
-          ) ?? null
-        )
+        const joined = all.find((i) => i.id === currentIncidentId)
+        if (joined && OPEN.includes(joined.status)) return joined
+        const over = endedSearch(get(), teamId)
+        return all.find((i) => isOpenFor(i, teamId, ownerId) && !(over && openedBefore(i, over))) ?? null
+      },
+
+      searchEnded: (teamId) => {
+        const over = endedSearch(get(), teamId)
+        if (!over || get().activeIncident(teamId)) return null
+        return { over, others: get().visible().filter((i) => isOpenFor(i, teamId, get().ownerId)) }
+      },
+
+      goOnWith: (id) => {
+        stayOn(id)
+        set({ currentIncidentId: id, lastSearchId: id })
+      },
+
+      noteOn: (incident) => {
+        const { lastSearchId, currentIncidentId, visible } = get()
+        if (!incident || incident.id === lastSearchId) return
+        const before = visible().find((i) => i.id === lastSearchId)
+        set({ lastSearchId: incident.id })
+        // Somebody on the team opened a newer one while theirs still runs.
+        if (currentIncidentId === incident.id || !before || !OPEN.includes(before.status) || before.team_id !== incident.team_id) return
+        useAlerts.getState().tell([
+          {
+            id: `moved:${before.id}:${incident.id}`,
+            at: new Date().toISOString(),
+            title: `You are now on ${incident.incident_number}`,
+            body: `Your team opened it while ${before.incident_number} still runs. What you record goes to ${incident.incident_number}.`,
+            urgent: true,
+            section: 'incident',
+          },
+        ])
       },
 
       pendingCount: () => get().pending.length,
@@ -778,6 +827,7 @@ export const useIncidents = create<IncidentState>()(
           failed: [],
           ownerId: null,
           currentIncidentId: null,
+          lastSearchId: null,
         }),
     }),
     {
@@ -789,6 +839,7 @@ export const useIncidents = create<IncidentState>()(
         failed: s.failed,
         ownerId: s.ownerId,
         currentIncidentId: s.currentIncidentId,
+        lastSearchId: s.lastSearchId,
         leaving: s.leaving,
       }),
     },

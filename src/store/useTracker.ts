@@ -54,6 +54,8 @@ interface TrackerState {
    * the app) so command always has it — unless the crew turned it off there.
    */
   stoppedFor: string | null
+  /** The search the app started it for by itself (lib/autoTrack); null when the crew did. */
+  autoFor: string | null
   start: () => void
   stop: () => void
   /** The crew's own Stop button: remembered for this incident. */
@@ -291,6 +293,7 @@ export const useTracker = create<TrackerState>()(
         derived: { speed: false, heading: false },
         screenAwake: false,
         stoppedFor: null,
+        autoFor: null,
 
         start: () => {
           const native = isNativeApp()
@@ -299,7 +302,7 @@ export const useTracker = create<TrackerState>()(
             return
           }
           if (watchId !== null || nativeStop !== null) return
-          set({ stoppedFor: null })
+          set({ stoppedFor: null, autoFor: null })
 
           filter.reset()
           filter.setMaxAccuracy(get().gateM)
@@ -333,7 +336,7 @@ export const useTracker = create<TrackerState>()(
             watchId = null
           }
           releaseScreen(set)
-          set({ watching: false })
+          set({ watching: false, autoFor: null })
           // A screen still showing the live position keeps getting it.
           if (viewers > 0) startView()
         },

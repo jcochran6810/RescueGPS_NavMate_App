@@ -36,6 +36,7 @@ import { JoinIncidentButton } from '@/components/JoinIncident'
 import { IncidentWizard } from '@/components/IncidentWizard'
 import { NotAccepted } from '@/components/NotAccepted'
 import { NotReaching } from '@/components/NotReaching'
+import { SearchEnded } from '@/components/SearchEnded'
 import { initialAnswers } from '@/lib/wizard/answers'
 import { wizardRowsFromAnswers, type Answers } from '@/lib/wizard/rows'
 import { peopleOf, useVictims } from '@/store/useVictims'
@@ -148,8 +149,18 @@ export function IncidentCard() {
   }
 
   if (!incident) {
+    const ended = incidents.searchEnded(activeTeamId)
     return (
       <>
+        {ended && (
+          <SearchEnded
+            {...ended}
+            onChoose={(i) => {
+              incidents.goOnWith(i.id)
+              toast(`You are on ${i.incident_number}`, 'success')
+            }}
+          />
+        )}
         <JoinWaiting />
         <Card>
           <Label>Search incident</Label>
@@ -294,10 +305,12 @@ export function IncidentCard() {
                   const left = online ? await sendBeforeLeaving() : null
                   if (left && !window.confirm(`Not sent yet: ${left}. Once you leave, command may refuse what has not been sent. Leave anyway?`)) return
                   const told = await incidents.leaveIncident(incident.id)
+                  const now = useIncidents.getState().activeIncident(activeTeamId)
+                  const next = now ? ` You are now on ${now.incident_number}.` : ''
                   toast(
                     told
-                      ? `Left ${incident.incident_number}`
-                      : `Left ${incident.incident_number}. Command does not know yet: this phone says so when there is a signal. Until then, tell them by radio.`,
+                      ? `Left ${incident.incident_number}.${next}`
+                      : `Left ${incident.incident_number}. Command does not know yet: this phone says so when there is a signal. Until then, tell them by radio.${next}`,
                     told ? 'success' : 'info',
                   )
                 } finally {
