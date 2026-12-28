@@ -4,11 +4,14 @@ vi.mock('@/lib/supabase', async () => (await import('@/test/fakeServer')).supaba
 
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
-import { ME, server } from '@/test/fakeServer'
+import { ME, server, type Asked } from '@/test/fakeServer'
 import { JoinableNote } from '@/components/JoinIncident'
+import { flushAll } from '@/lib/syncAll'
+import { inWords, unsent } from '@/lib/unsent'
 import type { Incident } from '@/lib/types'
 import { useAuth } from './useAuth'
 import { useIncidents } from './useIncidents'
+import { useWaypoints } from './useWaypoints'
 
 /** Finding a search to join, and leaving one, on a signal that comes and goes. */
 const at = '2026-12-01T10:00:00.000Z'
@@ -80,5 +83,88 @@ describe('an incident whose first save went through without an answer', () => {
     })
     await useIncidents.getState().flush()
     await vi.waitFor(() => expect(useIncidents.getState().visible()[0]).toMatchObject({ status: 'suspended', incident_name: 'Crew' }))
+  })
+})
+
+describe('leaving a search', () => {
+  const OTHER = '22222222-2222-4222-8222-222222222222'
+  const phone = (on: boolean) => vi.stubGlobal('navigator', { onLine: on })
+  const left = () => server.asked.filter((a) => a.table === 'rpc/navmate_leave_incident').map((a) => (a.body as { p_incident_id: string }).p_incident_id)
+  const waiting = () => inWords(unsent().waiting)
+  beforeEach(() => {
+    useIncidents.setState({ leaving: [] })
+    useWaypoints.setState({ cache: [], pending: [], failed: [], syncing: false, ownerId: ME })
+  })
+
+  it('out of signal: command is told as soon as there is one, once', async () => {
+    phone(false)
+    expect(await useIncidents.getState().leaveIncident('inc')).toBe(false)
+    expect(useIncidents.getState().currentIncidentId).toBeNull()
+    expect(waiting()).toBe('1 search left')
+    phone(true)
+    await flushAll()
+    expect(left()).toEqual(['inc'])
+    expect(waiting()).toBe('')
+    await flushAll()
+    expect(left()).toEqual(['inc'])
+  })
+
+  it.each([
+    ['no answer', down()],
+    ['a server that is down', { status: 503, body: 'down' }],
+  ])('%s: kept until the server has it, also after a restart', async (_, reply) => {
+    server.answer = (a) => (a.table === 'rpc/navmate_leave_incident' ? reply : undefined)
+    expect(await useIncidents.getState().leaveIncident('inc')).toBe(false)
+    expect(waiting()).toBe('1 search left')
+    const kept = useIncidents.persist.getOptions().partialize!(useIncidents.getState()) as { leaving: unknown[] }
+    expect(kept.leaving).toHaveLength(1)
+    server.answer = () => undefined
+    await flushAll()
+    expect(waiting()).toBe('')
+  })
+
+  it('what the crew recorded there goes first: afterwards it would be refused', async () => {
+    phone(false)
+    await useWaypoints.getState().create({ name: 'A', lat: 29, lon: -94, incident_id: 'inc' } as never)
+    await useIncidents.getState().leaveIncident('inc')
+    phone(true)
+    const order: string[] = []
+    let refused = true
+    server.answer = (a: Asked) => {
+      if (a.method === 'POST') order.push(a.table)
+      return a.table === 'waypoints' && refused ? ((refused = false), down()) : undefined
+    }
+    await flushAll()
+    expect(order).toEqual(['waypoints'])
+    await flushAll()
+    expect(order).toEqual(['waypoints', 'waypoints', 'rpc/navmate_leave_incident'])
+  })
+
+  it('but work that can never go does not keep the crew on it for ever', async () => {
+    useIncidents.setState({ leaving: [{ id: 'inc', userId: ME, waited: 0 }] })
+    useWaypoints.setState({ pending: [{ kind: 'update', id: 'w', patch: { name: 'x' } }] })
+    server.answer = (a) => (a.table === 'waypoints' ? down() : undefined)
+    for (let i = 0; i < 20; i++) await flushAll()
+    expect(left()).toEqual(['inc'])
+  })
+
+  it('joining it again before that: the crew is on it, and stays on it', async () => {
+    phone(false)
+    await useIncidents.getState().leaveIncident('inc')
+    phone(true)
+    server.answer = (a) => (a.table === 'rpc/navmate_join_incident' ? { status: 200, body: '"joined"' } : a.table === 'incidents' ? { status: 200, body: [incident()] } : undefined)
+    expect(await useIncidents.getState().joinIncident('inc')).toBe('joined')
+    await flushAll()
+    expect(left()).toEqual([])
+    expect(waiting()).toBe('')
+  })
+
+  it('is only ever sent under the sign-in that left, and survives the phone changing hands', async () => {
+    useIncidents.setState({ leaving: [{ id: 'inc', userId: OTHER, waited: 0 }] })
+    useIncidents.getState().clearLocal()
+    await flushAll()
+    expect(left()).toEqual([])
+    expect(waiting()).toBe('')
+    expect(useIncidents.getState().leaving).toHaveLength(1)
   })
 })

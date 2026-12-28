@@ -61,14 +61,19 @@ export async function flushAll(): Promise<void> {
 /**
  * What this phone holds for a search, sent before the crew leaves it: after
  * that command does not take it any more. Returns what is still here, in
- * words, or null. A boat and a join password are not about the search.
+ * words, or null.
  */
 export async function sendBeforeLeaving(ms = 8_000): Promise<string | null> {
   // Twice: the first may be a pass that was already on its way.
   await briefly(flushAll().then(flushAll), ms)
-  const waiting = Object.entries(unsent().waiting).filter(([kind]) => !['boats', 'join passwords'].includes(kind))
-  return inWords(Object.fromEntries(waiting)) || null
+  return inWords(forSearches()) || null
 }
+
+/** What waits here and is part of a search. A boat and a join password are not, and having left one is not work. */
+const forSearches = () =>
+  Object.fromEntries(
+    Object.entries(unsent().waiting).filter(([kind]) => !['boats', 'join passwords', 'searches left'].includes(kind)),
+  )
 
 /** Concurrent calls share the pass in progress. */
 function flushQueues(): Promise<void> {
@@ -94,6 +99,8 @@ function flushQueues(): Promise<void> {
       // The searches first, then the marks on the river segments they belong to.
       quietly(() => useSearchReports.getState().flush()),
     ])
+    // Last: after it, command takes nothing more from this crew for that search.
+    await quietly(() => useIncidents.getState().sendLeaving(Object.keys(forSearches()).length > 0))
   })().finally(() => {
     running = null
     // The queues are shorter now: what did not fit on the phone may fit.

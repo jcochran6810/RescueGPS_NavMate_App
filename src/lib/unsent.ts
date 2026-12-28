@@ -213,6 +213,10 @@ const KINDS: Record<string, Kind> = {
     retry: (which) => useIncidentShare.getState().retryFailed(which),
     discard: () => useIncidentShare.getState().discardFailed(),
   },
+  'searches left': {
+    store: useIncidents,
+    waiting: (me) => useIncidents.getState().leaving.filter((l) => l.userId === me).length,
+  },
 }
 
 export interface Unsent {
@@ -234,7 +238,7 @@ export function unsent(): Unsent {
 export const sum = (counts: Record<string, number>) => Object.values(counts).reduce((a, b) => a + b, 0)
 export const refusedCount = (u: Unsent) => u.refused.reduce((n, g) => n + g.items.length, 0)
 
-const ONE: Record<string, string> = { people: 'person', 'clues & records': 'clue or record' }
+const ONE: Record<string, string> = { people: 'person', 'clues & records': 'clue or record', 'searches left': 'search left' }
 
 /** "3 waypoints, 1 photo": the kinds and how many. */
 export const inWords = (counts: Record<string, number>) =>

@@ -5,7 +5,7 @@ import { signedInId } from '@/lib/currentUser'
 import { supabase, errorMessage } from '@/lib/supabase'
 import { useAlerts } from '@/store/useAlerts'
 import { useAuth } from '@/store/useAuth'
-import { isUnsentIncident, useIncidents } from '@/store/useIncidents'
+import { isUnsentIncident, useIncidents, stayOn } from '@/store/useIncidents'
 import { useTeams } from '@/store/useTeams'
 
 /**
@@ -283,6 +283,7 @@ async function joined(a: Asked, requestId: string): Promise<boolean> {
     })
     return true
   }
+  stayOn(a.incidentId)
   useIncidents.setState({ currentIncidentId: a.incidentId })
   await useIncidents.getState().load()
   if (!useIncidents.getState().visible().some((i) => i.id === a.incidentId)) return false

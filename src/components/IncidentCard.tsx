@@ -297,7 +297,7 @@ export function IncidentCard() {
                   toast(
                     told
                       ? `Left ${incident.incident_number}`
-                      : `Left ${incident.incident_number} on this phone only. Tell command by radio.`,
+                      : `Left ${incident.incident_number}. Command does not know yet: this phone says so when there is a signal. Until then, tell them by radio.`,
                     told ? 'success' : 'info',
                   )
                 } finally {

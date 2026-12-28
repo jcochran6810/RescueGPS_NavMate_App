@@ -63,6 +63,15 @@ type PendingOp = (
 
 type FailedOp = QueuedFailure<PendingOp>
 
+interface Leaving {
+  id: string
+  userId: string
+  /** Sync passes it has let the rest go first. */
+  waited: number
+}
+/** About five minutes of passes. After that the crew leaves without what cannot be sent. */
+const LET_WORK_GO_FIRST = 15
+
 /** An empty list means "none are running" only when `error` is null. */
 export interface JoinableAnswer {
   rows: JoinableIncident[]
@@ -86,6 +95,12 @@ interface IncidentState {
    * closed and re-opened — which on a phone happens constantly.
    */
   currentIncidentId: string | null
+  /**
+   * Searches a crew has left without command knowing yet, each under the
+   * sign-in that left. It stays put when somebody else signs in: only they
+   * can say it.
+   */
+  leaving: Leaving[]
 
   /** Cache merged with the queue — what the UI renders. Newest first. */
   visible: () => Incident[]
@@ -108,8 +123,13 @@ interface IncidentState {
   listJoinable: () => Promise<JoinableAnswer>
   /** Ask to join one. Never throws on a refusal — the refusal is the answer. */
   joinIncident: (id: string, password?: string) => Promise<JoinResult>
-  /** False: only this phone has left. Command still has the crew on it. */
+  /** False: command does not know yet. It is told with a later sync pass. */
   leaveIncident: (id: string) => Promise<boolean>
+  /**
+   * Tell command which searches this crew has left. `workWaits`: something
+   * this phone holds has not gone yet, and would be refused afterwards.
+   */
+  sendLeaving: (workWaits: boolean) => Promise<void>
   /** Who else is on it. Empty when offline or not a participant. */
   roster: (id: string) => Promise<IncidentMember[]>
   /** Protect an incident with a word, or clear it. Creator or IC only. */
@@ -179,6 +199,27 @@ function isAnothers(ownerId: string | null): boolean {
 }
 
 let flushSeq = 0
+
+const isLeaving = (l: Leaving, id: string, userId: string | null | undefined) => l.id === id && l.userId === userId
+
+/** On that search again: it is not left after all. */
+export function stayOn(id: string): void {
+  const { leaving, ownerId } = useIncidents.getState()
+  const me = useAuth.getState().user?.id ?? ownerId
+  if (leaving.some((l) => isLeaving(l, id, me))) useIncidents.setState({ leaving: leaving.filter((l) => !isLeaving(l, id, me)) })
+}
+
+/** One at a time, and never across a join: the server goes by what comes last. */
+let telling: Promise<void> = Promise.resolve()
+function tellLeft(l: Leaving): Promise<void> {
+  telling = telling.then(async () => {
+    if (!useIncidents.getState().leaving.includes(l) || (await signedInId()) !== l.userId) return
+    const { error } = await supabase.rpc('navmate_leave_incident', { p_incident_id: l.id })
+    if (error) console.warn('leave failed', errorMessage(error))
+    else useIncidents.setState((s) => ({ leaving: s.leaving.filter((x) => x !== l) }))
+  }).catch((e: unknown) => console.warn('leave failed', errorMessage(e)))
+  return telling
+}
 
 /**
  * Searches this account is known to be on, keyed `${uid}:${incidentId}`, so
@@ -319,6 +360,7 @@ export const useIncidents = create<IncidentState>()(
       syncing: false,
       ownerId: null,
       currentIncidentId: null,
+      leaving: [],
 
       visible: () => (isAnothers(get().ownerId) ? NONE : merge(get().cache, get().failed, get().pending)),
 
@@ -546,6 +588,7 @@ export const useIncidents = create<IncidentState>()(
        */
       joinIncident: async (id, password) => {
         if (!online()) return 'offline'
+        await telling
         const { data, error } = await supabase.rpc('navmate_join_incident', {
           p_incident_id: id,
           p_password: password ?? null,
@@ -556,6 +599,7 @@ export const useIncidents = create<IncidentState>()(
         }
         const result = (data ?? 'error') as JoinResult
         if (result === 'joined') {
+          stayOn(id)
           set({ currentIncidentId: id })
           await get().load()
         }
@@ -564,12 +608,26 @@ export const useIncidents = create<IncidentState>()(
 
       leaveIncident: async (id) => {
         if (get().currentIncidentId === id) set({ currentIncidentId: null })
-        if (!online()) return false
-        const { error } = await supabase.rpc('navmate_leave_incident', {
-          p_incident_id: id,
-        })
-        if (error) console.warn('leave failed', errorMessage(error))
-        return !error
+        const userId = await currentUserId()
+        if (!userId) return false
+        stayOn(id)
+        const left: Leaving = { id, userId, waited: 0 }
+        set({ leaving: [...get().leaving, left] })
+        if (online()) await tellLeft(left)
+        return !get().leaving.includes(left)
+      },
+
+      sendLeaving: async (workWaits) => {
+        const me = await signedInId()
+        if (!me || !online()) return
+        const { leaving } = get()
+        if (workWaits) {
+          const next = leaving.map((l) => (l.userId === me && l.waited < LET_WORK_GO_FIRST ? { ...l, waited: l.waited + 1 } : l))
+          if (next.some((l, i) => l !== leaving[i])) set({ leaving: next })
+        }
+        for (const l of get().leaving) {
+          if (l.userId === me && (!workWaits || l.waited >= LET_WORK_GO_FIRST)) await tellLeft(l)
+        }
       },
 
       roster: async (id) => {
@@ -731,6 +789,7 @@ export const useIncidents = create<IncidentState>()(
         failed: s.failed,
         ownerId: s.ownerId,
         currentIncidentId: s.currentIncidentId,
+        leaving: s.leaving,
       }),
     },
   ),
