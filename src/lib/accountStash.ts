@@ -38,8 +38,9 @@ export function stashUnsent(store: string, ownerId: string | null, parts: Record
   if (!ownerId || !hasUnsent(parts)) return
   const s = storage()
   if (!s) return
-  const before = s.getItem(key(store, ownerId))
-  const existing = takeUnsent(store, ownerId) ?? {}
+  // Read, not taken out: until the one write below, what was set aside earlier
+  // is still there.
+  const existing = parsed(s.getItem(key(store, ownerId))) ?? {}
   const merged: Record<string, unknown> = { ...existing }
   for (const [k, v] of Object.entries(parts)) {
     const prev = existing[k]
@@ -50,7 +51,6 @@ export function stashUnsent(store: string, ownerId: string | null, parts: Record
   try {
     s.setItem(key(store, ownerId), JSON.stringify(merged))
   } catch (e) {
-    if (before) s.setItem(key(store, ownerId), before)
     // Full: better to keep the departing account's work than the newcomer's
     // empty slate — the caller then leaves the local copy alone.
     throw new Error(`could not set aside unsent ${store}: ${e instanceof Error ? e.message : String(e)}`)
@@ -65,9 +65,13 @@ export function takeUnsent(store: string, ownerId: string | null): Record<string
   const raw = s.getItem(key(store, ownerId))
   if (!raw) return null
   s.removeItem(key(store, ownerId))
+  return parsed(raw)
+}
+
+function parsed(raw: string | null): Record<string, unknown> | null {
   try {
-    const parsed = JSON.parse(raw)
-    return parsed && typeof parsed === 'object' ? parsed : null
+    const v: unknown = JSON.parse(raw ?? 'null')
+    return v && typeof v === 'object' ? (v as Record<string, unknown>) : null
   } catch {
     return null
   }

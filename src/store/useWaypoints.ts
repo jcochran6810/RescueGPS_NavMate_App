@@ -175,8 +175,14 @@ interface Staged {
   stashId: string | null
   /** Who took it: only uploaded under that sign-in. */
   ownerId: string | null
+  createdAt: string
 }
 const stagedFiles = new Map<string, Staged[]>()
+
+/** Waypoints known to be deleted: their photos have nothing left to go to. */
+const deleted = new Set<string>()
+/** How long a photo waits for a waypoint that is not in the list (the same as a clue's, lib/photoStash). */
+const PHOTO_WAITS_MS = 7 * 86_400_000
 
 function stagedCounts(): Record<string, number> {
   const out: Record<string, number> = {}
@@ -192,7 +198,7 @@ function restoreStaged(): Promise<void> {
     .then((rows) => {
       for (const r of rows) {
         const list = stagedFiles.get(r.targetId) ?? []
-        if (!list.some((x) => x.stashId === r.id)) list.push({ file: asFile(r), stashId: r.id, ownerId: r.ownerId })
+        if (!list.some((x) => x.stashId === r.id)) list.push({ file: asFile(r), stashId: r.id, ownerId: r.ownerId, createdAt: r.createdAt })
         stagedFiles.set(r.targetId, list)
       }
       useWaypoints.setState({ stagedPhotoCount: stagedCounts() })
@@ -300,7 +306,10 @@ export const useWaypoints = create<WaypointState>()(
           send,
           // In the cache before it leaves the queue: without that a waypoint
           // that had just been sent vanished from the screen until the next load.
-          landed: (op) => set({ cache: mergeUncached(get().cache, [op]) }),
+          landed: (op) => {
+            if (op.kind === 'delete') deleted.add(op.id)
+            set({ cache: mergeUncached(get().cache, [op]) })
+          },
         })
         if (progressed) flushSeq++
       },
@@ -429,7 +438,7 @@ export const useWaypoints = create<WaypointState>()(
         const kept = await stashPhotos('waypoint', id, uid, files.slice(0, room))
         stagedFiles.set(id, [
           ...current,
-          ...kept.map((k) => ({ file: asFile(k), stashId: k.id, ownerId: uid })),
+          ...kept.map((k) => ({ file: asFile(k), stashId: k.id, ownerId: uid, createdAt: k.createdAt })),
         ])
         set({ stagedPhotoCount: stagedCounts() })
       },
@@ -447,13 +456,16 @@ export const useWaypoints = create<WaypointState>()(
           const items = all.filter((x) => !x.ownerId || x.ownerId === uid)
           const others = all.filter((x) => x.ownerId && x.ownerId !== uid)
           if (items.length === 0) continue
-          // If the waypoint was deleted while its photos waited, drop them —
-          // there is nothing left to attach to.
+          // Not in the list: deleted, or only not read yet (the phone changed
+          // hands, or the read failed). Only a known deletion lets them go at
+          // once; otherwise they wait a week for it.
           if (!get().visible().some((w) => w.id === id)) {
-            if (get().loading) continue
-            if (others.length) stagedFiles.set(id, others)
+            const gone = items.filter((x) => deleted.has(id) || Date.now() - Date.parse(x.createdAt) > PHOTO_WAITS_MS)
+            if (gone.length === 0) continue
+            const left = all.filter((x) => !gone.includes(x))
+            if (left.length) stagedFiles.set(id, left)
             else stagedFiles.delete(id)
-            await removeStashed(items.map((x) => x.stashId).filter((v): v is string => !!v))
+            await removeStashed(gone.map((x) => x.stashId).filter((v): v is string => !!v))
             continue
           }
           try {
@@ -485,7 +497,9 @@ export const useWaypoints = create<WaypointState>()(
       applyRemote: (row, removed = false) => {
         if (!row?.id) return
         const rest = get().cache.filter((x) => x.id !== row.id)
-        set({ cache: removed || row.deleted_at ? rest : [row, ...rest] })
+        const isGone = removed || !!row.deleted_at
+        if (isGone) deleted.add(row.id)
+        set({ cache: isGone ? rest : [row, ...rest] })
       },
 
       clearLocal: () => {
