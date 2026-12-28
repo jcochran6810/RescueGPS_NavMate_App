@@ -137,6 +137,20 @@ export function withPosition(fd: Answers, field: WizardField, lat: number | null
   return out
 }
 
+const FIX_NOTE = 'Position from a phone. '
+
+/**
+ * How good the phone fix behind the last known position was, as a line of the
+ * area description: the incident has no other place for it, and a mile-wide
+ * fix must not reach command looking exact. No words takes the line out again.
+ */
+export function withFixNote(fd: Answers, words: string): Answers {
+  const text = String(fd.areaDescription ?? '')
+  const own = text.split('\n').filter((l) => !l.startsWith(FIX_NOTE))
+  if (!words && own.join('\n') === text) return fd
+  return { ...fd, areaDescription: [own.join('\n').trimEnd(), words && FIX_NOTE + words].filter(Boolean).join('\n') }
+}
+
 const filled = (v: unknown) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && v.length === 0)
 
 function fieldValue(fd: Answers, field: WizardField): unknown {

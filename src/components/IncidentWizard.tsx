@@ -19,6 +19,7 @@ import {
   optionsFor,
   stepsFor,
   typedPosition,
+  withFixNote,
   withTypedPosition,
   type MissingAnswer,
   type WizardField,
@@ -391,6 +392,8 @@ function PositionInput({
   // position, and handing the boxes their own half-typed one back would wipe it.
   const [pos, setPos] = useState(() => typedPosition(answers, field))
   const [typed, setTyped] = useState(() => Number.isFinite(pos.lat))
+  /** What is wrong with the GPS fix in the boxes, or ''. */
+  const [rough, setRough] = useState('')
   /** Bumped to empty the boxes. */
   const [round, setRound] = useState(0)
   const key = field.lat!
@@ -407,7 +410,9 @@ function PositionInput({
   function put(p: { lat: number; lon: number }, hasText: boolean) {
     setPos(p)
     setTyped(hasText)
-    onChange(withTypedPosition(answers, field, p))
+    setRough('')
+    const next = withTypedPosition(answers, field, p)
+    onChange(key === 'lkpLat' ? withFixNote(next, '') : next)
     onUnfinished(key, hasText && !(Number.isFinite(p.lat) && Number.isFinite(p.lon)))
   }
 
@@ -421,16 +426,18 @@ function PositionInput({
       toast(`The GPS position came after you left the page. It was not put in "${field.label}".`, 'info')
       return
     }
-    const next = withTypedPosition(now.current, field, f)
+    const q = describeFix(f)
+    const at = withTypedPosition(now.current, field, f)
+    const next = key === 'lkpLat' ? withFixNote(at, q.note) : at
+    setRough(q.ok ? '' : q.text)
     // Where the crew is standing: say so, unless a source was given.
     if (key === 'lkpLat' && !next.positionSource) next.positionSource = 'gps_device'
-    // A mile-wide fix is an approximate area; the wizard has no box for the feet.
-    if (key === 'lkpLat' && !next.confidenceLevel && !describeFix(f).ok) next.confidenceLevel = 'medium'
     setPos({ lat: f.lat, lon: f.lon })
     setTyped(true)
     onChange(next)
     onUnfinished(key, false)
-    sayFixLoaded(f)
+    // A rough one is said under the boxes, where it stays.
+    if (q.ok) sayFixLoaded(f)
   }
 
   return (
@@ -444,6 +451,9 @@ function PositionInput({
         onUseFix={useFix}
         fixLabel={`Use my GPS position${fix?.accuracy != null ? ` (${formatAccuracy(fix.accuracy, altitudeUnit)})` : ''}`}
       />
+      {rough && (
+        <p className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">{rough}</p>
+      )}
       {typed ? (
         <Button
           variant="ghost"

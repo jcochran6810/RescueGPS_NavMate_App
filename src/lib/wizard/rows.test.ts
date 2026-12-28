@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest'
 import fixtures from './wizardContract.fixtures.json'
 import schema from './wizardSchema.json'
 import { wizardRowsFromAnswers, type Answers } from './rows'
-import { initialAnswers, missingAnswers, stepsFor, withPosition, withTypedPosition, typedPosition, fieldsFor } from './answers'
+import { initialAnswers, missingAnswers, stepsFor, withPosition, withFixNote, withTypedPosition, typedPosition, fieldsFor } from './answers'
 import { EMPTY_BOXES, readBoxes } from '@/lib/coordBoxes'
 
 type Case = (typeof fixtures.cases)[number]
@@ -81,6 +81,16 @@ describe('the wizard on this phone', () => {
       expect(typedPosition(a, field)).toEqual({ lat: NaN, lon: NaN })
       if (field.lat === 'lkpLat') expect([rowOf(a).lkp_lat, rowOf(a).lkp_lng]).toEqual([null, null])
     }
+  })
+
+  it('a rough phone fix reaches command with its accuracy, until the position is typed over', () => {
+    const base = { ...initialAnswers(), incidentType: 'missing_person_piw', positionKnown: false, areaDescription: 'North of the jetty\n' }
+    const details = (x: Answers) => wizardRowsFromAnswers(x, { incidentNumber: 'INC-1', clientId: 'c' }).incident.details as Answers
+    const rough = withFixNote(withFixNote(base, 'Rough GPS: within 900 m'), 'Rough GPS: within 1800 m')
+    expect(details(rough).areaDescription).toBe('North of the jetty\nPosition from a phone. Rough GPS: within 1800 m')
+    expect(details(withFixNote(rough, '')).areaDescription).toBe('North of the jetty')
+    // Nothing to take out: the crew's own words are left as they are being typed.
+    expect(withFixNote(base, '')).toBe(base)
   })
 
   it('never sends a number no place on earth has', () => {
