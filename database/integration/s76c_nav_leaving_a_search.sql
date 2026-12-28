@@ -1,8 +1,7 @@
 -- s76c_nav_leaving_a_search: a crew that has left is not on scene any more.
 --
--- Until now leaving a search (or being taken off it) only marked the person as
--- removed. Their place on the boat stayed open and the boat stayed "on scene",
--- so command's plan kept counting on it.
+-- Command's plan counts on a unit that is on scene, so a boat whose crew has
+-- left the search must stop reading that way by itself.
 --
 -- After it:
 --   1. a person who leaves a search, or is taken off it, is off its units too;
