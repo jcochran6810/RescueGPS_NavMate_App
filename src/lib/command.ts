@@ -11,6 +11,9 @@
  * once, so nothing downstream has to remember which table a point came from.
  */
 
+import { NM_TO_METERS } from '@/lib/geo'
+import { readOrders } from '@/lib/taskOrders'
+
 export interface LatLon {
   lat: number
   lon: number
@@ -280,6 +283,11 @@ export const ASSIGNMENT_STATUS_LABEL: Record<AssignmentStatus, string> = {
   searching: 'Searching',
   complete: 'Complete',
   cancelled: 'Cancelled',
+}
+
+/** Nothing more for the crew to do on it. */
+export function isFinished(status: AssignmentStatus): boolean {
+  return ['complete', 'negative', 'found', 'cancelled'].includes(status)
 }
 
 const PRIORITY_RANK: Record<AssignmentPriority, number> = {
@@ -777,6 +785,8 @@ export interface MapIncidentLayer {
     mine: boolean
     label: string
   }[]
+  /** The search tracks that came with command's tasks, start point first. */
+  tracks?: { id: string; points: LatLon[]; mine: boolean; label: string }[]
   hazards: {
     id: string
     lat: number
@@ -790,14 +800,24 @@ export interface MapIncidentLayer {
   catchPoints?: { id: string; lat: number; lon: number; label: string }[]
 }
 
+export interface LabelUnits {
+  length: (nm: number) => string
+  knots: (kn: number) => string
+}
+
 /** A segment's label: title, then how to search it, in the units a crew uses. */
 export function assignmentLabel(
   a: Pick<FieldAssignment, 'title' | 'pattern_type' | 'track_spacing_m' | 'target_speed_kts'>,
+  /** The crew's own units (`useFormat`). Without them: NM and knots. */
+  fmt?: LabelUnits,
 ): string {
   const parts = [a.title?.trim() || 'Assignment']
-  if (a.pattern_type) parts.push(a.pattern_type.replace(/_/g, ' '))
-  if (a.track_spacing_m != null) parts.push(`S ${Math.round(a.track_spacing_m)} m`)
-  if (a.target_speed_kts != null) parts.push(`${a.target_speed_kts} kn`)
+  if (a.pattern_type) parts.push(a.pattern_type.replace(/[_-]/g, ' '))
+  if (a.track_spacing_m != null) {
+    const nm = a.track_spacing_m / NM_TO_METERS
+    parts.push(`${fmt ? fmt.length(nm) : `${nm.toFixed(2)} NM`} apart`)
+  }
+  if (a.target_speed_kts != null) parts.push(fmt ? fmt.knots(a.target_speed_kts) : `${a.target_speed_kts} kn`)
   return parts.join(' · ')
 }
 
@@ -815,6 +835,8 @@ export function buildIncidentLayer(input: {
   unitId: string | null
   nowMs: number
   catchPoints?: CatchPoint[]
+  /** The crew's own units, for the labels. */
+  fmt?: LabelUnits
 }): MapIncidentLayer {
   const areas: MapIncidentLayer['areas'] = []
   for (const a of liveSearchAreas(input.areas)) {
@@ -833,15 +855,19 @@ export function buildIncidentLayer(input: {
       })
     }
   }
+  const tracks: NonNullable<MapIncidentLayer['tracks']> = []
   for (const a of sortAssignments(input.assignments, input.userId, input.unitId)) {
+    const mine = isMine(a, input.userId, input.unitId)
+    const track = readOrders(a.instructions).track
+    if (track) tracks.push({ id: a.id, points: track, mine, label: a.title?.trim() || 'Search track' })
     const ring = parsePolygon(a.segment_geom)
     if (ring) {
       areas.push({
         id: `assignment:${a.id}`,
         ring,
         kind: 'assignment',
-        mine: isMine(a, input.userId, input.unitId),
-        label: assignmentLabel(a),
+        mine,
+        label: assignmentLabel(a, input.fmt),
       })
     }
   }
@@ -855,6 +881,7 @@ export function buildIncidentLayer(input: {
   }))
   return {
     areas,
+    tracks,
     hazards,
     lkp: input.lkp ? { lat: input.lkp.lat, lon: input.lkp.lon, label: 'LKP (command)' } : null,
     catchPoints: (input.catchPoints ?? [])

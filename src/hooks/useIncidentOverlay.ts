@@ -8,16 +8,18 @@ import {
   useIncidentSearchPicture,
 } from '@/hooks/useIncidentFeeds'
 import { useNow } from '@/hooks/useNow'
+import { useFormat } from '@/hooks/useFormat'
 
 /**
  * The command picture for the maps: search segments (this crew's bright,
- * everyone else's dimmed), search areas, active hazards and the incident's
+ * everyone else's dimmed) with the tracks that came with them, search areas, active hazards and the incident's
  * current LKP. Null off an incident, so a map draws nothing extra.
  */
 export function useIncidentOverlay(): MapIncidentLayer | null {
   const { incidentId, userId, unitId } = useFieldIdentity()
   const assignments = useIncidentAssignments(incidentId)
   const hazards = useIncidentHazards(incidentId)
+  const fmt = useFormat()
   const { areas, lkp } = useIncidentSearchPicture(incidentId)
   const catchPoints = useIncidentCatchPoints(incidentId)
   // A minute's resolution is plenty to drop an expired hazard.
@@ -35,8 +37,9 @@ export function useIncidentOverlay(): MapIncidentLayer | null {
             unitId,
             nowMs: minute * 60_000,
             catchPoints,
+            fmt,
           })
         : null,
-    [incidentId, assignments, areas, hazards, lkp, userId, unitId, minute, catchPoints],
+    [incidentId, assignments, areas, hazards, lkp, userId, unitId, minute, catchPoints, fmt],
   )
 }

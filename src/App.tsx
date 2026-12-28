@@ -20,12 +20,16 @@ import { NavBanner } from '@/components/NavBanner'
 import { WaypointSheet } from '@/components/WaypointSheet'
 import { useIncidentTelemetry } from '@/hooks/useIncidentUnits'
 import { useIncidentFeeds } from '@/hooks/useIncidentFeeds'
+import { useAlertFeed } from '@/hooks/useAlertFeed'
 import { useNavigationEngine } from '@/hooks/useNavigationEngine'
 import { useNavigation } from '@/store/useNavigation'
 import { useNavUi } from '@/store/useNavUi'
 import { initialTab, showNavBanner } from '@/lib/navView'
+import { AlertBanner } from '@/components/AlertBanner'
 import { AlarmOverlay } from '@/components/AlarmOverlay'
 import { SosBanner } from '@/components/Sos'
+import { TaskSteerBanner, TaskSteerScreen, useTaskSteering } from '@/components/TaskTrack'
+import { useTaskSteer } from '@/store/useTaskSteer'
 import { unlockSoundOnTouch } from '@/lib/alarm'
 import { BottomBar } from '@/components/BottomBar'
 import { goTo, startSections, useSection } from '@/store/useSection'
@@ -57,6 +61,7 @@ export default function App() {
   // reload keeps its section; a reload mid-passage opens on the steering card
   // instead — the navigation store is rehydrated before this first render.
   const tab = useSection((s) => s.tab)
+  const steeringTask = useTaskSteer((s) => s.run !== null)
   useEffect(() => {
     const status = useNavigation.getState().status
     return startSections(initialTab(status) === 'chart' ? 'chart' : null)
@@ -121,6 +126,7 @@ export default function App() {
       // waypoints — goes with the account. First, so the team reset below
       // does not look like a boat change to a route still being steered.
       useNavigation.getState().reset()
+      useTaskSteer.getState().setTarget(null)
       useTeams.getState().reset()
       // The waypoint cache is deliberately NOT cleared here — it may hold an
       // unsynced queue, and its ownerId guard stops another account from
@@ -224,7 +230,8 @@ export default function App() {
         {tab === 'incident' && <DatumTab section="incident" onNavigate={goTo} />}
         {tab === 'datum' && <DatumTab section="datum" onNavigate={goTo} />}
         {tab === 'clues' && <DatumTab section="clues" onNavigate={goTo} />}
-        {tab === 'search' && <SearchTab />}
+        {/* A task from command being steered takes the place of the crew's own pattern. */}
+        {tab === 'search' && (steeringTask ? <TaskSteerScreen /> : <SearchTab />)}
         {tab === 'track' && <TrackTab />}
         {tab === 'eta' && <EtaTab />}
         {tab === 'tides' && <TidesTab />}
@@ -253,6 +260,8 @@ export default function App() {
       <div className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-navy-950/95 backdrop-blur">
         {/* This crew's own SOS: whether command has it, on every screen. */}
         <SosBanner />
+        <AlertBanner />
+        <TaskSteerBanner />
         {/* Above the bottom bar, so the clock is read on the way to the one
             control that is on every screen. It renders nothing at all unless
             the search already knows the water temperature and when the person
@@ -290,6 +299,8 @@ export default function App() {
 function IncidentTelemetry() {
   useIncidentTelemetry()
   useIncidentFeeds()
+  useAlertFeed()
+  useTaskSteering()
   return null
 }
 

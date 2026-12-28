@@ -1,4 +1,6 @@
 import { Card, Label, Segmented } from '@/components/ui'
+import { useAlerts } from '@/store/useAlerts'
+import { chime, unlockSound } from '@/lib/alarm'
 import { useUnits } from '@/store/useUnits'
 import { COORD_FORMATS, useCoordFormat } from '@/store/useCoordFormat'
 import { useTracker, INTERVAL_CHOICES } from '@/store/useTracker'
@@ -44,6 +46,8 @@ export function SettingsTab() {
   const setArrivalFt = useTracker((s) => s.setArrivalFt)
   const gateM = useTracker((s) => s.gateM)
   const setGateM = useTracker((s) => s.setGateM)
+  const muted = useAlerts((s) => s.muted)
+  const setMuted = useAlerts((s) => s.setMuted)
 
   return (
     <div className="space-y-3">
@@ -95,6 +99,30 @@ export function SettingsTab() {
             onChange={(altitude) => units.set({ altitude })}
           />
         </div>
+      </Card>
+
+      <Card>
+        <Label>Sound and vibration</Label>
+        <p className="mb-1.5 text-xs text-slate-400">
+          For a new message, task or clue. An SOS, a Stand Down and an emergency
+          message always sound.
+        </p>
+        <Segmented
+          label="Sound and vibration"
+          value={muted ? 'off' : 'on'}
+          options={[
+            { id: 'on', label: 'On' },
+            { id: 'off', label: 'Off' },
+          ]}
+          onChange={(v) => {
+            setMuted(v === 'off')
+            if (v === 'on') void unlockSound().then(() => chime(false))
+          }}
+        />
+        <p className="mt-1.5 text-xs text-amber-300">
+          Only while NavMate is open on the screen. With the phone locked or
+          another app in front, nothing sounds: keep the radio on.
+        </p>
       </Card>
 
       <Card>

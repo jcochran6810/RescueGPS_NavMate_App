@@ -67,6 +67,9 @@ const online = () => typeof navigator === 'undefined' || navigator.onLine
 const COLUMNS =
   'id, client_id, user_id, asset_id, incident_id, event_type, description, lat, lng, extras, recorded_at' as const
 
+/** An SOS, what follows it (a position, a false alarm), and what other crews find (lib/alerts). */
+const FOLLOWED = ['sos', 'status_update', 'clue_found', 'subject_found']
+
 const receivedMs = (f: Fix) => f.receivedAt ?? f.timestamp
 
 function toPosition(f: Fix | null): SosPosition | null {
@@ -345,7 +348,7 @@ export const useSos = create<SosState>()(
             .from('field_events')
             .select(COLUMNS)
             .eq('incident_id', incidentId)
-            .in('event_type', ['sos', 'status_update'])
+            .in('event_type', FOLLOWED)
             .order('recorded_at', { ascending: false })
             .limit(100)
           if (error) {
@@ -363,7 +366,7 @@ export const useSos = create<SosState>()(
               { event: 'INSERT', schema: 'public', table: 'field_events', filter: `incident_id=eq.${incidentId}` },
               (payload) => {
                 const row = payload.new as SosEvent
-                if (row?.event_type !== 'sos' && row?.event_type !== 'status_update') return
+                if (!FOLLOWED.includes(row?.event_type)) return
                 const list = (get().others[incidentId] ?? []).filter((e) => e.id !== row.id)
                 set({ others: { ...get().others, [incidentId]: [row, ...list] } })
               },

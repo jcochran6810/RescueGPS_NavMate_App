@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useFormat } from '@/hooks/useFormat'
+import { useAlerts } from '@/store/useAlerts'
 import { useIncidents } from '@/store/useIncidents'
 import { useTeams } from '@/store/useTeams'
 import { useAuth } from '@/store/useAuth'
@@ -321,6 +322,8 @@ export function IncidentCard() {
             <Button
               variant="primary"
               onClick={async () => {
+                // Not news to the crew that did it.
+                useAlerts.getState().tell([], { [`own-close:${incident.id}`]: '1' })
                 await incidents.closeIncident(incident.id, closeAs)
                 setClosing(false)
                 // Says what was written — "Closed · Found alive", or

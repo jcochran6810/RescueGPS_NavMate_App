@@ -81,7 +81,7 @@ export function AlarmOverlay() {
       role="alertdialog"
       aria-modal="true"
       aria-label={count === 1 ? 'Alarm' : `${count} alarms`}
-      className="fixed inset-0 z-50 overflow-y-auto bg-red-950/95 px-5 py-8"
+      className="fixed inset-0 z-[70] overflow-y-auto bg-red-950/95 px-5 py-8"
     >
       <div className="mx-auto grid min-h-full w-full max-w-md content-center gap-4 text-center">
         {silent && (

@@ -1243,6 +1243,36 @@ export function SatelliteMap({
               )
             })}
 
+          {incident?.tracks?.map((t) => {
+            // The track command drew for a task: this crew's bright, with its start marked.
+            const at = t.points.map((pt) => project(pt.lat, pt.lon))
+            const start = at[0]
+            const tone = t.mine ? 'text-sky-300' : 'text-slate-400'
+            return (
+              <g key={`track:${t.id}`} className={tone} opacity={t.mine ? 1 : 0.55}>
+                <polyline
+                  points={at.map((v) => `${v.x.toFixed(1)},${v.y.toFixed(1)}`).join(' ')}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={t.mine ? 2 : 1.25}
+                  strokeDasharray={t.mine ? '8 4' : '3 4'}
+                  strokeLinejoin="round"
+                />
+                <circle cx={start.x} cy={start.y} r="5" fill="currentColor" stroke="#06131f" strokeWidth="1.5" />
+                <text
+                  x={start.x + 8}
+                  y={start.y + 4}
+                  transform={rot === 0 ? undefined : `rotate(${rot} ${start.x + 8} ${start.y + 4})`}
+                  className="text-[10px] font-semibold"
+                  fill="currentColor"
+                  style={{ paintOrder: 'stroke', stroke: '#06131f', strokeWidth: 3 }}
+                >
+                  {t.mine ? `Start: ${t.label}` : t.label}
+                </text>
+              </g>
+            )
+          })}
+
           {incident &&
             incident.hazards.map((hz) => {
               const p = project(hz.lat, hz.lon)

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { LayoutGrid, X } from 'lucide-react'
 import { useAdmin } from '@/store/useAdmin'
+import { useOpenOrders } from '@/hooks/useAlertFeed'
 import { useIncidents } from '@/store/useIncidents'
 import { useTeams } from '@/store/useTeams'
 import { goTo, useBackDismiss, useSection } from '@/store/useSection'
@@ -33,6 +34,8 @@ export function BottomBar() {
   const incident = useIncidents((s) => s.activeIncident(activeTeamId))
   const [moreOpen, setMoreOpen] = useState(false)
   const closeMore = useCallback(() => setMoreOpen(false), [])
+  // Unread messages and tasks not started: one tap away, under the number.
+  const orders = useOpenOrders()
   const lit = moreOpen ? 'more' : barTabFor(tab)
 
   // Search returns to the step the crew was last on; with no search open the
@@ -62,7 +65,8 @@ export function BottomBar() {
         lit={lit === 'search'}
         // A search is open: say so on the button that leads to it.
         dot={!!incident}
-        onClick={() => goTo(searchTarget)}
+        count={orders}
+        onClick={() => goTo(orders > 0 ? 'incident' : searchTarget)}
       />
       <button
         onClick={() => setMoreOpen(true)}
@@ -93,12 +97,15 @@ function BarButton({
   label,
   lit,
   dot = false,
+  count = 0,
   onClick,
 }: {
   id: TabId
   label: string
   lit: boolean
   dot?: boolean
+  /** New from command. */
+  count?: number
   onClick: () => void
 }) {
   const Icon = section(id).icon
@@ -106,11 +113,16 @@ function BarButton({
     <button
       onClick={onClick}
       aria-current={lit ? 'page' : undefined}
+      aria-label={count > 0 ? `${label}, ${count} new from command` : undefined}
       className={barClass(lit)}
     >
       <span className="relative">
         <Icon className="size-[22px]" aria-hidden />
-        {dot && (
+        {count > 0 ? (
+          <span className="absolute -top-1.5 -right-3 grid h-4 min-w-4 place-items-center rounded-full bg-amber-400 px-1 text-[10px] font-bold text-navy-950 ring-2 ring-navy-950">
+            {count > 9 ? '9+' : count}
+          </span>
+        ) : dot && (
           <span className="absolute -top-0.5 -right-1.5 size-2 rounded-full bg-emerald-400 ring-2 ring-navy-950" />
         )}
       </span>

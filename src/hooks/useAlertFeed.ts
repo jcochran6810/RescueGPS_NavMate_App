@@ -1,0 +1,72 @@
+import { useEffect, useMemo } from 'react'
+import { useAlerts } from '@/store/useAlerts'
+import { useIncidents } from '@/store/useIncidents'
+import { useIncidentShare, unitName } from '@/store/useIncidentShare'
+import { useSarRecords } from '@/store/useSarRecords'
+import { useSection } from '@/store/useSection'
+import { useSos } from '@/store/useSos'
+import { useFieldIdentity, useIncidentAssignments, useIncidentMessages } from '@/hooks/useIncidentFeeds'
+import { collectAlerts } from '@/lib/alerts'
+import { isIncoming, isMine } from '@/lib/command'
+import type { SosEvent } from '@/lib/sos'
+
+const NONE: SosEvent[] = []
+
+/** Turns what arrives into news. Mounted once, in `App`, beside the feeds. */
+export function useAlertFeed(): void {
+  const { incidentId, userId, unitId } = useFieldIdentity()
+  const tasks = useIncidentAssignments(incidentId)
+  const messages = useIncidentMessages(incidentId)
+  const events = useSos((s) => (incidentId ? s.others[incidentId] : undefined)) ?? NONE
+  const allRecords = useSarRecords((s) => s.visible())
+  const incidents = useIncidents((s) => s.visible())
+  const units = useIncidentShare((s) => s.units)
+
+  useEffect(() => {
+    if (!userId) return
+    const { alerts, learned } = collectAlerts(
+      {
+        userId,
+        unitId,
+        incidents,
+        tasks,
+        messages,
+        events,
+        records: allRecords.filter((r) => incidentId !== null && r.incident_id === incidentId),
+        icId: incidents.find((i) => i.id === incidentId)?.current_ic_id ?? null,
+        nameOf: (id) => {
+          const u = units.find((x) => x.user_id === id)
+          return u ? unitName(u) : null
+        },
+        nowMs: Date.now(),
+      },
+      useAlerts.getState().known,
+    )
+    useAlerts.getState().tell(alerts, learned)
+  }, [userId, unitId, incidentId, incidents, tasks, messages, events, allRecords, units])
+
+  // On the page where it is answered, the banner has done its work.
+  const tab = useSection((s) => s.tab)
+  const list = useAlerts((s) => s.list)
+  useEffect(() => {
+    const here = list.filter((a) => a.section === tab)
+    if (here.length === 0) return
+    const timer = setTimeout(() => {
+      for (const a of here) useAlerts.getState().dismiss(a.id)
+    }, 8_000)
+    return () => clearTimeout(timer)
+  }, [tab, list])
+}
+
+/** Messages not read and tasks not started: the number on the Search button. */
+export function useOpenOrders(): number {
+  const { incidentId, userId, unitId } = useFieldIdentity()
+  const tasks = useIncidentAssignments(incidentId)
+  const messages = useIncidentMessages(incidentId)
+  return useMemo(
+    () =>
+      messages.filter((m) => !m.read_at && isIncoming(m, userId, unitId)).length +
+      tasks.filter((a) => a.status === 'assigned' && isMine(a, userId, unitId)).length,
+    [messages, tasks, userId, unitId],
+  )
+}

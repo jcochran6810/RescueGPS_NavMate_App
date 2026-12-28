@@ -8,10 +8,14 @@ import {
   FIELD_STATUS_STEPS,
   assignmentLabel,
   canMoveTo,
+  isFinished,
   isMine,
   parsePolygon,
   sortAssignments,
 } from '@/lib/command'
+import { readOrders } from '@/lib/taskOrders'
+import { TaskNotes, TaskTrack } from '@/components/TaskTrack'
+import { useFormat } from '@/hooks/useFormat'
 import { Button, Card, Label } from '@/components/ui'
 
 /**
@@ -20,8 +24,9 @@ import { Button, Card, Label } from '@/components/ui'
  * This crew's own come first, with the three buttons that are the whole of
  * the field's say in them — En route, Searching, Complete. Everyone else's
  * are listed dimmed below, because knowing which water another boat has is
- * how two boats avoid searching the same water. The segments themselves are
- * drawn on the maps.
+ * how two boats avoid searching the same water. The segments themselves, and
+ * the tracks command worked out for them, are drawn on the maps; this crew can
+ * go to theirs and steer it (`TaskTrack`).
  */
 export function AssignmentsCard() {
   const { incidentId, userId, unitId } = useFieldIdentity()
@@ -31,6 +36,7 @@ export function AssignmentsCard() {
   const setStatus = useAssignments((s) => s.setStatus)
   const discardFailed = useAssignments((s) => s.discardFailed)
   const online = useOnline()
+  const fmt = useFormat()
 
   const list = useMemo(() => sortAssignments(all, userId, unitId), [all, userId, unitId])
   if (!incidentId || list.length === 0) return null
@@ -60,7 +66,8 @@ export function AssignmentsCard() {
       <ul className="space-y-2">
         {list.map((a) => {
           const mine = isMine(a, userId, unitId)
-          const drawable = parsePolygon(a.segment_geom) !== null
+          const drawable =
+            parsePolygon(a.segment_geom) !== null || readOrders(a.instructions).track !== null
           return (
             <li
               key={a.id}
@@ -70,7 +77,7 @@ export function AssignmentsCard() {
               }
             >
               <div className="flex items-start justify-between gap-2">
-                <span className="font-semibold text-slate-100">{assignmentLabel(a)}</span>
+                <span className="font-semibold text-slate-100">{assignmentLabel(a, fmt)}</span>
                 <span
                   className={
                     'shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ' +
@@ -84,13 +91,10 @@ export function AssignmentsCard() {
               </div>
               <div className="text-xs text-slate-400">
                 {mine ? 'Yours' : 'Another unit'} · {ASSIGNMENT_STATUS_LABEL[a.status]}
-                {drawable ? '' : ' · no outline to draw'}
+                {drawable ? '' : ' · nothing to draw on the map'}
               </div>
-              {a.instructions && (
-                <p className="mt-1 text-xs whitespace-pre-wrap text-slate-300">
-                  {a.instructions}
-                </p>
-              )}
+              <TaskNotes task={a} />
+              {mine && !isFinished(a.status) && <TaskTrack task={a} />}
               {mine && (
                 <div className="mt-2 grid grid-cols-3 gap-2">
                   {FIELD_STATUS_STEPS.map((step) => (

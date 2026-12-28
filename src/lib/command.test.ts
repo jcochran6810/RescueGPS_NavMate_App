@@ -231,7 +231,10 @@ describe('assignment status', () => {
   })
 
   it('labels a segment with how to search it', () => {
-    expect(assignmentLabel(assignment())).toBe('Segment A · parallel track · S 200 m · 6 kn')
+    expect(assignmentLabel(assignment())).toBe('Segment A · parallel track · 0.11 NM apart · 6 kn')
+    // In the crew's own units when the screen has them.
+    const fmt = { length: (nm: number) => `${(nm * 1.852).toFixed(2)} km`, knots: (kn: number) => `${kn} kn` }
+    expect(assignmentLabel(assignment(), fmt)).toBe('Segment A · parallel track · 0.20 km apart · 6 kn')
     expect(
       assignmentLabel(
         assignment({ title: null, pattern_type: null, track_spacing_m: null, target_speed_kts: null }),
