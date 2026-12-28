@@ -2,6 +2,7 @@ import { setAsideFor, takeUnsent, prependFrom } from '@/lib/accountStash'
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { supabase, errorMessage } from '@/lib/supabase'
+import { useAlerts } from '@/store/useAlerts'
 import { useTeams } from '@/store/useTeams'
 import { briefly, drain, putBack, thrownAway, type FailedOp as QueuedFailure } from '@/lib/opQueue'
 import { currentUserId, signedInId } from '@/lib/currentUser'
@@ -230,6 +231,31 @@ export function isUnsentIncident(id: string | null | undefined): boolean {
   )
 }
 
+/**
+ * The server answered, to this person, that there is no such incident:
+ * command removed it, or took this crew off it. Nothing goes to it any more,
+ * and the crew is told, because every screen still showed them on it.
+ */
+function tellGone(id: string): void {
+  const { cache, currentIncidentId, visible } = useIncidents.getState()
+  const known = visible().find((i) => i.id === id)
+  if (isUnsentIncident(id) || (!known && currentIncidentId !== id)) return
+  useIncidents.setState({
+    cache: cache.filter((i) => i.id !== id),
+    currentIncidentId: currentIncidentId === id ? null : currentIncidentId,
+  })
+  useAlerts.getState().tell([
+    {
+      id: `gone:${id}`,
+      at: new Date().toISOString(),
+      title: `${known?.incident_number ?? 'Your search'} is no longer there`,
+      body: 'Command removed it or took you off it. Open or join another search.',
+      urgent: true,
+      section: 'incident',
+    },
+  ])
+}
+
 const OPEN: IncidentStatus[] = ['active', 'suspended']
 
 export const useIncidents = create<IncidentState>()(
@@ -350,6 +376,8 @@ export const useIncidents = create<IncidentState>()(
                 .maybeSingle()
               if (joined.data) {
                 rows = [normalizeIncident(joined.data as Incident), ...rows]
+              } else if (!joined.error) {
+                tellGone(current)
               }
             }
             set({ cache: rows })
@@ -556,13 +584,18 @@ export const useIncidents = create<IncidentState>()(
       },
 
       refresh: async (id) => {
-        if (!online()) return
+        // As nobody, every incident looks removed.
+        if (!online() || !(await signedInId())) return
         const { data, error } = await supabase
           .from('incidents')
           .select(INCIDENT_COLUMNS)
           .eq('id', id)
           .maybeSingle()
-        if (error || !data) return
+        if (error) return
+        if (!data) {
+          tellGone(id)
+          return
+        }
         const row = normalizeIncident(data as Incident)
         const cache = get().cache
         const i = cache.findIndex((r) => r.id === id)

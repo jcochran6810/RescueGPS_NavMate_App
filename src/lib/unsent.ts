@@ -179,7 +179,7 @@ const KINDS: Record<string, Kind> = {
     store: useIncidentShare,
     waiting: (me) => {
       const { queue, refused } = useIncidentShare.getState()
-      return queue.filter((q) => (q.user_id ?? me) === me && !(q.incident_id in refused)).length
+      return queue.filter((q) => (q.user_id ?? me) === me && !(`${q.incident_id}` in refused)).length
     },
     refused: () => {
       const { queue, refused } = useIncidentShare.getState()

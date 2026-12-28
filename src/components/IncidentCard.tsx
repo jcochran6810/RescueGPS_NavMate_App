@@ -32,6 +32,8 @@ import type { LkpPayload, SarRecord } from '@/lib/types'
 import { Button, Card, Label } from '@/components/ui'
 import { JoinIncidentButton } from '@/components/JoinIncident'
 import { IncidentWizard } from '@/components/IncidentWizard'
+import { NotAccepted } from '@/components/NotAccepted'
+import { NotReaching } from '@/components/NotReaching'
 import { initialAnswers } from '@/lib/wizard/answers'
 import { wizardRowsFromAnswers, type Answers } from '@/lib/wizard/rows'
 import { useWizardVictims } from '@/store/useWizardVictims'
@@ -219,6 +221,8 @@ export function IncidentCard() {
         </span>
       </div>
 
+      <NotAccepted kind="incidents" />
+
       <div className="text-sm">
         <div className="font-semibold text-slate-50">
           {incident.incident_number}
@@ -230,6 +234,8 @@ export function IncidentCard() {
           {incidents.pendingCount() > 0 && !online ? ' · offline, will sync' : ''}
         </div>
       </div>
+
+      <NotReaching incidentId={incident.id} />
 
       {/* Who else is on it, and where. The point of joining a search is that
           everyone can see everyone — so it is said on the card, not only

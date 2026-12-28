@@ -5,6 +5,7 @@ import { toDD, toDDM, toDMS, toUSNG } from '@/lib/coords'
 import { DaylightTracker } from '@/components/DaylightTracker'
 import { NearbyWaypoints } from '@/components/NearbyWaypoints'
 import { JoinWaiting } from '@/components/JoinRequests'
+import { NotReaching } from '@/components/NotReaching'
 import { InstallCard } from '@/components/InstallCard'
 import { Card, Label } from '@/components/ui'
 import { usePlanCourse } from '@/store/usePlanCourse'
@@ -162,6 +163,8 @@ export function HomeTab({ onNavigate }: { onNavigate: (tab: TabId) => void }) {
           />
         )}
       </div>
+
+      {incident && <NotReaching incidentId={incident.id} />}
 
       {/* Every tool one tap away, by its picture — no menu to open and read. */}
       <nav aria-label="Tools">

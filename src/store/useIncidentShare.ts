@@ -3,7 +3,7 @@ import { persist, createJSONStorage } from 'zustand/middleware'
 import { supabase, errorMessage } from '@/lib/supabase'
 import { applyTrackRow, type UnitPosition } from '@/lib/command'
 import { currentUserId, signedInId } from '@/lib/currentUser'
-import { isRefusal, refusalReason } from '@/lib/retry'
+import { isIncidentGone, isRefusal, refusalReason } from '@/lib/retry'
 import { isUnsentIncident, useIncidents } from '@/store/useIncidents'
 import type { Fix, IncidentUnit } from '@/lib/types'
 
@@ -64,7 +64,8 @@ interface Queued {
    * for buffers written by an older build, which have no owner to check.
    */
   user_id?: string
-  incident_id: string
+  /** Null once command has removed the incident: the track itself is kept. */
+  incident_id: string | null
   /**
    * The unit this fix belongs to (`resources.id`, contract C3). Null when the
    * unit is not registered yet — the server fills it from the crew row, and
@@ -192,14 +193,14 @@ export const useIncidentShare = create<ShareState>()(
             // or, worse, be filed as ours. A search opened out of signal has
             // to be on the server before its track.
             const ready = get().queue.filter(
-              (q) => (q.user_id ?? uid) === uid && !(q.incident_id in get().refused) && !isUnsentIncident(q.incident_id),
+              (q) => (q.user_id ?? uid) === uid && !(`${q.incident_id}` in get().refused) && !isUnsentIncident(q.incident_id),
             )
             if (ready.length === 0) return
             // One incident at a time, so one that command removed stops only
             // its own positions. The search the crew is on now goes first, and
             // where the boat is now before where it was.
             const current = useIncidents.getState().currentIncidentId
-            const incidentId = ready.some((q) => q.incident_id === current) ? current! : ready[ready.length - 1].incident_id
+            const incidentId = ready.some((q) => q.incident_id === current) ? current : ready[ready.length - 1].incident_id
             const batch = ready.filter((q) => q.incident_id === incidentId).slice(-SEND_AT_ONCE)
             const unitIds = get().unitOwner === uid ? get().unitIds : {}
             const { error, status } = await supabase
@@ -209,7 +210,7 @@ export const useIncidentShare = create<ShareState>()(
                   ...q,
                   // A fix buffered before the unit was registered picks the id
                   // up here, so a backlog uploads already attributed.
-                  asset_id: q.asset_id ?? unitIds[q.incident_id] ?? null,
+                  asset_id: q.incident_id ? (q.asset_id ?? unitIds[q.incident_id] ?? null) : null,
                   user_id: uid,
                 })),
                 /*
@@ -227,19 +228,29 @@ export const useIncidentShare = create<ShareState>()(
               set({ lastError: errorMessage(error) })
               // Held, not dropped: the next fix will try again. A position that
               // cannot be shared is not a reason to stop navigating by it.
-              if (!isRefusal(error, status)) return
-              set({ refused: { ...get().refused, [incidentId]: refusalReason(error) } })
-              // Command may have removed the search: ask, and tell the crew.
+              if (!isRefusal(error, status) || incidentId === null) return
+              if (isIncidentGone(error)) {
+                // Command removed the search. What the database does with the
+                // track it already has: kept, without the incident.
+                set({
+                  queue: get().queue.map((q) => (q.incident_id === incidentId ? { ...q, incident_id: null } : q)),
+                })
+              } else {
+                set({ refused: { ...get().refused, [incidentId]: refusalReason(error) } })
+              }
+              // Is the crew still on it? If not they are told, and stop reporting to it.
               void useIncidents.getState().refresh(incidentId)
               continue
             }
             // Only what was sent leaves the buffer — a fix recorded while this
             // was in flight is still waiting afterwards.
             const sent = new Set(batch.map((q) => q.client_id))
-            const newest = Math.max(get().sentUpTo[incidentId] ?? 0, ...batch.map((q) => Date.parse(q.recorded_at) || 0))
+            const seen = get().sentUpTo
             set({
               queue: get().queue.filter((q) => !sent.has(q.client_id)),
-              sentUpTo: { ...get().sentUpTo, [incidentId]: newest },
+              sentUpTo: incidentId
+                ? { ...seen, [incidentId]: Math.max(seen[incidentId] ?? 0, ...batch.map((q) => Date.parse(q.recorded_at) || 0)) }
+                : seen,
               lastError: null,
             })
           }
@@ -256,7 +267,7 @@ export const useIncidentShare = create<ShareState>()(
       },
 
       discardFailed: () =>
-        set({ queue: get().queue.filter((q) => !(q.incident_id in get().refused)), refused: {} }),
+        set({ queue: get().queue.filter((q) => !(`${q.incident_id}` in get().refused)), refused: {} }),
 
       refreshUnits: async (incidentId) => {
         if (!online()) return
