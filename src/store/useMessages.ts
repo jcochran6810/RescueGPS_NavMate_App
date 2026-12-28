@@ -1,10 +1,12 @@
-import { setAsideFor, takeUnsent, prependFrom } from '@/lib/accountStash'
+import { setAsideFor, takeUnsent, prependFrom, mapOf } from '@/lib/accountStash'
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { supabase, errorMessage } from '@/lib/supabase'
 import { isOffline, isTransient, describeError } from '@/lib/retry'
+import { isTableMissing } from '@/lib/dbMissing'
 import {
   isIncoming,
+  messageAudience,
   messageRecipient,
   replyFields,
   type FieldMessage,
@@ -25,7 +27,14 @@ import { useIncidents } from '@/store/useIncidents'
  *   `read_at` when the crew opens it. Queued too: a crew reading an order
  *   with no signal has still read it, and command wants to know when. The
  *   write is conditional on the column being empty, so the first time wins
- *   and a replay never moves it.
+ *   and a replay never moves it. A message to one person has them on the
+ *   message itself. A message to everybody has one row per reader instead
+ *   (`field_message_reads`): the database lets nobody write on the message,
+ *   and says so by reporting success with nothing changed.
+ * - **Seen**: what this person has had and read on this phone, whatever the
+ *   server says. An emergency covers the whole screen until it is
+ *   acknowledged, so an acknowledgement must hold even where the server
+ *   cannot store it.
  * - The **inbox** itself is cached per incident, so the last orders are still
  *   on screen after the signal goes.
  */
@@ -34,8 +43,19 @@ interface Receipt {
   id: string
   field: 'delivered_at' | 'read_at'
   at: string
+  /** Who the message was to: decides where the receipt is written. */
+  to?: 'me' | 'unit' | 'all'
   attempts?: number
 }
+
+/** When this person first had, and first read, one message on this phone. */
+export interface Seen {
+  delivered_at?: string
+  read_at?: string
+}
+
+/** Far more than a search sends; the oldest go first. */
+const SEEN_KEPT = 1000
 
 interface Outgoing {
   message: FieldMessage
@@ -54,6 +74,12 @@ interface MessageState {
   outbox: Outgoing[]
   receipts: Receipt[]
   failed: FailedSend[]
+  seen: Record<string, Seen>
+  /**
+   * `field_message_reads` is not in this database yet: an acknowledgement
+   * stays on the phone. Asked again each time the app starts.
+   */
+  noReadsTable: boolean
   syncing: boolean
   ownerId: string | null
 
@@ -96,6 +122,37 @@ function newId(): string {
   })
 }
 
+/** Receipts noted as this person's own, first time kept, oldest dropped. */
+function withSeen(seen: Record<string, Seen>, receipts: Receipt[]): Record<string, Seen> {
+  const next = { ...seen }
+  for (const r of receipts) next[r.id] = { [r.field]: r.at, ...next[r.id] }
+  const ids = Object.keys(next)
+  for (const id of ids.slice(0, Math.max(0, ids.length - SEEN_KEPT))) delete next[id]
+  return next
+}
+
+/** Write one receipt where it belongs. Null when it is in (or has nowhere to go). */
+async function sendReceipt(r: Receipt, userId: string): Promise<unknown> {
+  if (r.to !== 'all') {
+    // 0 rows here means somebody in the unit read it first, or the database
+    // refused: neither is worth asking again, and `seen` holds either way.
+    const { error } = await supabase
+      .from('field_messages')
+      .update({ [r.field]: r.at })
+      .eq('id', r.id)
+      .is(r.field, null)
+    if (error) return error
+  }
+  if ((r.to === 'all' || r.to === 'unit') && !useMessages.getState().noReadsTable) {
+    const { error } = await supabase
+      .from('field_message_reads')
+      .upsert({ message_id: r.id, user_id: userId, [r.field]: r.at }, { onConflict: 'message_id,user_id' })
+    if (isTableMissing(error)) useMessages.setState({ noReadsTable: true })
+    else if (error) return error
+  }
+  return null
+}
+
 /** A message this phone made that the server has not given an id yet. */
 export const LOCAL_PREFIX = 'local:'
 
@@ -117,13 +174,14 @@ function mergeMessage(list: FieldMessage[], row: FieldMessage): FieldMessage[] {
 
 /**
  * What the screen shows for one incident: the cached inbox, anything still
- * waiting to go, and every receipt not yet confirmed, laid over the top.
+ * waiting to go, and what this person has already had and read, over the top.
  */
 export function visibleMessages(
   cached: FieldMessage[],
   outbox: Outgoing[],
   receipts: Receipt[],
   incidentId: string,
+  seen: Record<string, Seen> = {},
 ): FieldMessage[] {
   let list = cached
   for (const o of outbox) {
@@ -132,9 +190,17 @@ export function visibleMessages(
       list = [o.message, ...list]
     }
   }
-  if (receipts.length > 0) {
+  if (receipts.length > 0 || Object.keys(seen).length > 0) {
     list = list.map((m) => {
       let next = m
+      const mine = seen[m.id]
+      if (mine && ((!m.read_at && mine.read_at) || (!m.delivered_at && mine.delivered_at))) {
+        next = {
+          ...m,
+          delivered_at: m.delivered_at ?? mine.delivered_at ?? null,
+          read_at: m.read_at ?? mine.read_at ?? null,
+        }
+      }
       for (const r of receipts) {
         if (r.id === m.id && !next[r.field]) next = { ...next, [r.field]: r.at }
       }
@@ -151,6 +217,8 @@ export const useMessages = create<MessageState>()(
       outbox: [],
       receipts: [],
       failed: [],
+      seen: {},
+      noReadsTable: false,
       syncing: false,
       ownerId: null,
 
@@ -159,12 +227,12 @@ export const useMessages = create<MessageState>()(
           (await supabase.auth.getSession()).data.session?.user?.id ?? null
         if (uid && get().ownerId && get().ownerId !== uid) {
           // Another account: its unsent work is set aside under it, not lost.
-          if (!setAsideFor('messages', get().ownerId, { outbox: get().outbox, receipts: get().receipts, failed: get().failed })) return
+          if (!setAsideFor('messages', get().ownerId, { outbox: get().outbox, receipts: get().receipts, failed: get().failed, seen: get().seen })) return
           get().clearLocal()
         }
         if (uid) {
           const back = takeUnsent('messages', uid)
-          if (back) set({ ownerId: uid, outbox: prependFrom(back, 'outbox', get().outbox), receipts: prependFrom(back, 'receipts', get().receipts), failed: prependFrom(back, 'failed', get().failed) })
+          if (back) set({ ownerId: uid, outbox: prependFrom(back, 'outbox', get().outbox), receipts: prependFrom(back, 'receipts', get().receipts), failed: prependFrom(back, 'failed', get().failed), seen: { ...mapOf<Seen>(back, 'seen'), ...get().seen } })
         }
         if (uid) set({ ownerId: uid })
         if (!online()) return
@@ -186,88 +254,23 @@ export const useMessages = create<MessageState>()(
         set({ byIncident: { ...get().byIncident, [incidentId]: list } })
       },
 
-      flush: async () => {
-        if (!online() || get().syncing) return
-        if (get().outbox.length === 0 && get().receipts.length === 0) return
-        const uid =
-          (await supabase.auth.getSession()).data.session?.user?.id ?? null
-        const owner = get().ownerId
-        if (!uid || (owner !== null && owner !== uid)) return
-
-        set({ syncing: true })
-        try {
-          // Outgoing, in order.
-          const out = get().outbox
-          let remaining: Outgoing[] = []
-          const failedNow: FailedSend[] = []
-          const sent: FieldMessage[] = []
-          for (let i = 0; i < out.length; i++) {
-            const { message, attempts } = out[i]
-            const {
-              client_id, incident_id, sender_id, recipient_id, recipient_asset_id,
-              body, priority, thread_id, in_reply_to, created_at,
-            } = message
-            const { error } = await supabase
-              .from('field_messages')
-              .upsert(
-                {
-                  client_id, incident_id, sender_id, recipient_id,
-                  recipient_asset_id, body, priority, thread_id, in_reply_to,
-                  created_at,
-                },
-                { onConflict: 'client_id', ignoreDuplicates: true },
-              )
-            if (!error) {
-              sent.push(message)
-              continue
-            }
-            if (isTerminal(error)) {
-              const n = (attempts ?? 0) + 1
-              if (n >= MAX_ATTEMPTS) {
-                failedNow.push({ message, reason: describeError(error) })
-                continue
-              }
-              remaining = [{ message, attempts: n }, ...out.slice(i + 1)]
-            } else {
-              remaining = out.slice(i)
-            }
-            break
-          }
-          // Sent messages leave the outbox, so they land in the cache — still
-          // under their local id until the server's copy replaces them.
-          const byIncident = { ...get().byIncident }
-          for (const m of sent) {
-            const list = byIncident[m.incident_id] ?? []
-            // The server's copy may already be here, over Realtime; it wins.
-            if (!list.some((x) => x.client_id === m.client_id)) {
-              byIncident[m.incident_id] = [m, ...list]
-            }
-          }
-          set({
-            byIncident,
-            outbox: [...remaining, ...get().outbox.slice(out.length)],
-            failed: [...get().failed, ...failedNow],
-          })
-
-          // Receipts. Independent of each other, so one refused does not
-          // hold up the rest.
-          const rs = get().receipts
-          const keep: Receipt[] = []
-          for (const r of rs) {
-            const { error } = await supabase
-              .from('field_messages')
-              .update({ [r.field]: r.at })
-              .eq('id', r.id)
-              .is(r.field, null)
-            if (!error) continue
-            const n = (r.attempts ?? 0) + 1
-            if (!isTerminal(error) || n < MAX_ATTEMPTS) keep.push({ ...r, attempts: n })
-          }
-          const addedReceipts = get().receipts.slice(rs.length)
-          set({ receipts: [...keep, ...addedReceipts] })
-        } finally {
-          set({ syncing: false })
+      flush: () => {
+        if (!online()) return Promise.resolve()
+        // One pass at a time. Something added while one is running goes in
+        // the next one straight after it, not 20 seconds later.
+        if (running) {
+          again = true
+          return running
         }
+        running = (async () => {
+          do {
+            again = false
+            await sendQueue()
+          } while (again)
+        })().finally(() => {
+          running = null
+        })
+        return running
       },
 
       subscribe: (incidentId) => {
@@ -340,6 +343,7 @@ export const useMessages = create<MessageState>()(
           [],
           get().receipts,
           incidentId,
+          get().seen,
         )
         const at = new Date().toISOString()
         const fresh: Receipt[] = list
@@ -349,9 +353,11 @@ export const useMessages = create<MessageState>()(
               !m.id.startsWith(LOCAL_PREFIX) &&
               isIncoming(m, userId, unitId),
           )
-          .map((m) => ({ id: m.id, field: 'delivered_at', at }))
+          .map((m) => ({
+            id: m.id, field: 'delivered_at', at, to: messageAudience(m, userId, unitId) ?? 'me',
+          }))
         if (fresh.length === 0) return
-        set({ receipts: [...get().receipts, ...fresh] })
+        set({ receipts: [...get().receipts, ...fresh], seen: withSeen(get().seen, fresh) })
         void get().flush()
       },
 
@@ -359,17 +365,18 @@ export const useMessages = create<MessageState>()(
         if (m.read_at || m.id.startsWith(LOCAL_PREFIX)) return
         if (get().receipts.some((r) => r.id === m.id && r.field === 'read_at')) return
         const at = new Date().toISOString()
-        const add: Receipt[] = [{ id: m.id, field: 'read_at', at }]
+        const to = m.recipient_id ? 'me' : m.recipient_asset_id ? 'unit' : 'all'
+        const add: Receipt[] = [{ id: m.id, field: 'read_at', at, to }]
         // Read implies delivered; never leave a message read but undelivered.
-        if (!m.delivered_at) add.unshift({ id: m.id, field: 'delivered_at', at })
-        set({ receipts: [...get().receipts, ...add] })
+        if (!m.delivered_at) add.unshift({ id: m.id, field: 'delivered_at', at, to })
+        set({ receipts: [...get().receipts, ...add], seen: withSeen(get().seen, add) })
         void get().flush()
       },
 
       discardFailed: () => set({ failed: [] }),
 
       clearLocal: () =>
-        set({ byIncident: {}, outbox: [], receipts: [], failed: [], ownerId: null }),
+        set({ byIncident: {}, outbox: [], receipts: [], failed: [], seen: {}, ownerId: null }),
     }),
     {
       name: 'navmate.messages.v1',
@@ -379,8 +386,101 @@ export const useMessages = create<MessageState>()(
         outbox: s.outbox,
         receipts: s.receipts,
         failed: s.failed,
+        seen: s.seen,
         ownerId: s.ownerId,
       }),
     },
   ),
 )
+
+let running: Promise<void> | null = null
+let again = false
+
+/** One pass over the outbox, then the receipts. */
+async function sendQueue(): Promise<void> {
+  const { getState: get, setState: set } = useMessages
+  if (get().outbox.length === 0 && get().receipts.length === 0) return
+  set({ syncing: true })
+  try {
+    const uid =
+      (await supabase.auth.getSession()).data.session?.user?.id ?? null
+    const owner = get().ownerId
+    if (!uid || (owner !== null && owner !== uid)) return
+
+    // Outgoing, in order.
+    const out = get().outbox
+    const attempted = new Map<string | null, number>()
+    const failedNow: FailedSend[] = []
+    const sent: FieldMessage[] = []
+    for (let i = 0; i < out.length; i++) {
+      const { message, attempts } = out[i]
+      const {
+        client_id, incident_id, sender_id, recipient_id, recipient_asset_id,
+        body, priority, thread_id, in_reply_to, created_at,
+      } = message
+      const { error } = await supabase
+        .from('field_messages')
+        .upsert(
+          {
+            client_id, incident_id, sender_id, recipient_id,
+            recipient_asset_id, body, priority, thread_id, in_reply_to,
+            created_at,
+          },
+          { onConflict: 'client_id', ignoreDuplicates: true },
+        )
+      if (!error) {
+        sent.push(message)
+        continue
+      }
+      if (isTerminal(error)) {
+        const n = (attempts ?? 0) + 1
+        if (n >= MAX_ATTEMPTS) {
+          failedNow.push({ message, reason: describeError(error) })
+          continue
+        }
+        attempted.set(client_id, n)
+      }
+      break
+    }
+    // Sent messages leave the outbox, so they land in the cache — still
+    // under their local id until the server's copy replaces them.
+    const byIncident = { ...get().byIncident }
+    for (const m of sent) {
+      const list = byIncident[m.incident_id] ?? []
+      // The server's copy may already be here, over Realtime; it wins.
+      if (!list.some((x) => x.client_id === m.client_id)) {
+        byIncident[m.incident_id] = [m, ...list]
+      }
+    }
+    // By id, never by position: the live copy of a sent message takes it
+    // out of the outbox while this pass is still running, and counting
+    // places would then drop one written in the meantime.
+    const done = new Set([...sent, ...failedNow.map((f) => f.message)].map((m) => m.client_id))
+    set({
+      byIncident,
+      outbox: get()
+        .outbox.filter((o) => !done.has(o.message.client_id))
+        .map((o) =>
+          attempted.has(o.message.client_id)
+            ? { ...o, attempts: attempted.get(o.message.client_id) }
+            : o,
+        ),
+      failed: [...get().failed, ...failedNow],
+    })
+
+    // Receipts. Independent of each other, so one refused does not
+    // hold up the rest.
+    const rs = get().receipts
+    const keep: Receipt[] = []
+    for (const r of rs) {
+      const error = await sendReceipt(r, uid)
+      if (!error) continue
+      const n = (r.attempts ?? 0) + 1
+      if (!isTerminal(error) || n < MAX_ATTEMPTS) keep.push({ ...r, attempts: n })
+    }
+    const addedReceipts = get().receipts.slice(rs.length)
+    set({ receipts: [...keep, ...addedReceipts] })
+  } finally {
+    set({ syncing: false })
+  }
+}

@@ -47,9 +47,10 @@ export function useIncidentMessages(incidentId: string | null): FieldMessage[] {
   const cached = useMessages((s) => (incidentId ? s.byIncident[incidentId] : undefined))
   const outbox = useMessages((s) => s.outbox)
   const receipts = useMessages((s) => s.receipts)
+  const seen = useMessages((s) => s.seen)
   return useMemo(
-    () => (incidentId ? visibleMessages(cached ?? EMPTY, outbox, receipts, incidentId) : EMPTY),
-    [cached, outbox, receipts, incidentId],
+    () => (incidentId ? visibleMessages(cached ?? EMPTY, outbox, receipts, incidentId, seen) : EMPTY),
+    [cached, outbox, receipts, incidentId, seen],
   )
 }
 
