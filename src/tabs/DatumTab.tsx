@@ -26,7 +26,7 @@ import {
   type SearchLkp,
 } from '@/lib/searchDatum'
 import { toDD, toDMS } from '@/lib/coords'
-import { CLUE_LABEL } from '@/lib/otherCrews'
+import { ClueCard } from '@/components/ClueCard'
 import { DriftRunCard } from '@/components/DriftRunCard'
 import { CommandConditionsCard } from '@/components/CommandConditionsCard'
 import { OtherCrews } from '@/components/OtherCrews'
@@ -65,7 +65,6 @@ import { MessagesCard } from '@/components/MessagesCard'
 import { HazardsCard } from '@/components/HazardsCard'
 import { VictimCard } from '@/components/VictimCard'
 import { clockOf, isoOrNull, toLocalInput } from '@/lib/localTime'
-import { WaypointPhoto } from '@/components/WaypointPhoto'
 import type {
   CluePayload,
   DriftMarkerPayload,
@@ -123,7 +122,6 @@ export function DatumTab({
     load,
     createRecord,
     updateRecord,
-    removeRecord,
     pendingCount,
   } = useSarRecords()
   const online = useOnline()
@@ -443,54 +441,7 @@ export function DatumTab({
 
       {section === 'clues' && (
         <>
-          <ClueCard
-            clues={clues}
-            onLog={async (clueType, note, photo) => {
-              const fix = await once()
-              const time = fix ? new Date(fix.timestamp).toISOString() : new Date().toISOString()
-              // The clue → evidence contract (N11): type, description and an
-              // optional photograph, in these keys. The text also stays in
-              // `note`, where everything else in NavMate keeps it.
-              const payload: CluePayload = {
-                clue_type: clueType,
-                ...(note ? { description: note } : {}),
-                ...(fix ? { accuracy_m: fix.accuracy } : {}),
-              }
-              const quality = fix ? describeFix(fix) : null
-              const created = await createRecord({
-                kind: 'clue',
-                lat: fix?.lat ?? null,
-                lon: fix?.lon ?? null,
-                recorded_at: time,
-                payload,
-                note,
-                team_id: activeTeamId,
-                incident_id: incident?.id ?? null,
-              })
-              let photoNote = ''
-              if (created && photo) {
-                const path = await useSarRecords.getState().attachPhoto(created.id, photo)
-                photoNote =
-                  path === 'queued'
-                    ? '. Photo kept on this phone, it sends when there is signal'
-                    : path
-                      ? ' and photo'
-                      : '. The photo could not be kept'
-              }
-              toast(
-                created
-                  ? (fix
-                      ? 'Clue logged with position' + (quality?.ok ? '' : ` (${quality?.note})`)
-                      : 'Clue logged with no position: there is no GPS fix') + photoNote
-                  : 'Could not log the clue',
-                created ? 'success' : 'error',
-              )
-            }}
-            onRemove={async (id) => {
-              await removeRecord(id)
-              toast('Clue removed')
-            }}
-          />
+          <ClueCard clues={clues} teamId={activeTeamId} incidentId={incident?.id ?? null} />
           <OtherCrews kinds={CLUES} />
         </>
       )}
@@ -1627,147 +1578,5 @@ function DriftSteps({ steps }: { steps: DatumStep[] }) {
         </p>
       )}
     </details>
-  )
-}
-
-/* -------------------------------------------------------------------------
- * Clues
- * ---------------------------------------------------------------------- */
-
-const CLUE_TYPES = Object.entries(CLUE_LABEL) as [CluePayload['clue_type'], string][]
-
-function ClueCard({
-  clues,
-  onLog,
-  onRemove,
-}: {
-  clues: SarRecord[]
-  onLog: (
-    type: CluePayload['clue_type'],
-    note: string,
-    photo: File | null,
-  ) => Promise<void>
-  onRemove: (id: string) => Promise<void>
-}) {
-  const mayChange = useMayChange()
-  const [clueType, setClueType] = useState<CluePayload['clue_type']>('debris')
-  const [note, setNote] = useState('')
-  const [photo, setPhoto] = useState<File | null>(null)
-  const [photoKey, setPhotoKey] = useState(0)
-  const [busy, setBusy] = useState(false)
-
-  return (
-    <Card>
-      <Label>Clue log</Label>
-      <p className="mb-2 text-xs text-slate-400">
-        Anything found gets a position and a time. RescueGPS works back from
-        each one to where it came from, and
-        files each one as evidence, photograph included.
-      </p>
-
-      <div className="flex gap-2">
-        <select
-          value={clueType}
-          onChange={(e) =>
-            setClueType(e.target.value as CluePayload['clue_type'])
-          }
-          className="min-h-11 w-32 shrink-0 rounded-xl border border-white/10 bg-navy-950/60 px-3 text-slate-100 focus:border-sky-400/60 focus:outline-none"
-          aria-label="Clue type"
-        >
-          {CLUE_TYPES.map(([id, label]) => (
-            <option key={id} value={id}>
-              {label}
-            </option>
-          ))}
-        </select>
-        <Input
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          placeholder="What did you find?"
-          aria-label="Clue description"
-        />
-      </div>
-      <label className="mt-2 flex min-h-11 items-center gap-2 rounded-xl border border-white/10 px-3 text-xs text-slate-300">
-        <span className="shrink-0 font-semibold text-slate-200">Photo</span>
-        <input
-          key={photoKey}
-          type="file"
-          accept="image/*"
-          capture="environment"
-          onChange={(e) => setPhoto(e.target.files?.[0] ?? null)}
-          className="min-w-0 text-xs text-slate-300 file:mr-2 file:rounded-lg file:border-0 file:bg-white/10 file:px-2 file:py-1 file:text-slate-100"
-          aria-label="Clue photo (optional)"
-        />
-      </label>
-      <Button
-        variant="primary"
-        className="mt-2 w-full"
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true)
-          try {
-            await onLog(clueType, note.trim(), photo)
-            setNote('')
-            setPhoto(null)
-            setPhotoKey((k) => k + 1)
-          } finally {
-            setBusy(false)
-          }
-        }}
-      >
-        Log clue at my position
-      </Button>
-
-      {clues.length > 0 && (
-        <ul className="mt-3 space-y-2">
-          {clues.map((c) => {
-            const p = c.payload as CluePayload
-            return (
-              <li
-                key={c.id}
-                className="rounded-xl border border-white/10 px-3 py-2 text-sm"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-100">
-                    {CLUE_LABEL[p.clue_type] ?? p.clue_type}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-slate-400">
-                      {new Date(c.recorded_at).toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </span>
-                    {mayChange(c) && (
-                      <button
-                        onClick={() => {
-                          if (!confirm('Remove this clue?')) return
-                          void onRemove(c.id)
-                        }}
-                        aria-label="Remove this clue"
-                        className="min-h-11 min-w-11 rounded-lg border border-red-500/30 text-red-300 hover:bg-red-500/10"
-                      >
-                        ×
-                      </button>
-                    )}
-                  </div>
-                </div>
-                {c.lat != null && c.lon != null && (
-                  <div className="tnum text-xs text-slate-400">
-                    {toDD(c.lat)}, {toDD(c.lon)}
-                  </div>
-                )}
-                {c.note && <p className="text-xs text-slate-300">{c.note}</p>}
-                {p.photo_path && (
-                  <div className="mt-1.5">
-                    <WaypointPhoto path={p.photo_path} />
-                  </div>
-                )}
-              </li>
-            )
-          })}
-        </ul>
-      )}
-    </Card>
   )
 }

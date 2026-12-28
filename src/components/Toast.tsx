@@ -4,6 +4,7 @@ import { useToast } from '@/store/useToast'
 const TONE = {
   info: 'bg-navy-800 text-slate-100 border-white/15',
   success: 'bg-emerald-600 text-white border-emerald-400/40',
+  warn: 'bg-amber-400 text-navy-950 border-amber-200',
   error: 'bg-red-600 text-white border-red-400/40',
 } as const
 
@@ -12,7 +13,7 @@ export function Toast() {
 
   useEffect(() => {
     if (!message) return
-    const t = setTimeout(clear, tone === 'error' ? 5000 : 2600)
+    const t = setTimeout(clear, tone === 'error' || tone === 'warn' ? 5000 : 2600)
     return () => clearTimeout(t)
   }, [seq, message, tone, clear])
 

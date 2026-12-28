@@ -111,6 +111,8 @@ export interface CluePayload {
   photo_path?: string | null
   /** How good the GPS fix was, metres. Null: the phone did not say. */
   accuracy_m?: number | null
+  /** 'map' and 'typed' are estimates (lib/clues). Absent on clues from before this was kept: a GPS fix, or no position. */
+  position_source?: 'gps' | 'map' | 'typed'
   clue_type:
     | 'debris'
     | 'clothing'

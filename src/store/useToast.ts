@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 
-export type ToastTone = 'info' | 'success' | 'error'
+/** `warn`: it is saved, but something about it needs the crew. */
+export type ToastTone = 'info' | 'success' | 'warn' | 'error'
 
 interface ToastState {
   message: string

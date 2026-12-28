@@ -292,8 +292,10 @@ export const useSarRecords = create<SarState>()(
           console.warn('record photo upload failed', errorMessage(error))
           return null
         }
+        // As it is now: its position may have been put right during the upload.
+        const now = get().visible().find((r) => r.id === id) ?? record
         await get().updateRecord(id, {
-          payload: { ...record.payload, photo_path: path } as SarRecord['payload'],
+          payload: { ...now.payload, photo_path: path } as SarRecord['payload'],
         })
         return path
       },
