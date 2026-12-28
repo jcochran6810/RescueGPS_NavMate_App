@@ -20,13 +20,12 @@
  *     ability, intoxication — which is what the command side's survivability
  *     model takes.
  *
- * Height and weight are stored in **feet/inches and pounds**, which are the
- * table's own `height_ft`/`height_in`/`weight_lbs` columns, not a conversion
- * of the metric ones. The metric pair is left null rather than filled with a
- * rounded round-trip: two columns disagreeing by a rounding step is worse than
- * one column being empty.
+ * Height and weight are typed in **feet/inches and pounds**, and written to
+ * the table's metric columns as well, which are the ones command reads
+ * (lib/bodySize).
  */
 
+import { cmOf, inFeetAndPounds, kgOf } from './bodySize'
 import { isoOrNull } from './localTime'
 import { jacketOf, pfdOf, type JacketCode } from './survival'
 
@@ -154,7 +153,7 @@ export const EMPTY_VICTIM: VictimDraft = {
  * may be handed round a boat.
  */
 export const VICTIM_COLUMNS = [
-  'id', 'incident_id', 'created_at', ...Object.keys(EMPTY_VICTIM), 'located_at', 'located_lat', 'located_lng',
+  'id', 'incident_id', 'created_at', ...Object.keys(EMPTY_VICTIM), 'height_cm', 'weight_kg', 'located_at', 'located_lat', 'located_lng',
 ] as const
 
 /**
@@ -178,7 +177,8 @@ export interface VictimRow {
 }
 
 /** A person as the form shows them. */
-export function draftOf(row: Record<string, unknown>): VictimDraft {
+export function draftOf(stored: Record<string, unknown>): VictimDraft {
+  const row = { ...stored, ...inFeetAndPounds(stored) } as Record<string, unknown>
   const draft = Object.fromEntries(
     Object.entries(EMPTY_VICTIM).map(([k, empty]) => [
       k,
@@ -188,10 +188,16 @@ export function draftOf(row: Record<string, unknown>): VictimDraft {
   return { ...draft, status: draft.status || 'missing' }
 }
 
+const HEIGHT = ['height_ft', 'height_in', 'height_cm']
+const WEIGHT = ['weight_lbs', 'weight_kg']
+
 /** What the crew changed on the form, and nothing else: the row is shared. */
 export function victimChanges(before: VictimDraft, after: VictimDraft): Record<string, unknown> {
   const [a, b] = [victimRow(before, ''), victimRow(after, '')]
-  return Object.fromEntries(Object.entries(b).filter(([k, v]) => v !== a[k]))
+  const changed = new Set(Object.keys(b).filter((k) => b[k] !== a[k]))
+  // One measure: "11 inches" on its own, on a row that has none of it, is no height.
+  for (const set of [HEIGHT, WEIGHT]) if (set.some((k) => changed.has(k))) set.forEach((k) => changed.add(k))
+  return Object.fromEntries(Object.entries(b).filter(([k]) => changed.has(k)))
 }
 
 /** When and where a person was found. Position null: not known, which is not a place. */
@@ -310,8 +316,10 @@ export function victimRow(
     gender: text(v.gender),
     height_ft: num(v.height_ft),
     height_in: num(v.height_in),
+    height_cm: cmOf(num(v.height_ft), num(v.height_in)),
     height_estimated: v.height_estimated,
     weight_lbs: num(v.weight_lbs),
+    weight_kg: kgOf(num(v.weight_lbs)),
     weight_estimated: v.weight_estimated,
     body_type: text(v.body_type),
     hair_color: text(v.hair_color),
