@@ -1,6 +1,7 @@
 /** Export and import of waypoint sets: JSON, GPX and CSV. */
 
 import { parseCoord, type Axis } from './coords'
+import { gpxLines, type GpxLine } from './gpxImport'
 import type { NewWaypoint, Waypoint } from './types'
 
 /** What an import produced — including how many rows were left behind, so
@@ -9,6 +10,10 @@ export interface ImportResult {
   waypoints: NewWaypoint[]
   /** Rows that carried no usable coordinate. */
   skipped: number
+  /** The routes and tracks of a GPX file. */
+  lines?: GpxLine[]
+  /** What was left out of those or changed, in words. */
+  notes?: string[]
 }
 
 export type ExportFormat = 'json' | 'gpx' | 'csv'
@@ -276,14 +281,24 @@ export function parseImport(text: string, filename = ''): ImportResult {
     if (doc.getElementsByTagName('parsererror').length > 0) {
       throw new Error('That file is not valid GPX')
     }
-    const parsed = Array.from(doc.getElementsByTagName('wpt')).map((n) => ({
-      name: n.getElementsByTagName('name')[0]?.textContent?.trim() || 'Imported',
-      lat: toCoord(n.getAttribute('lat'), 'lat'),
-      lon: toCoord(n.getAttribute('lon'), 'lon'),
-      note: n.getElementsByTagName('desc')[0]?.textContent?.trim() || '',
+    const root = doc.documentElement.localName
+    if (root === 'kml') throw new Error('NavMate cannot read KML yet. Save it as GPX first')
+    if (root !== 'gpx') throw new Error('That file is not GPX')
+    const placeOf = (n: Element) => ({ lat: toCoord(n.getAttribute('lat'), 'lat'), lon: toCoord(n.getAttribute('lon'), 'lon') })
+    const parsed = Array.from(doc.getElementsByTagNameNS('*', 'wpt')).map((n) => ({
+      name: n.getElementsByTagNameNS('*', 'name')[0]?.textContent?.trim() || 'Imported',
+      ...placeOf(n),
+      note: n.getElementsByTagNameNS('*', 'desc')[0]?.textContent?.trim() || '',
     }))
     const waypoints = parsed.filter((w) => isValidLatLon(w.lat, w.lon))
-    return { waypoints, skipped: parsed.length - waypoints.length }
+    return {
+      waypoints,
+      skipped: parsed.length - waypoints.length,
+      ...gpxLines(doc, (n) => {
+        const p = placeOf(n)
+        return isValidLatLon(p.lat, p.lon) ? p : null
+      }),
+    }
   }
 
   // A .csv name is taken at its word; otherwise the first line has to look like
@@ -313,4 +328,30 @@ export function parseImport(text: string, filename = ''): ImportResult {
   })
   const waypoints = parsed.filter((w) => isValidLatLon(w.lat, w.lon))
   return { waypoints, skipped: parsed.length - waypoints.length }
+}
+
+/** What came in and what did not, a sentence each, for the screen. */
+export function importReport(r: ImportResult, done: { waypoints: number; lines: number }): string[] {
+  const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+  const came = [
+    done.waypoints > 0 ? count(done.waypoints, 'waypoint') : null,
+    ...(['route', 'track'] as const).map((kind) => {
+      const n = (r.lines ?? []).slice(0, done.lines).filter((l) => l.kind === kind).length
+      return n > 0 ? count(n, kind) : null
+    }),
+  ].filter(Boolean)
+  const lines = r.lines ?? []
+  const noRoom = lines.length - done.lines
+  const unsaved = r.waypoints.length - done.waypoints
+  return [
+    came.length > 0 ? `Imported ${came.join(', ')}.` : 'Nothing was imported.',
+    done.lines > 0 ? 'Routes and tracks are under Saved routes on the Chart screen. Each is checked for your boat when you open it.' : null,
+    r.skipped > 0 ? `${count(r.skipped, 'waypoint')} left out: no position that can be read.` : null,
+    unsaved > 0 ? `${count(unsaved, 'waypoint')} not saved. Sign in again first.` : null,
+    noRoom > 0 ? `${count(noRoom, 'line')} left out: there is no room for more saved routes. Delete some first.` : null,
+    ...(r.notes ?? []),
+    came.length === 0 && r.skipped + lines.length + (r.notes ?? []).length + unsaved === 0
+      ? 'The file has no waypoints, routes or tracks in it.'
+      : null,
+  ].filter((x): x is string => x !== null)
 }

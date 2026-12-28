@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import type { RoutePlan } from '@/lib/routing'
-import { cleanLabel } from '@/lib/routeShare'
+import { cleanLabel, planFromPoints, type SharedRoute } from '@/lib/routeShare'
 
 /**
  * Named routes kept on this phone (2026-09-28: "Save this route").
@@ -42,6 +42,11 @@ export interface SavedRoutesState {
   routes: SavedRoute[]
   ownerId: string | null
   save: (r: Omit<SavedRoute, 'id' | 'savedAt'>) => SavedRoute
+  /**
+   * Lines from a file, as many as there is room for: they never push out a
+   * route the crew saved. Returns how many were kept, first ones first.
+   */
+  keepLines: (lines: SharedRoute[], speedKn: number) => number
   rename: (id: string, name: string) => void
   remove: (id: string) => void
   /** The signed-in account: another account's routes are cleared. */
@@ -86,6 +91,25 @@ export const useSavedRoutes = create<SavedRoutesState>()(
         }
         set({ routes: [saved, ...get().routes].slice(0, MAX_SAVED_ROUTES) })
         return saved
+      },
+      keepLines: (lines, speedKn) => {
+        const some = lines.slice(0, Math.max(0, MAX_SAVED_ROUTES - get().routes.length))
+        // Last one first: each goes to the top of the list.
+        for (const { name, startLabel, destLabel, points } of [...some].reverse()) {
+          const [first, last] = [points[0], points[points.length - 1]]
+          get().save({
+            name,
+            start: { ...first, label: startLabel },
+            startWasMyLocation: false,
+            dest: { ...last, label: destLabel },
+            plan: planFromPoints(points, speedKn),
+            boatName: null,
+            safeDepthM: null,
+            clearanceM: null,
+            routeIdx: 0,
+          })
+        }
+        return some.length
       },
       rename: (id, name) =>
         set({

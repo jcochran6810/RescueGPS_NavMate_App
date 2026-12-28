@@ -6,7 +6,9 @@ import { useWaypoints } from '@/store/useWaypoints'
 import { useTeams } from '@/store/useTeams'
 import { useOnline } from '@/hooks/useOnline'
 import { toast } from '@/store/useToast'
-import { download, parseImport, serialize, type ExportFormat } from '@/lib/transfer'
+import { download, importReport, parseImport, serialize, type ExportFormat } from '@/lib/transfer'
+import { activeVessel } from '@/store/useNavigation'
+import { useSavedRoutes } from '@/store/useSavedRoutes'
 import { toDD } from '@/lib/coords'
 import { NotAcceptedCard } from '@/components/NotAccepted'
 import { Button, Card, Input, Label, Spinner } from '@/components/ui'
@@ -30,6 +32,8 @@ export function DataTab() {
 
   const [email, setEmail] = useState('')
   const [importing, setImporting] = useState(false)
+  /** What the last file brought in. Stays, because a toast is gone before it is read. */
+  const [report, setReport] = useState<{ file: string; said: string[] } | null>(null)
   const [scopeAll, setScopeAll] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
 
@@ -203,23 +207,14 @@ export function DataTab() {
             setImporting(true)
             try {
               const text = await file.text()
-              const { waypoints: parsed, skipped } = parseImport(text, file.name)
-              if (parsed.length === 0) {
-                toast(
-                  skipped > 0
-                    ? `No usable waypoints — all ${skipped} rows lacked a readable coordinate`
-                    : 'No usable waypoints in that file',
-                  'error',
-                )
-                return
-              }
-              const n = await importMany(parsed, activeTeamId)
-              toast(
-                `Imported ${n} waypoint${n === 1 ? '' : 's'}` +
-                  (skipped > 0 ? ` — ${skipped} row${skipped === 1 ? '' : 's'} skipped` : ''),
-                skipped > 0 ? 'info' : 'success',
-              )
+              const parsed = parseImport(text, file.name)
+              const waypoints = await importMany(parsed.waypoints, activeTeamId)
+              const lines = useSavedRoutes.getState().keepLines(parsed.lines ?? [], activeVessel()?.cruise_speed_kn ?? 20)
+              const said = importReport(parsed, { waypoints, lines })
+              setReport({ file: file.name, said })
+              toast(said[0], waypoints + lines === 0 ? 'error' : said.length > 1 ? 'info' : 'success')
             } catch (err) {
+              setReport(null)
               toast(
                 `Import failed: ${err instanceof Error ? err.message : 'bad file'}`,
                 'error',
@@ -235,9 +230,20 @@ export function DataTab() {
           Import JSON / GPX / CSV
         </Button>
         <p className="mt-1.5 text-xs text-slate-400">
-          Imported waypoints go into your current scope
-          {activeTeamId ? ' and are shared with the active team' : ' as private'}.
+          Waypoints go into your current scope
+          {activeTeamId ? ' and are shared with the active team' : ' as private'}. Routes and tracks
+          in a GPX file are kept on this phone as saved routes.
         </p>
+        {report && (
+          <div role="status" className="mt-2 rounded-xl border border-white/10 px-3 py-2 text-xs text-slate-300">
+            <p className="font-semibold break-words text-slate-100">{report.file}</p>
+            <ul className="mt-1 space-y-1">
+              {report.said.map((line, i) => (
+                <li key={i} className="break-words">{line}</li>
+              ))}
+            </ul>
+          </div>
+        )}
       </Card>
 
       <Card className="border-red-500/25">

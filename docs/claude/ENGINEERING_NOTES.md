@@ -222,3 +222,10 @@ The rules every session needs stayed in CLAUDE.md.
   member is put on the team's search and it is sent once more, then the reason
   given is "You are not on this search". Leaving a search sends the queues first
   (`sendBeforeLeaving`, `src/lib/syncAll.ts`) and asks when something is left.
+- **A line in a GPX file is kept whole or not at all.** `src/lib/gpxImport.ts`
+  reads routes and tracks into saved routes, which are checked for the boat when
+  they are opened. A line with one unreadable point is left out: joining its
+  neighbours would draw a leg nobody planned. Two stretches of a track stay two
+  lines. More than 250 points are thinned, at most 100 m from the line in the
+  file, and the screen says by how much. Imported lines never push out a route
+  the crew saved.
