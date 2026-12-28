@@ -24,7 +24,7 @@ import { Button, Card, Label } from '@/components/ui'
 const TAKE_SAYS: Record<TakeResult, [string, ToastTone]> = {
   yours: ['The task is yours. Press En route when you go.', 'success'],
   taken: ['Another crew has it, or command has taken it back.', 'warn'],
-  not_on: ['You are not on this search any more, so you cannot take it.', 'error'],
+  not_on: ['Command does not have you on this search, so you cannot take it. Join it first.', 'error'],
   offline: ['No signal. Another crew may take it too, so tell command by radio that you take it.', 'warn'],
   not_ready: ['Not set up at command yet. Tell them by radio that you take it.', 'warn'],
   error: ['Command did not answer. Try again, or tell them by radio.', 'error'],

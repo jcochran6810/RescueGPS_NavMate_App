@@ -88,8 +88,8 @@ export function DataTab() {
   const scopeLabel = scopeAll
     ? 'every waypoint on this account'
     : team
-      ? `shared with ${team.name}`
-      : 'private waypoints'
+      ? `the waypoints shared with ${team.name}`
+      : 'your private waypoints'
 
   return (
     <div className="space-y-3">
