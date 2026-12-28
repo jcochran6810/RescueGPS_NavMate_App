@@ -17,7 +17,7 @@ import { useJoinRequests } from '@/store/useJoinRequests'
 import { useMessages } from '@/store/useMessages'
 import { UNIT_STATUS_LABEL, UNIT_TYPE_LABEL, useOwnUnit, type UnitPatch } from '@/store/useOwnUnit'
 import { useSarRecords } from '@/store/useSarRecords'
-import { useSearchAreas } from '@/store/useSearchAreas'
+import { isMyMark, useSearchAreas } from '@/store/useSearchAreas'
 import { useSearchReports } from '@/store/useSearchReports'
 import { useSos } from '@/store/useSos'
 import { useVessels } from '@/store/useVessels'
@@ -165,10 +165,10 @@ const KINDS: Record<string, Kind> = {
   },
   'segment marks': {
     store: useSearchAreas,
-    waiting: () => useSearchAreas.getState().pendingMarks.length,
+    waiting: () => useSearchAreas.getState().pendingMarks.filter(isMyMark).length,
     refused: () => {
       const { failedMarks, byIncident } = useSearchAreas.getState()
-      return failedMarks.map(({ mark, reason }) => {
+      return failedMarks.filter((f) => isMyMark(f.mark)).map(({ mark, reason }) => {
         const areas = byIncident[mark.incidentId]
         const now = areas?.find((a) => a.id === mark.areaId)
         const name = now?.name ?? mark.name

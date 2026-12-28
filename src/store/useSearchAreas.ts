@@ -5,6 +5,7 @@ import { supabase, errorMessage } from '@/lib/supabase'
 import { mapOf, setAsideFor, takeUnsent } from '@/lib/accountStash'
 import { currentUserId, signedInId } from '@/lib/currentUser'
 import { briefly } from '@/lib/opQueue'
+import { useAuth } from '@/store/useAuth'
 import { believed, changedNothing, isRefusal, refusalReason, Refused } from '@/lib/retry'
 import {
   commandLkp,
@@ -114,6 +115,9 @@ function upsertArea(list: SearchArea[], row: SearchArea): SearchArea[] {
       : row
   return next
 }
+
+/** Made by the person signed in, not by whoever used the phone before. */
+export const isMyMark = (m: PendingMark): boolean => !m.ownerId || m.ownerId === (useAuth.getState().user?.id ?? null)
 
 /**
  * Command's areas with this crew's own marks on top, for as long as those are
@@ -317,7 +321,7 @@ export const useSearchAreas = create<SearchAreaState>()(
       },
 
       retryFailed: async (which = () => true) => {
-        const back = get().failedMarks.filter((f) => which(f.reason))
+        const back = get().failedMarks.filter((f) => isMyMark(f.mark) && which(f.reason))
         if (back.length === 0) return
         // A newer mark on the same segment stands.
         const waiting = get().pendingMarks
@@ -331,7 +335,7 @@ export const useSearchAreas = create<SearchAreaState>()(
         await get().flushMarks()
       },
 
-      discardFailed: () => set({ failedMarks: [] }),
+      discardFailed: () => set({ failedMarks: get().failedMarks.filter((f) => !isMyMark(f.mark)) }),
 
       // Unsent marks are kept: each carries its owner and only goes under them.
       clearLocal: () => set({ byIncident: {}, lkpByIncident: {}, ownerId: null, startedAt: {} }),

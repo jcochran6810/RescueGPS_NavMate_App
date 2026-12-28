@@ -3,7 +3,7 @@ import { useEffect, useMemo } from 'react'
 import { useAuth } from '@/store/useAuth'
 import { useIncidents } from '@/store/useIncidents'
 import { useTeams } from '@/store/useTeams'
-import { useIncidentShare } from '@/store/useIncidentShare'
+import { ownUnitId, useIncidentShare } from '@/store/useIncidentShare'
 import { useAssignments, withPendingStatus } from '@/store/useAssignments'
 import { useOwnUnit } from '@/store/useOwnUnit'
 import { useMessages, visibleMessages } from '@/store/useMessages'
@@ -30,7 +30,7 @@ export function useFieldIdentity(): {
   const activeTeamId = useTeams((s) => s.activeTeamId)
   const incidentId = useIncidents((s) => s.activeIncident(activeTeamId)?.id ?? null)
   const userId = useAuth((s) => s.user?.id ?? null)
-  const unitId = useIncidentShare((s) => (incidentId ? (s.unitIds[incidentId] ?? null) : null))
+  const unitId = useIncidentShare((s) => ownUnitId(s, incidentId, userId))
   return { incidentId, userId, unitId }
 }
 
@@ -107,7 +107,7 @@ export function useIncidentFeeds(): void {
       void useSos.getState().loadOthers(incidentId)
       void useAssignments.getState().load(incidentId)
       void useMessages.getState().load(incidentId)
-      const unit = useIncidentShare.getState().unitIds[incidentId]
+      const unit = ownUnitId(useIncidentShare.getState(), incidentId, useAuth.getState().user?.id ?? null)
       if (unit) void useOwnUnit.getState().load(incidentId, unit)
     }
     const loadAll = () => {

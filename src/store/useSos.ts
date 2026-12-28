@@ -20,7 +20,7 @@ import { isFieldCreated } from '@/lib/incident'
 import type { Fix, Incident } from '@/lib/types'
 import { useAuth } from '@/store/useAuth'
 import { useIncidents } from '@/store/useIncidents'
-import { useIncidentShare } from '@/store/useIncidentShare'
+import { ownUnitId, useIncidentShare } from '@/store/useIncidentShare'
 import { useTeams } from '@/store/useTeams'
 import { useTracker } from '@/store/useTracker'
 
@@ -248,7 +248,7 @@ export const useSos = create<SosState>()(
             incidentId: incident?.id ?? null,
             incidentLabel: incident?.incident_number ?? null,
             ended: search?.ended ?? false,
-            unitId: incident ? (useIncidentShare.getState().unitIds[incident.id] ?? null) : null,
+            unitId: ownUnitId(useIncidentShare.getState(), incident?.id ?? null, uid),
             icId: incident?.current_ic_id && incident.current_ic_id !== uid ? incident.current_ic_id : null,
             at: new Date(now).toISOString(),
             position: toPosition(had),

@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react'
+import { useAuth } from '@/store/useAuth'
 import { useIncidents } from '@/store/useIncidents'
 import { useTeams } from '@/store/useTeams'
 import { useNavigation } from '@/store/useNavigation'
@@ -11,6 +12,7 @@ import { useOnline } from '@/hooks/useOnline'
 import {
   UNITS_REFRESH_MS,
   UNIT_STALE_MS,
+  ownUnitId,
   unitName,
   useIncidentShare,
 } from '@/store/useIncidentShare'
@@ -143,7 +145,7 @@ export function useIncidentTelemetry(): void {
       if (!share.live || Date.now() - share.lastLiveAt > UNITS_REFRESH_MS) {
         void refreshUnits(incidentId)
       }
-      if (!share.unitIds[incidentId]) {
+      if (!ownUnitId(share, incidentId, useAuth.getState().user?.id ?? null)) {
         const team = useTeams.getState().activeTeamId
         void useIncidents
           .getState()

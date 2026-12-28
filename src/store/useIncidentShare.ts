@@ -167,7 +167,6 @@ interface ShareState {
    * with a null asset_id for the server to backfill, and is retried later.
    */
   registerUnit: (incidentId: string, vesselId: string | null) => Promise<string | null>
-  unitId: (incidentId: string | null) => string | null
   /** Follow the other units live. Returns the unsubscribe. */
   subscribeUnits: (incidentId: string) => () => void
   /** Forget the other units (off a search). This crew's own unsent fixes stay. */
@@ -177,6 +176,16 @@ interface ShareState {
 }
 
 const online = () => typeof navigator === 'undefined' || navigator.onLine
+
+/**
+ * The unit this person is on a search. Never the one of whoever used the phone
+ * before: their tasks would read as this crew's, and this crew's SOS as theirs.
+ */
+export const ownUnitId = (
+  s: Pick<ShareState, 'unitIds' | 'unitOwner'>,
+  incidentId: string | null,
+  userId: string | null,
+): string | null => (incidentId && userId && s.unitOwner === userId ? (s.unitIds[incidentId] ?? null) : null)
 
 export const useIncidentShare = create<ShareState>()(
   persist(
@@ -205,7 +214,7 @@ export const useIncidentShare = create<ShareState>()(
 
         const battery = await batteryPct()
         const recordedAt = new Date(fix.timestamp).toISOString()
-        const unitId = get().unitOwner === uid ? (get().unitIds[incidentId] ?? null) : null
+        const unitId = ownUnitId(get(), incidentId, uid)
         const doing = searchingNow(incidentId, uid, unitId)
         const extras: Queued['extras'] = {
           ...(doing.searching === null ? {} : { searching: doing.searching }),
@@ -359,9 +368,6 @@ export const useIncidentShare = create<ShareState>()(
         void get().flush()
         return data
       },
-
-      unitId: (incidentId) =>
-        incidentId ? (get().unitIds[incidentId] ?? null) : null,
 
       subscribeUnits: (incidentId) => {
         let uid: string | null = null
