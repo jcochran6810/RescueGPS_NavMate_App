@@ -292,6 +292,30 @@ const ROLE_WORDS: Record<ChartRole, string> = {
   bridge: 'bridge',
 }
 
+/** What each role is called when the crew is told it did not load. */
+const ROLE_LABEL: Record<ChartRole, string> = {
+  land: 'land',
+  shoreline: 'jetties and piers',
+  rock: 'rocks',
+  wreck: 'wrecks',
+  obstruction: 'obstructions',
+  pile: 'piles',
+  pylon: 'bridge piers',
+  platform: 'platforms',
+  dam: 'dams',
+  causeway: 'causeways',
+  dyke: 'dykes',
+  gate: 'gates',
+  floatingDock: 'floating docks',
+  hulk: 'hulks',
+  pontoon: 'pontoons',
+  mooring: 'moorings',
+  bridge: 'bridges',
+  fairway: 'marked channels',
+  depth: 'depths',
+  dredged: 'dredged channels',
+}
+
 type Geometry = LayerRef['geometry']
 
 /**
@@ -795,6 +819,13 @@ export interface LayerResult {
   complete: boolean
   /** Why this layer returned nothing, when the reason was a failure. */
   failed: string | null
+  /**
+   * Why any piece of the box could not be read, whole or part: asking again
+   * may fill it. Null when every piece answered, even if the service cut one
+   * short at its transfer limit (`complete` is false then too), because asking
+   * that again gets the same answer.
+   */
+  missing: string | null
 }
 
 /**
@@ -844,14 +875,16 @@ export async function queryLayer(
   // indistinguishable from water with nothing charted in it. It is not the
   // same thing, and on the water the difference is a straight line through a
   // bank versus an honest empty sea.
-  if ('failed' in got) return { features: [], complete: false, failed: got.failed }
+  if ('failed' in got) {
+    return { features: [], complete: false, failed: got.failed, missing: got.failed }
+  }
 
   const { payload } = got
   if (!exceededLimit(payload)) {
-    return { features: featuresOf(payload), complete: true, failed: null }
+    return { features: featuresOf(payload), complete: true, failed: null, missing: null }
   }
   if (depth >= MAX_SPLIT_DEPTH) {
-    return { features: featuresOf(payload), complete: false, failed: null }
+    return { features: featuresOf(payload), complete: false, failed: null, missing: null }
   }
   const parts = await Promise.all(
     quadrants(b).map((q) => queryLayer(service, layerId, q, fetcher, depth + 1)),
@@ -862,6 +895,7 @@ export async function queryLayer(
     // Only a total failure of every quadrant is a failure of the box: one
     // quadrant that answered is still real data about real water.
     failed: parts.every((p) => p.failed) ? (parts[0].failed ?? null) : null,
+    missing: parts.find((p) => p.missing)?.missing ?? null,
   }
 }
 
@@ -1042,6 +1076,21 @@ function readFeature(role: ChartRole, f: RawFeature, sink: FeatureSink): void {
   }
 }
 
+/** A layer that could not be read, by its published name and what it holds. */
+export interface UnreadLayer {
+  layer: string
+  role: ChartRole
+}
+
+/** One band's features, and what of the band is still missing. */
+export interface BandFeatures extends ChartFeatures {
+  lines: LineHazard[]
+  /** Layers with a piece that failed to load, so they must be asked again. */
+  unreadLayers: UnreadLayer[]
+  /** A piece was cut short by the service's transfer limit. */
+  cut: boolean
+}
+
 /**
  * Everything the router needs for one area, from one band.
  *
@@ -1060,8 +1109,16 @@ function readFeature(role: ChartRole, f: RawFeature, sink: FeatureSink): void {
  */
 export async function fetchChartFeatures(
   bounds: ChartBounds,
-  options: { fetcher?: Fetcher; band?: EncBand } = {},
-): Promise<ChartFeatures & { lines: LineHazard[]; depthIncomplete?: boolean }> {
+  options: {
+    fetcher?: Fetcher
+    band?: EncBand
+    /**
+     * Ask only for these layers: the ones an earlier read of the same box
+     * could not get. What the others returned is already held by the caller.
+     */
+    only?: readonly UnreadLayer[]
+  } = {},
+): Promise<BandFeatures> {
   const fetcher = options.fetcher ?? defaultFetcher
   const band = options.band ?? bandForSpan(boundsSpanNM(bounds))
 
@@ -1108,43 +1165,49 @@ export async function fetchChartFeatures(
     )
   }
 
+  // By name, never by id: NOAA renumbers its layers. A name that is no longer
+  // published means the catalogue changed, so everything is read again.
+  const only = options.only
+  const asked =
+    only && only.every((u) => layers.some((l) => l.name === u.layer))
+      ? layers.filter((l) => only.some((u) => u.layer === l.name))
+      : layers
+
   const results = await Promise.all(
-    layers.map(async (layer) => ({
+    asked.map(async (layer) => ({
       layer,
       ...(await queryLayer(band.service, layer.id, bounds, fetcher)),
     })),
   )
 
   const sink: FeatureSink = { depthAreas: [], channels: [], land: [], hazards: [], lines: [] }
-  let complete = true
-  // Every depth-carrying layer came back whole — no piece failed, none hit
-  // the transfer limit. A band without it is a band with holes in its depths.
-  let depthComplete = true
+  // Layers with a piece that failed, whatever they hold. Only the depth
+  // layers used to be counted here, so a harbour whose jetties, land or rocks
+  // failed to load was taken as read, and a route went through a jetty with
+  // no warning.
+  const unread: UnreadLayer[] = []
+  // A piece still too big for the service at the deepest split. Not the same
+  // as a failure: asking again gets the same answer.
+  let cut = false
 
-  for (const { layer, features, complete: ok } of results) {
-    if (!ok) {
-      complete = false
-      if (DEPTH_ROLES.includes(layer.role)) depthComplete = false
-    }
+  for (const { layer, features, complete, missing } of results) {
+    if (missing) unread.push({ layer: layer.name, role: layer.role })
+    else if (!complete) cut = true
     for (const f of features) readFeature(layer.role, f, sink)
   }
 
   const { depthAreas, channels, land, hazards, lines } = sink
-  if (depthAreas.length === 0) {
-    // Zero depths because every depth query failed is NOT an empty sea, and
+  if (depthAreas.length === 0 && asked === layers) {
+    // Zero depths because a depth query failed is NOT an empty sea, and
     // saying so sent a crew a straight line through a bank with "no charted
     // depths for this area" beside it — about the Houston Ship Channel. If
     // nothing that could carry a depth came back and the reason was a
-    // failure, that is the failure being reported, not geography.
-    const failure = results.find(
-      (r) => r.failed && (r.layer.role === 'depth' || r.layer.role === 'dredged'),
-    )
+    // failure, of all of it or of one corner, that is the failure being
+    // reported, not geography.
+    const failure = results.find((r) => r.missing && DEPTH_ROLES.includes(r.layer.role))
     if (failure) {
-      throw new ChartUnavailableError('unreachable', band, failure.failed ?? undefined)
+      throw new ChartUnavailableError('unreachable', band, failure.missing ?? undefined)
     }
-    // Channels deliberately do not rescue coverage: marked water over water
-    // nobody surveyed is not a route.
-    return { depthAreas: [], channels, land, hazards, lines, coverage: 'none' }
   }
   return {
     depthAreas,
@@ -1152,8 +1215,11 @@ export async function fetchChartFeatures(
     land,
     hazards,
     lines,
-    coverage: complete ? 'full' : 'partial',
-    ...(depthComplete ? {} : { depthIncomplete: true }),
+    // Channels deliberately do not rescue coverage: marked water over water
+    // nobody surveyed is not a route.
+    coverage: depthAreas.length === 0 ? 'none' : unread.length > 0 || cut ? 'partial' : 'full',
+    unreadLayers: unread,
+    cut,
   }
 }
 
@@ -1374,11 +1440,114 @@ export function planChartRegions(
  *
  * "Read" means the band answered: with polygons, or with a genuinely empty sea
  * (Galveston has no approach-band chart at all, and asking again will not make
- * one). A band that failed is not listed, so the next request asks again.
+ * one). A band that failed, whole or in part, is not listed, so the next
+ * request asks again.
  */
 export interface LoadedRegion {
   bounds: ChartBounds
   bands: string[]
+  /**
+   * Bands asked about this box that did not come back whole, and what of each
+   * is missing: the layers that failed, or `null` when none of the band could
+   * be read. Only these are asked for again.
+   */
+  unread?: Record<string, UnreadLayer[] | null>
+  /**
+   * Bands read here that the service cut short at its transfer limit. They
+   * count as read (asking again gets the same answer) but something may be
+   * missing from them, and the crew is told.
+   */
+  cut?: string[]
+}
+
+/** What is known to be missing from the charts over a box. */
+interface ChartGaps {
+  failedBands: string[]
+  incompleteBands: string[]
+  unread: string[]
+  cutBands: string[]
+}
+
+function overlaps(a: ChartBounds, b: ChartBounds): boolean {
+  return a.minLat < b.maxLat && a.maxLat > b.minLat && a.minLon < b.maxLon && a.maxLon > b.minLon
+}
+
+/** Everything still missing over `box`, from what each region says of itself. */
+function gapsIn(regions: readonly LoadedRegion[], box: ChartBounds): ChartGaps {
+  const failed = new Set<string>()
+  const incomplete = new Set<string>()
+  const roles = new Set<ChartRole>()
+  const cut = new Set<string>()
+  for (const r of regions) {
+    if (!overlaps(r.bounds, box)) continue
+    for (const id of r.cut ?? []) cut.add(id)
+    for (const [id, layers] of Object.entries(r.unread ?? {})) {
+      // Read since, over a box that holds this one.
+      if (regions.some((o) => o.bands.includes(id) && containsBounds(o.bounds, r.bounds))) continue
+      if (layers === null) {
+        failed.add(id)
+        continue
+      }
+      for (const l of layers) {
+        if (DEPTH_ROLES.includes(l.role)) incomplete.add(id)
+        else roles.add(l.role)
+      }
+    }
+  }
+  const inOrder = (ids: Set<string>) => ENC_BANDS.map((b) => b.id).filter((id) => ids.has(id))
+  return {
+    failedBands: inOrder(failed),
+    incompleteBands: inOrder(incomplete),
+    unread: (Object.keys(ROLE_LABEL) as ChartRole[]).filter((r) => roles.has(r)).map((r) => ROLE_LABEL[r]),
+    cutBands: inOrder(cut),
+  }
+}
+
+/** Features marked with what is missing from them. Coverage 'none' stays 'none'. */
+function withGaps<T extends ChartFeatures>(features: T, gaps: ChartGaps): T {
+  const { failedBands, incompleteBands, unread, cutBands } = gaps
+  const holes = failedBands.length + incompleteBands.length + unread.length + cutBands.length > 0
+  const out: T = {
+    ...features,
+    coverage: features.coverage === 'none' ? 'none' : holes ? 'partial' : 'full',
+    failedBands,
+  }
+  delete out.incompleteBands
+  delete out.unread
+  delete out.cutBands
+  if (incompleteBands.length > 0) out.incompleteBands = incompleteBands
+  if (unread.length > 0) out.unread = unread
+  if (cutBands.length > 0) out.cutBands = cutBands
+  return out
+}
+
+/**
+ * The features in memory as they stand for one box: what is missing INSIDE it
+ * is said, and what is missing somewhere else is not.
+ *
+ * A load marks its features for the box it was asked about. A re-route may
+ * plan on the same features over another box, one with a hole the last load
+ * had no reason to mention.
+ *
+ * Returns the same object when it already says the right thing, and the same
+ * copy each time when it does not, because the router's chart index is kept
+ * per object.
+ */
+const markedCopies = new WeakMap<ChartFeatures, Map<string, ChartFeatures>>()
+export function chartForBox(
+  features: ChartFeatures,
+  regions: readonly LoadedRegion[],
+  box: ChartBounds,
+): ChartFeatures {
+  const key = (f: ChartFeatures) =>
+    [f.coverage, f.failedBands ?? [], f.incompleteBands ?? [], f.unread ?? [], f.cutBands ?? []].join('|')
+  const marked = withGaps(features, gapsIn(regions, box))
+  const says = key(marked)
+  if (says === key(features)) return features
+  const copies = markedCopies.get(features) ?? new Map<string, ChartFeatures>()
+  markedCopies.set(features, copies)
+  if (!copies.has(says)) copies.set(says, marked)
+  return copies.get(says)!
 }
 
 /**
@@ -1517,19 +1686,32 @@ export async function fetchChartArea(
   const have = options.base?.regions ?? []
   const already = (region: ChartRegion, band: EncBand) =>
     regionsSatisfy(have, [{ bounds: region.bounds, bands: [band.id] }])
+  /** The layers still missing here, when the rest of the band is already held. */
+  const missingLayers = (region: ChartRegion, band: EncBand): UnreadLayer[] | undefined => {
+    let fewest: UnreadLayer[] | undefined
+    for (const h of have) {
+      const layers = h.unread?.[band.id]
+      if (!layers || !containsBounds(h.bounds, region.bounds)) continue
+      if (!fewest || layers.length < fewest.length) fewest = layers
+    }
+    return fewest
+  }
   const jobs = plan.flatMap((region) =>
-    region.bands.filter((band) => !already(region, band)).map((band) => ({ region, band })),
+    region.bands
+      .filter((band) => !already(region, band))
+      .map((band) => ({ region, band, only: missingLayers(region, band) })),
   )
   const settled = await Promise.all(
-    jobs.map(async ({ region, band }) => {
+    jobs.map(async ({ region, band, only }) => {
       try {
         const features = await fetchChartFeatures(region.bounds, {
           fetcher: options.fetcher,
           band,
+          only,
         })
-        return { region, band, features, error: null as unknown }
+        return { region, band, only, features, error: null as unknown }
       } catch (e) {
-        return { region, band, features: null, error: e }
+        return { region, band, only, features: null, error: e }
       }
     }),
   )
@@ -1540,11 +1722,6 @@ export async function fetchChartArea(
   const hazards: PointHazard[] = []
   const lines: LineHazard[] = []
   const used = new Set<string>()
-  const failed = new Set<string>()
-  // Bands whose depths came back with a piece missing (a query that failed
-  // twice, or one that hit the transfer limit at the deepest split).
-  const incomplete = new Set<string>()
-  let partial = false
 
   const newDepth = onceEach<DepthPolygon>(
     (p) => `${p.level}|${p.minDepthM}|${ringsSignature(p.rings)}`,
@@ -1565,17 +1742,14 @@ export async function fetchChartArea(
     for (const l of base.lines ?? []) if (newLine(l)) lines.push(l)
     for (const c of base.channels) if (newChannel(c)) channels.push(c)
     for (const h of base.hazards) if (newHazard(h)) hazards.push(h)
-    if (base.coverage === 'partial' && !(base.failedBands?.length)) partial = true
-    for (const id of base.incompleteBands ?? []) incomplete.add(id)
-    for (const r of have) for (const id of r.bands) used.add(id)
+    for (const r of have) {
+      for (const id of r.bands) used.add(id)
+      for (const [id, layers] of Object.entries(r.unread ?? {})) if (layers) used.add(id)
+    }
   }
 
-  for (const { band, features: f, error } of settled) {
-    if (error != null) {
-      failed.add(band.id)
-      continue
-    }
-    if (!f || f.coverage === 'none') continue
+  for (const { band, features: f } of settled) {
+    if (!f) continue
     // Finer bands sit earlier in ENC_BANDS, so they get the higher level.
     const level = ENC_BANDS.length - ENC_BANDS.indexOf(band)
     for (const p of f.depthAreas) {
@@ -1590,37 +1764,72 @@ export async function fetchChartArea(
       const tagged = { ...l, level }
       if (newLine(tagged)) lines.push(tagged)
     }
-    for (const c of f.channels) if (newChannel(c)) channels.push(c)
     for (const h of f.hazards) if (newHazard(h)) hazards.push(h)
-    if (f.coverage === 'partial') partial = true
-    if (f.depthIncomplete) incomplete.add(band.id)
+    // A chart of this scale with no depths here still says where the land,
+    // the jetties and the rocks are, and those are kept above. Its marked
+    // channels are not: marked water nobody surveyed is not a route.
+    if (f.coverage === 'none') continue
+    for (const c of f.channels) if (newChannel(c)) channels.push(c)
     used.add(band.id)
   }
 
   const inOrder = (ids: Set<string>) =>
     ENC_BANDS.map((b) => b.id).filter((id) => ids.has(id))
-  const planned: LoadedRegion[] = plan.map((region) => ({
-      bounds: region.bounds,
-      bands: region.bands
-        .filter(
-          (band) =>
-            already(region, band) ||
-            // A band read with holes in its depths is not "read": the next
-            // request for this box asks it again rather than planning on the
-            // holes for the rest of the session.
-            settled.some(
-              (s) => s.region === region && s.band === band && s.error == null && !s.features?.depthIncomplete,
-            ),
+  const planned: LoadedRegion[] = plan.map((region) => {
+    const bands: string[] = []
+    const unread: Record<string, UnreadLayer[] | null> = {}
+    const cut: string[] = []
+    for (const band of region.bands) {
+      const job = settled.find((s) => s.region === region && s.band === band)
+      if (!job) {
+        bands.push(band.id)
+        const from = have.filter(
+          (h) => h.bands.includes(band.id) && containsBounds(h.bounds, region.bounds),
         )
-        .map((band) => band.id),
-  }))
+        if (from.length > 0 && from.every((h) => h.cut?.includes(band.id))) cut.push(band.id)
+        continue
+      }
+      // A failed try at the missing layers leaves just those missing. A failed
+      // read of the whole band leaves all of it missing.
+      const missing = job.features ? job.features.unreadLayers : (job.only ?? null)
+      // A band read with a hole in it is not "read": the next request for this
+      // box asks for what is missing rather than planning round the hole for
+      // the rest of the session.
+      if (missing && missing.length === 0) bands.push(band.id)
+      else unread[band.id] = missing
+      if (job.features?.cut) cut.push(band.id)
+    }
+    return {
+      bounds: region.bounds,
+      bands,
+      ...(Object.keys(unread).length > 0 ? { unread } : {}),
+      ...(cut.length > 0 ? { cut } : {}),
+    }
+  })
+  /** A box read before, less what this load has since asked about all of. */
+  const stillMissing = (h: LoadedRegion): LoadedRegion => {
+    const left = Object.entries(h.unread ?? {}).filter(
+      ([id]) =>
+        !planned.some(
+          (p) =>
+            containsBounds(p.bounds, h.bounds) &&
+            (p.bands.includes(id) || (p.unread != null && id in p.unread)),
+        ),
+    )
+    const rest: LoadedRegion = { ...h }
+    delete rest.unread
+    return left.length > 0 ? { ...rest, unread: Object.fromEntries(left) } : rest
+  }
   const regions: LoadedRegion[] = [
     ...planned,
-    // Boxes read before, remembered so a later request can still be met
-    // from them (unless this load's own boxes already say as much).
-    ...have.filter((h) => h.bands.length > 0 && !regionsSatisfy(planned, [h])),
+    // Boxes read before, remembered so a later request can still be met from
+    // them, or fill what is missing from them (unless this load's own boxes
+    // already say as much).
+    ...have
+      .map(stillMissing)
+      .filter((h) => h.unread || (h.bands.length > 0 && !regionsSatisfy(planned, [h]))),
   ]
-  const failedBands = inOrder(failed)
+  const gaps = gapsIn(regions, bounds)
 
   if (depthAreas.length === 0) {
     // Prefer an `unreachable` over a `no-layers`: a service that did not
@@ -1631,30 +1840,18 @@ export async function fetchChartArea(
       errors[0]
     if (pick) throw pick
     return {
-      depthAreas: [],
-      channels,
-      land,
-      hazards,
-      lines,
-      coverage: 'none',
+      ...withGaps({ depthAreas: [], channels, land, hazards, lines, coverage: 'none' as const }, gaps),
+      failedBands: gaps.failedBands,
       bands: [],
-      failedBands,
       regions,
     }
   }
 
   return {
-    depthAreas,
-    channels,
-    land,
-    hazards,
-    lines,
-    // A band that could not be read is a hole in what was checked, exactly
-    // like a query that overflowed its transfer limit — the same word, and
-    // the same warning.
-    coverage: partial || failedBands.length > 0 ? 'partial' : 'full',
-    failedBands,
-    ...(incomplete.size > 0 ? { incompleteBands: inOrder(incomplete) } : {}),
+    // Anything that could not be read, or was cut short, is a hole in what the
+    // route is checked against: the coverage says so, and names it.
+    ...withGaps({ depthAreas, channels, land, hazards, lines, coverage: 'full' as const }, gaps),
+    failedBands: gaps.failedBands,
     bands: inOrder(used),
     regions,
   }

@@ -190,9 +190,10 @@ export interface ChartFeatures {
   land: LandPolygon[]
   hazards: PointHazard[]
   /**
-   * How much of the requested area the query actually returned.
-   * `partial` means a transfer limit was hit — some hazard may be missing,
-   * which the route must say out loud.
+   * How much of the requested area the query actually returned. `partial`
+   * means something is missing (a layer or a whole chart that did not load, or
+   * a transfer limit that was hit), so a hazard may be too, which the route
+   * must say out loud. The fields below say what.
    */
   coverage: 'full' | 'partial' | 'none'
   /**
@@ -204,12 +205,23 @@ export interface ChartFeatures {
   failedBands?: string[]
   /**
    * Bands that answered, but with part of their depths missing — a piece of
-   * the area whose query failed twice, or hit the service's transfer limit.
+   * the area whose query failed twice.
    * Where the finer chart's depths are missing the coarser one speaks, and a
    * coastal chart draws a whole bay as 0 m: the planner then goes the long
    * way round. The crew is told, and the chart store asks again next time.
    */
   incompleteBands?: string[]
+  /**
+   * What else did not load, in plain words: `'land'`, `'jetties and piers'`,
+   * `'rocks'`… A route over this area was NOT checked against them, and the
+   * crew is told which. The chart store asks for them again next time.
+   */
+  unread?: string[]
+  /**
+   * Bands the service cut short at its transfer limit even in the smallest
+   * pieces: something may be missing, and asking again will not get it.
+   */
+  cutBands?: string[]
 }
 
 export const EMPTY_FEATURES: ChartFeatures = {
@@ -524,6 +536,12 @@ export interface RoutePlan {
   coverage: ChartFeatures['coverage']
   /** Things the crew must read before steering this. */
   warnings: string[]
+  /**
+   * The ones among `warnings` about the chart itself: what did not load, so
+   * what the route was not checked against. Shown beside Start, with a way to
+   * load it again. Absent when the chart was whole.
+   */
+  chartGaps?: string[]
   /** Set when the endpoints had to be moved to reach usable water. */
   movedStart: LatLon | null
   movedEnd: LatLon | null
@@ -3757,6 +3775,12 @@ function arrivalRadii(pts: readonly unknown[], requestedFt: number): number[] {
   return pts.map(() => r)
 }
 
+/** The plan's record of what its chart was missing (see `RoutePlan.chartGaps`). */
+function chartGapsOf(f: ChartFeatures): { chartGaps?: string[] } {
+  const gaps = chartWarnings(f)
+  return gaps.length > 0 ? { chartGaps: gaps } : {}
+}
+
 function nonePlan(req: RouteRequest, failure: string, warnings: string[] = []): RoutePlan {
   return {
     points: [],
@@ -3822,26 +3846,44 @@ function describeAt(ix: ChartIndex, p: XY): string {
   return describeDepth(s)
 }
 
+/** "land, rocks and wrecks", and "and 4 more" when the list runs on. */
+function listed(names: readonly string[]): string {
+  const shown = names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names
+  return shown.length < 2
+    ? shown.join('')
+    : `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`
+}
+
 /** The warnings every plan carries about the chart itself. */
 function chartWarnings(f: ChartFeatures): string[] {
   const out: string[] = []
+  // First, because it is the one that puts a boat on a jetty: these did not
+  // load, so nothing about the route says it is clear of them.
+  const unread = f.unread ?? []
+  if (unread.length > 0) {
+    out.push(
+      `This route was not checked for: ${listed(unread)}. That part of the chart did not load. ` +
+        'Look along the route on the chart before you go, and load the chart again when you have a signal.',
+    )
+  }
   const failed = (f.failedBands ?? []).filter((b) => typeof b === 'string' && b.length > 0)
   if (failed.length > 0) {
     const names = failed.join(' and ')
     out.push(
       `The ${names} chart${failed.length > 1 ? 's' : ''} could not be loaded, so this route was ` +
-        'planned on coarser charts — some detail and hazards may be missing. Check it against a chart.',
+        'planned on coarser charts. Some land, detail and hazards may be missing. Check it against a chart.',
     )
   } else if ((f.incompleteBands ?? []).length > 0) {
     out.push(
-      `Part of the ${f.incompleteBands!.join(' and ')} chart did not load, so some depths and hazards ` +
-        'in this area are missing. The route may go the long way round, or miss a hazard — plan it ' +
-        'again with a better signal, and check it against a chart.',
+      `Part of the ${f.incompleteBands!.join(' and ')} chart did not load, so some depths in this ` +
+        'area are missing. The route may go the long way round. Plan it again with a better ' +
+        'signal, and check it against a chart.',
     )
-  } else if (f.coverage === 'partial') {
+  }
+  if ((f.cutBands ?? []).length > 0 || (f.coverage === 'partial' && out.length === 0)) {
     out.push(
-      'Part of the chart did not load (the query hit its limit), so some depths and hazards in this ' +
-        'area may be missing — the route may go the long way round. Check it against a chart.',
+      'The chart here is too crowded to load whole (the query hit its limit), so some depths and ' +
+        'hazards may be missing. Check the route against a chart.',
     )
   }
   return out
@@ -4753,6 +4795,7 @@ function finish(ctx: Ctx, b: Built, arrivalReq: number, baseWarnings: string[]):
     failure: null,
     needsConfirm: !charted,
     confirmReason,
+    ...chartGapsOf(req.features),
     ...(slowTurns.length > 0 ? { slowTurns } : {}),
   }
 }
@@ -5079,22 +5122,30 @@ export function recheckPlan(
     }
   })
   const shortfall = charted ? [] : shortfallWarnings(ctx, legs, checks, snapLeg)
-  // The old plan's own shortfall lines were about the old boat.
+  // The old plan's own shortfall lines were about the old boat, and what it
+  // said about the chart was about the chart it was made on, not this one.
+  const oldGaps = new Set(plan.chartGaps ?? [])
   const kept = plan.warnings.filter(
     (w) =>
+      !oldGaps.has(w) &&
+      !/^(The [\w ,]+ charts? could not be loaded|Part of the .*chart did not load)/.test(w) &&
       !/^(No route keeps |This shorter route does not keep )/.test(w) &&
       !/^(This is the safest route found|It is shorter, not safe)/.test(w) &&
       !/^The marked channel near leg \d+ is too narrow/.test(w) &&
       !/^Legs? [\d, and]+ (runs? through a narrow channel|pass(es| as close as) )/.test(w),
   )
   const arrivalReq = arrivalSetting(req.arrivalFt ?? Math.max(...plan.arrivalFt, 0))
+  const gone: RoutePlan = { ...plan }
+  delete gone.chartGaps
   return {
-    ...plan,
+    ...gone,
     legs,
     source: charted ? 'charted' : 'best-effort',
+    coverage: req.features.coverage,
     needsConfirm: !charted,
     confirmReason: charted ? null : (shortfall[0] ?? null),
-    warnings: [...shortfall, ...narrowWarnings(ctx, legs), ...kept],
+    warnings: [...shortfall, ...narrowWarnings(ctx, legs), ...kept, ...chartWarnings(req.features)],
+    ...chartGapsOf(req.features),
     arrivalFt: arrivalRadii(pts, arrivalReq),
   }
 }

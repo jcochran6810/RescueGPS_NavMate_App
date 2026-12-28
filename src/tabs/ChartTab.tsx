@@ -512,7 +512,12 @@ export function ChartTab() {
    * any red box, and Start. Placed above the map.
    */
   const redReason = mustConfirm && plan ? (plan.confirmReason ?? plan.warnings[0] ?? null) : null
-  const amberWarnings = plan ? plan.warnings.filter((w) => w !== redReason) : []
+  // What the chart was missing goes beside Start, where it is read before the
+  // boat moves; the rest of the notes are with the legs.
+  const chartGaps = status === 'preview' ? (plan?.chartGaps ?? []) : []
+  const amberWarnings = plan
+    ? plan.warnings.filter((w) => w !== redReason && !chartGaps.includes(w))
+    : []
   const previewCta =
     status === 'planning' || failure || (plan && routeOk && summary) ? (
       <Card>
@@ -634,6 +639,19 @@ export function ChartTab() {
                 <strong className="font-semibold">Not a fully safe route.</strong>{' '}
                 {redReason ?? 'No route keeps your depth and stand-off the whole way.'}{' '}
                 The legs that break them are red on the map and below.
+              </div>
+            ) : null}
+
+            {chartGaps.length > 0 ? (
+              <div className="mt-2 rounded-lg border border-amber-400/60 bg-amber-500/15 px-3 py-2 text-sm text-amber-100">
+                {chartGaps.map((w) => (
+                  <p key={w} className="mb-1.5">
+                    {w}
+                  </p>
+                ))}
+                <Button variant="ghost" className="w-full" onClick={() => void replan('retry')}>
+                  Load the chart again
+                </Button>
               </div>
             ) : null}
 

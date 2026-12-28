@@ -28,6 +28,7 @@ import {
 import {
   bandsForSpan,
   boundsSpanNM,
+  chartForBox,
   containsBounds,
   corridorPoints,
   detailBox,
@@ -180,6 +181,11 @@ export const REROUTE_MAX_IN_WINDOW = 2
  * next off-course window tries again.
  */
 export const LIVE_CHART_TIMEOUT_MS = 25_000
+/**
+ * Longest a re-route that already has a way round waits for a few missing
+ * chart layers (its land, jetties or rocks), ms. Short: the crew is off course.
+ */
+export const LIVE_MISSING_TIMEOUT_MS = 8_000
 /** Longest a new plan waits for the chart, ms. A first load is many queries. */
 export const PLAN_CHART_TIMEOUT_MS = 90_000
 /** The approach stretch round each end the planner uses, metres. */
@@ -1537,9 +1543,15 @@ export const useNavigation = create<NavigationState>()(
           )
 
         if (live) {
+          // What is in memory, saying what is missing from it over THIS box: a
+          // jetty layer that never loaded there must be said on this route.
+          const held = () =>
+            chart().regions?.length
+              ? chartForBox(chart().features, chart().regions, box)
+              : chart().features
           const mem = chart()
           if (mem.covers(box, { detailAround }) || mem.holds(box)) {
-            return { features: mem.features, loads: get().chartLoads, fromMemory: true }
+            return { features: held(), loads: get().chartLoads, fromMemory: true }
           }
           const replay = get().chartLoads
           if (replay.length > 0 && mem.features.coverage === 'none') {
@@ -1552,7 +1564,7 @@ export const useNavigation = create<NavigationState>()(
               if (seq !== my) return null
             }
             if (chart().holds(box)) {
-              return { features: chart().features, loads: replay, fromMemory: true }
+              return { features: held(), loads: replay, fromMemory: true }
             }
           }
           let fresh: ChartFeatures | null = null
@@ -1572,12 +1584,12 @@ export const useNavigation = create<NavigationState>()(
           }
           // The download failed. Whatever chart is in memory is still a
           // chart: plan on it rather than not at all.
-          const held = chart().features
-          if (held.coverage !== 'none') {
-            return { features: held, loads: get().chartLoads, fromMemory: true }
+          const last = held()
+          if (last.coverage !== 'none') {
+            return { features: last, loads: get().chartLoads, fromMemory: true }
           }
           if (failure) throw failure
-          return { features: fresh ?? held, loads: get().chartLoads, fromMemory: false }
+          return { features: fresh ?? last, loads: get().chartLoads, fromMemory: false }
         }
 
         const features = await load(box, detailAround)
@@ -1862,10 +1874,13 @@ export const useNavigation = create<NavigationState>()(
           }
           // A live re-route whose own box came back coarse (the boat far from
           // the loaded corridor) gets one fresh read when there is a signal.
+          // So does one whose chart is missing the land, jetties or rocks here:
+          // they are a few small queries, and a route not checked against them
+          // is the one that goes through a jetty.
           if (
             live &&
             fromMemory &&
-            plan.source !== 'charted' &&
+            (plan.source !== 'charted' || (planFeatures.unread?.length ?? 0) > 0) &&
             typeof navigator !== 'undefined' &&
             navigator.onLine !== false &&
             !useChartData.getState().covers(box, { detailAround: [from, to] })
@@ -1873,7 +1888,7 @@ export const useNavigation = create<NavigationState>()(
             try {
               const more = await withTimeout(
                 useChartData.getState().load(box, { detailAround: [from, to] }),
-                LIVE_CHART_TIMEOUT_MS,
+                plan.source === 'charted' ? LIVE_MISSING_TIMEOUT_MS : LIVE_CHART_TIMEOUT_MS,
                 SLOW_CHART,
               )
               if (seq !== my) return

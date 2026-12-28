@@ -19,6 +19,14 @@ The rules every session needs stayed in CLAUDE.md.
   file: **edge** means the bank of navigable water (a geometric proxy),
   **channel** means a charted DRGARE or FAIRWY. They were once both called
   "channel" and it made the file unreadable.
+- **A chart layer that failed is not empty water.** `fetchChartFeatures`
+  (`src/lib/chart.ts`) names every layer with a piece that did not load, of any
+  kind, and `LoadedRegion.unread` keeps the names per box and band: only those
+  are asked for again, the route says what it was not checked for
+  (`ChartFeatures.unread` → `RoutePlan.chartGaps`), and the area is never called
+  whole until they are in. A layer the service cut short at its limit is the
+  other case (`cut`): said, but not asked for again, because the answer is the
+  same. Never plan a retry with a bare `force`: it drops the chart already held.
 - **The compass reads true north, and that is not cosmetic.** `src/lib/geomag.ts`
   is the World Magnetic Model (WMM2025) evaluated on the device, checked against
   all 100 of NOAA's published test values in `geomag.test.ts`. Every bearing

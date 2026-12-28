@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import {
   bandForSpan,
+  chartForBox,
   ChartUnavailableError,
   boundsSpanNM,
   chartNeeds,
@@ -59,8 +60,9 @@ interface ChartDataState {
   bounds: ChartBounds | null
   /**
    * What `features` was read from, box by box and band by band: the whole
-   * box first, then the detail boxes round the ends. Only bands that answered
-   * are listed, so a band that failed is asked for again next time.
+   * box first, then the detail boxes round the ends. Only bands that came back
+   * whole are listed as read; what failed, a whole band or one layer of it, is
+   * named beside them and asked for again next time.
    */
   regions: LoadedRegion[]
   status: ChartStatus
@@ -162,6 +164,7 @@ export const useChartData = create<ChartDataState>()(
       load: async (b, rawOpts) => {
         const { detailAround, force = false } = normalise(rawOpts)
         const needs = needsFor(b, detailAround)
+        const bounds = padBounds(b)
 
         // One load at a time. The old rule here was "if something is loading,
         // return whatever features are in the store", which handed a request
@@ -173,7 +176,11 @@ export const useChartData = create<ChartDataState>()(
         // because what it loaded may be enough after all. `force` never
         // shares — it asked for a fresh read — but still waits its turn.
         for (;;) {
-          if (!force && get().covers(b, { detailAround })) return get().features
+          if (!force && get().covers(b, { detailAround })) {
+            // Marked for THIS box: what the last load said was missing may lie
+            // outside it.
+            return chartForBox(get().features, get().regions, bounds)
+          }
           const running = inflight
           if (!running) break
           if (Date.now() - running.startedAt > STALE_LOAD_MS) {
@@ -187,7 +194,6 @@ export const useChartData = create<ChartDataState>()(
           await running.promise
         }
 
-        const bounds = padBounds(b)
         // Adding to what is loaded — the corridor round a route, a detail box
         // round a re-route's start — rather than reading the whole area again:
         // only the missing boxes are fetched, and what was there is kept.

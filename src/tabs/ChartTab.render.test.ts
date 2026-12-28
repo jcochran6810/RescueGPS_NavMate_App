@@ -207,6 +207,17 @@ describe('Chart tab, by navigation state', () => {
     expect(r.tab).toContain('Too shallow')
   })
 
+  it('preview, chart not whole: what it was not checked for is above Start, once, with a way to load it', () => {
+    const gap = 'This route was not checked for: jetties and piers.'
+    const r = render('preview', { ...CHARTED, warnings: [gap], chartGaps: [gap] } as RoutePlan)
+    expect(r.tab.indexOf(gap)).toBeGreaterThan(-1)
+    expect(r.tab.indexOf(gap)).toBeLessThan(r.tab.indexOf('>Start</button>'))
+    expect(r.tab.split(gap)).toHaveLength(2)
+    expect(r.tab).toContain('Load the chart again')
+    // Under way it stays with the legs.
+    expect(render('navigating', { ...CHARTED, warnings: [gap], chartGaps: [gap] } as RoutePlan).tab).toContain(gap)
+  })
+
   it('failed: no line, the reason, what to change and Retry', () => {
     const r = render('failed', NONE, { error: NONE.failure })
     expect(r.tab).toContain(NONE.failure!)
