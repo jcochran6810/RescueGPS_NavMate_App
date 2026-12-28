@@ -15,7 +15,30 @@ const DEFAULT_KEY = 'sb_publishable_VE5ANueU1d6KLpxszp7HSA_5J36w5qT'
 
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || DEFAULT_KEY
 
+/** Longest a request may take before it counts as no answer. */
+export const GIVE_UP_MS = 60_000
+
+/**
+ * A request sent into a dying signal can hang for many minutes, and whatever
+ * is queued behind it waits, also once the signal is good again. So it is
+ * given up. Photos take as long as they take.
+ */
+const patientFetch: typeof fetch = (input, init) => {
+  if (String(input instanceof Request ? input.url : input).includes('/storage/v1/')) return fetch(input, init)
+  const stop = new AbortController()
+  const asked = init?.signal
+  if (asked?.aborted) stop.abort(asked.reason)
+  asked?.addEventListener('abort', () => stop.abort(asked.reason))
+  const timer = setTimeout(() => stop.abort(new DOMException('No answer in time', 'TimeoutError')), GIVE_UP_MS)
+  const answer = fetch(input, { ...init, signal: stop.signal })
+  // A long list may take its time once it is coming in. For a write the clock
+  // runs on: its answer is short, and once it is all here this does nothing.
+  if ((init?.method ?? 'GET') === 'GET') answer.then(() => clearTimeout(timer), () => clearTimeout(timer))
+  return answer
+}
+
 export const supabase = createClient(SUPABASE_URL, key, {
+  global: { fetch: patientFetch },
   auth: {
     storageKey: SIGN_IN_KEY,
     persistSession: true,

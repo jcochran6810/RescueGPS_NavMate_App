@@ -36,6 +36,7 @@ import { retryLostSignal } from '@/lib/unsent'
 export const SYNC_EVERY_MS = 20_000
 
 let running: Promise<void> | null = null
+let photos: Promise<void> | null = null
 
 async function quietly(step: () => Promise<unknown> | unknown): Promise<void> {
   try {
@@ -45,8 +46,18 @@ async function quietly(step: () => Promise<unknown> | unknown): Promise<void> {
   }
 }
 
-/** One pass over every queue. Concurrent calls share the pass in progress. */
-export function flushAll(): Promise<void> {
+/**
+ * One pass over every queue, then the photos: what they belong to has to be
+ * on the server. A photo can take minutes on a weak signal and holds up
+ * nothing: the next pass over the queues does not wait for it.
+ */
+export async function flushAll(): Promise<void> {
+  await flushQueues()
+  await sendPhotos()
+}
+
+/** Concurrent calls share the pass in progress. */
+function flushQueues(): Promise<void> {
   if (running) return running
   running = (async () => {
     // First, and waited for by nothing: it has its own quick retry as well.
@@ -57,10 +68,7 @@ export function flushAll(): Promise<void> {
     void quietly(() => useJoinRequests.getState().flushPasswords())
     void quietly(() => useJoinRequests.getState().check())
     await Promise.all([
-      quietly(async () => {
-        await useWaypoints.getState().flush()
-        await useWaypoints.getState().drainStagedPhotos()
-      }),
+      quietly(() => useWaypoints.getState().flush()),
       quietly(() => useSarRecords.getState().flush()),
       quietly(() => useVessels.getState().flush()),
       quietly(() => useAssignments.getState().flush()),
@@ -71,11 +79,21 @@ export function flushAll(): Promise<void> {
       quietly(() => useIncidentShare.getState().flush()),
       quietly(() => useSearchAreas.getState().flushMarks()),
     ])
-    await quietly(() => drainPendingPhotos())
   })().finally(() => {
     running = null
   })
   return running
+}
+
+/** The photos, one after the other. Concurrent calls share it too. */
+function sendPhotos(): Promise<void> {
+  photos ??= (async () => {
+    await quietly(() => useWaypoints.getState().drainStagedPhotos())
+    await quietly(() => drainPendingPhotos())
+  })().finally(() => {
+    photos = null
+  })
+  return photos
 }
 
 /** Start the loop; returns a stop function. */

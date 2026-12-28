@@ -78,6 +78,11 @@ The rules every session needs stayed in CLAUDE.md.
   accepts right now and is asked before anything is *sent or read*. Never use
   `getSession()` in a store: out of signal it says nobody is there, and a read
   without a sign-in comes back empty and wipes the list on the screen.
+- **Signing out works without the server.** The phone forgets the note of who it
+  belongs to and the stored sign-in at once, then tells the server with the token
+  it had. Another tab sees the note go and signs out too, so the note is removed
+  only when a person signs out by hand, never when a sign-in ends by itself.
+  While a store still holds the last person's data its `visible()` is empty.
 - **One queue engine.** `src/lib/opQueue.ts` (`drain`) sends every queue. No
   answer (`isNoAnswer`: no signal, a gateway page, a sign-in that ran out) keeps
   the work for as long as it takes; only a refusal counts, and after three it is
@@ -103,3 +108,14 @@ The rules every session needs stayed in CLAUDE.md.
   under `public/`, they are build output. The masters live outside `public/` on
   purpose: anything in there is published and precached. If the app background
   ever changes, `APP_BG` in the script has to change with it.
+- **"Nothing changed" is only believed from someone signed in.** A sign-in that
+  runs out in the middle of a pass makes every update change nothing, which looks
+  like a refusal. `believed` asks again before it counts.
+- **No request may hold a queue for ever.** Into a dying signal a request can hang
+  for many minutes. `src/lib/supabase.ts` gives one up after a minute, as no
+  answer. Photos are not given up, so they have their own pass (`syncAll.ts`) that
+  the queues never wait for.
+- **A record whose search is gone stays off the next one.** When command discards
+  a search the database keeps its records without one, exactly like a record made
+  before any search. `useSarRecords.leftBehind` tells them apart; without it a
+  test's last known position went onto the next real search (`src/lib/adopt.ts`).

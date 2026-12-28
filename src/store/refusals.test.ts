@@ -202,6 +202,22 @@ describe('what every screen says about it', () => {
   })
 })
 
+it('a photo that takes minutes does not hold up what is recorded meanwhile', async () => {
+  let gone = () => {}
+  const real = useWaypoints.getState().drainStagedPhotos
+  useWaypoints.setState({ drainStagedPhotos: () => new Promise((r) => (gone = () => r(1))) })
+  try {
+    void flushAll()
+    await new Promise((r) => setTimeout(r, 20))
+    kinds['clues and records'].put('clue')
+    void flushAll()
+    await vi.waitFor(() => expect(kinds['clues and records'].waiting()).toEqual([]))
+  } finally {
+    useWaypoints.setState({ drainStagedPhotos: real })
+    gone()
+  }
+})
+
 describe('on a phone that has been handed over', () => {
   it.each(each.filter(([kind]) => kind !== 'segment marks'))('%s: the last person\'s are not sent as this one\'s', async (_kind, q) => {
     q.put('a')
