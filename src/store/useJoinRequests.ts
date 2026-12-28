@@ -110,9 +110,10 @@ export const useJoinRequests = create<JoinState>()(
               (r) => r.incident_id === a.incidentId,
             )
             if (!row || row.status === 'pending') continue
+            // Said yes, but the search itself did not come through: next time.
+            if (row.status === 'approved' && !(await joined(a, row.id))) continue
             set({ asked: get().asked.filter((x) => x.incidentId !== a.incidentId || x.userId !== userId) })
-            if (row.status === 'approved') await joined(a, row.id)
-            else if (row.status !== 'cancelled') {
+            if (row.status === 'declined' || row.status === 'expired') {
               tell(row.id, {
                 title: row.status === 'declined' ? `${a.number}: command said no` : `${a.number}: nobody answered`,
                 body:
@@ -261,8 +262,8 @@ function tell(id: string, a: { title: string; body: string; urgent?: boolean }):
   ])
 }
 
-/** Command said yes. */
-async function joined(a: Asked, requestId: string): Promise<void> {
+/** Command said yes. False while the search could not be read yet. */
+async function joined(a: Asked, requestId: string): Promise<boolean> {
   const now = useIncidents.getState().activeIncident(useTeams.getState().activeTeamId)
   if (now && now.id !== a.incidentId) {
     // On another search by now: not moved without asking.
@@ -270,11 +271,13 @@ async function joined(a: Asked, requestId: string): Promise<void> {
       title: `Command said yes: ${a.number}`,
       body: `You are still on ${now.incident_number}. Leave it, then join ${a.number} from the list.`,
     })
-    return
+    return true
   }
   useIncidents.setState({ currentIncidentId: a.incidentId })
   await useIncidents.getState().load()
+  if (!useIncidents.getState().visible().some((i) => i.id === a.incidentId)) return false
   tell(requestId, { title: `You are on ${a.number}`, body: 'Command said yes. Your orders are under Incident.' })
+  return true
 }
 
 async function trySetting(incidentId: string): Promise<'set' | 'waiting' | 'not_allowed'> {
@@ -286,7 +289,8 @@ async function trySetting(incidentId: string): Promise<'set' | 'waiting' | 'not_
   if (queued) return 'waiting'
   const r = await useIncidents.getState().setIncidentPassword(incidentId, waiting.word)
   if (r !== 'set' && r !== 'not_allowed') return 'waiting'
-  const { [incidentId]: _, ...rest } = useJoinRequests.getState().passwords
+  const rest = { ...useJoinRequests.getState().passwords }
+  delete rest[incidentId]
   useJoinRequests.setState({ passwords: rest })
   return r
 }

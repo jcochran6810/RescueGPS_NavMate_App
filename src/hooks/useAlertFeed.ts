@@ -51,8 +51,12 @@ export function useAlertFeed(): void {
   useEffect(() => {
     if (!userId) return
     const off = useJoinRequests.getState().subscribe(userId, runs)
-    // The live link can go quiet without saying so.
-    const timer = runs ? setInterval(() => void useJoinRequests.getState().loadIncoming(runs), 60_000) : undefined
+    // Read now and every minute as well: the live link may never come up, or go quiet without saying so.
+    const read = () => {
+      if (runs) void useJoinRequests.getState().loadIncoming(runs)
+    }
+    read()
+    const timer = setInterval(read, 60_000)
     return () => {
       clearInterval(timer)
       off()

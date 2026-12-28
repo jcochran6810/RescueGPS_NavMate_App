@@ -163,38 +163,38 @@ export function IncidentCard() {
   if (!incident) {
     return (
       <>
-      <JoinWaiting />
-      <Card>
-        <Label>Search incident</Label>
-        <p className="mb-2 text-xs text-slate-400">
-          Open an incident and everything the team logs — LKP, conditions,
-          markers, clues — belongs to this search, ready to hand to command.
-        </p>
-        <Button variant="primary" className="w-full" onClick={() => setWizardOpen(true)}>
-          {draft.incidentType ? 'Continue new search incident' : 'Start New Search Incident'}
-        </Button>
-        <p className="mt-1 text-[11px] text-slate-400">
-          The same questions as command's wizard. Answer what you know; command
-          completes the rest.
-        </p>
-        {wizardOpen && (
-          <IncidentWizard
-            answers={draft}
-            onChange={setDraft}
-            onSubmit={() => void open()}
-            onDismiss={() => setWizardOpen(false)}
-            onDiscard={() => {
-              setDraft(initialAnswers())
-              setWizardOpen(false)
-            }}
-            busy={opening}
-          />
-        )}
-        {/* The other way onto a search: one that is already running. A second
-            boat, or a unit arriving late, should not have to start a second
-            container for the same search. */}
-        <JoinIncidentButton />
-      </Card>
+        <JoinWaiting />
+        <Card>
+          <Label>Search incident</Label>
+          <p className="mb-2 text-xs text-slate-400">
+            Open an incident and everything the team logs — LKP, conditions,
+            markers, clues — belongs to this search, ready to hand to command.
+          </p>
+          <Button variant="primary" className="w-full" onClick={() => setWizardOpen(true)}>
+            {draft.incidentType ? 'Continue new search incident' : 'Start New Search Incident'}
+          </Button>
+          <p className="mt-1 text-[11px] text-slate-400">
+            The same questions as command's wizard. Answer what you know; command
+            completes the rest.
+          </p>
+          {wizardOpen && (
+            <IncidentWizard
+              answers={draft}
+              onChange={setDraft}
+              onSubmit={() => void open()}
+              onDismiss={() => setWizardOpen(false)}
+              onDiscard={() => {
+                setDraft(initialAnswers())
+                setWizardOpen(false)
+              }}
+              busy={opening}
+            />
+          )}
+          {/* The other way onto a search: one that is already running. A second
+              boat, or a unit arriving late, should not have to start a second
+              container for the same search. */}
+          <JoinIncidentButton />
+        </Card>
       </>
     )
   }

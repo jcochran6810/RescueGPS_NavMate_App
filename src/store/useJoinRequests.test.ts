@@ -101,6 +101,20 @@ describe('asking to join', () => {
     expect(rpc).not.toHaveBeenCalled()
   })
 
+  it('keeps trying when the yes arrived but the search did not', async () => {
+    const load = useIncidents.getState().load
+    useIncidents.setState({ load: async () => {} } as never)
+    requests = [ask({ status: 'approved' })]
+    store().wait('inc', 'INC-7')
+    await store().check()
+    expect(told()).toEqual([])
+    expect(store().asked).toHaveLength(1)
+    useIncidents.setState({ load } as never)
+    await store().check()
+    expect(told()).toHaveLength(1)
+    expect(store().asked).toEqual([])
+  })
+
   it("shows command's reason for a no, and reads the newest request, not an old answer", async () => {
     requests = [ask({ id: 'old', status: 'declined', created_at: '2026-12-28T09:00:00Z' }), ask()]
     store().wait('inc', 'INC-7')

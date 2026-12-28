@@ -28,8 +28,11 @@ import { initialTab, showNavBanner } from '@/lib/navView'
 import { AlertBanner } from '@/components/AlertBanner'
 import { AlarmOverlay } from '@/components/AlarmOverlay'
 import { SosBanner } from '@/components/Sos'
-import { TaskSteerBanner, TaskSteerScreen, useTaskSteering } from '@/components/TaskTrack'
+import { TaskSteerBanner, TaskSteerScreen } from '@/components/TaskTrack'
+import { useTaskSteering } from '@/hooks/useTaskSteering'
 import { useTaskSteer } from '@/store/useTaskSteer'
+import { useAlerts } from '@/store/useAlerts'
+import { currentSos, useSos } from '@/store/useSos'
 import { unlockSoundOnTouch } from '@/lib/alarm'
 import { BottomBar } from '@/components/BottomBar'
 import { goTo, startSections, useSection } from '@/store/useSection'
@@ -53,6 +56,9 @@ import { HelpTab } from '@/tabs/HelpTab'
 import { SettingsTab } from '@/tabs/SettingsTab'
 import { useRouteLink } from '@/hooks/useRouteLink'
 import { useSavedRoutes } from '@/store/useSavedRoutes'
+
+/** Room under the page for the bottom bar and up to four strips above it. */
+const CLEARANCE = ['pb-28', 'pb-44', 'pb-60', 'pb-76', 'pb-92']
 
 export default function App() {
   const { session, ready, recovering, init } = useAuth()
@@ -94,6 +100,9 @@ export default function App() {
     reconfirm: navReconfirm,
     cardInView,
   })
+  const alertOpen = useAlerts((s) => s.list.length > 0)
+  const sosOpen = useSos((s) => currentSos(s.entries, session?.user.id ?? null) !== null)
+  const strips = [showBanner, steeringTask && tab !== 'search', alertOpen, sosOpen].filter(Boolean).length
 
   // Browsers allow sound only after a touch: the first one opens it.
   useEffect(() => unlockSoundOnTouch(), [])
@@ -220,10 +229,10 @@ export default function App() {
       <NavigationEngine />
       <Header />
       <UpdateBanner />
-      {/* Clears the bottom bar (and the steering banner above it). */}
+      {/* Clears the bottom bar and the strips above it. */}
       <main
         className={
-          'mx-auto max-w-3xl px-3 pt-3 ' + (showBanner ? 'pb-44' : 'pb-28')
+          'mx-auto max-w-3xl px-3 pt-3 ' + CLEARANCE[strips]
         }
       >
         {tab === 'home' && <HomeTab onNavigate={goTo} />}

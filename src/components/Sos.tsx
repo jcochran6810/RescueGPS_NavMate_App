@@ -9,6 +9,7 @@ import { useTeams } from '@/store/useTeams'
 import { useTracker } from '@/store/useTracker'
 import { currentSos, useSos } from '@/store/useSos'
 import { useClock } from '@/hooks/useNow'
+import { useFormat } from '@/hooks/useFormat'
 import { positionWords, sosStatus, type SosEntry, type SosStatus } from '@/lib/sos'
 
 /** Long enough that a pocket cannot do it, short enough for cold hands. */
@@ -53,7 +54,7 @@ export function SosBanner() {
         type="button"
         onClick={() => setOpen(true)}
         role={status.tone === 'alert' ? 'alert' : 'status'}
-        className={'flex w-full items-center gap-2 border-y px-4 py-2 text-left ' + TONE[status.tone]}
+        className={'flex w-full items-center gap-2 border-y px-4 pt-2 pb-4 text-left ' + TONE[status.tone]}
       >
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-bold">{status.title}</span>
@@ -81,6 +82,7 @@ function SosSheet({ onDismiss }: { onDismiss: () => void }) {
   const userId = useAuth((s) => s.user?.id ?? null)
   const fix = useTracker((s) => s.fix)
   const now = useClock()
+  const fmt = useFormat()
 
   const status = entry ? sosStatus(entry, outbox) : null
   const nowIso = new Date(now).toISOString()
@@ -88,6 +90,7 @@ function SosSheet({ onDismiss }: { onDismiss: () => void }) {
     ? positionWords(
         { lat: fix.lat, lon: fix.lon, accuracyM: fix.accuracy, at: new Date(fix.receivedAt ?? fix.timestamp).toISOString() },
         nowIso,
+        fmt.accuracy,
       )
     : null
 
@@ -110,10 +113,12 @@ function SosSheet({ onDismiss }: { onDismiss: () => void }) {
             <p className="font-bold">{status.title}</p>
             <p className="text-sm">{status.detail}</p>
           </div>
-          <p className="mt-2 text-xs text-slate-300">Position with it: {positionWords(entry.position, entry.at)}</p>
+          <p className="mt-2 text-xs text-slate-300">Position with it: {positionWords(entry.position, entry.at, fmt.accuracy)}</p>
           <div className="mt-3 grid gap-2">
+            <Button onClick={onDismiss}>Close</Button>
             {!entry.cancelledAt && (
               <Button
+                variant="ghost"
                 onClick={() => {
                   if (window.confirm('Tell command that this was a false alarm?')) void cancel(entry.id)
                 }}

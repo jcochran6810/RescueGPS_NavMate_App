@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui'
 import { useFieldIdentity, useIncidentMessages } from '@/hooks/useIncidentFeeds'
 import { useClock } from '@/hooks/useNow'
+import { useFormat } from '@/hooks/useFormat'
 import { goTo } from '@/store/useSection'
 import { useIncidentShare, unitName } from '@/store/useIncidentShare'
 import { useMessages } from '@/store/useMessages'
@@ -37,6 +38,7 @@ export function AlarmOverlay() {
   const markSeen = useSos((s) => s.markSeen)
   const units = useIncidentShare((s) => s.units)
   const now = useClock()
+  const fmt = useFormat()
 
   const sos = useMemo(() => openCrewSos(events, seen, userId, now), [events, seen, userId, now])
   const emergencies = useMemo(() => openEmergencies(messages, userId, unitId), [messages, userId, unitId])
@@ -98,7 +100,7 @@ export function AlarmOverlay() {
             <h2 className="text-2xl font-bold text-white">SOS from {nameOf(s.userId)}</h2>
             {s.words && <p className="mt-2 text-base text-white">{s.words}</p>}
             <p className="mt-2 text-sm text-red-50">
-              {s.position ? positionWords(s.position, s.at) : 'No position came with it. Ask on the radio.'}
+              {s.position ? positionWords(s.position, s.at, fmt.accuracy) : 'No position came with it. Ask on the radio.'}
             </p>
             <p className="text-sm text-red-50">Sent {when(s.at, now)}</p>
             <div className="mt-4 grid gap-2">
