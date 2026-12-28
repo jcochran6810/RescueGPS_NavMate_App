@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
+import type { Hemispheres } from '@/lib/coordBoxes'
 
 /**
  * Which coordinate format the crew reads in.
@@ -24,13 +25,24 @@ export const COORD_FORMATS: { id: CoordFormat; label: string; hint: string }[] =
 interface CoordFormatState {
   format: CoordFormat
   setFormat: (f: CoordFormat) => void
+  /**
+   * Which hemispheres this phone was last in: what the N/S and E/W buttons
+   * start on. Null until it has had a fix, and then neither is pressed.
+   */
+  side: Hemispheres | null
+  setSide: (side: Hemispheres) => void
 }
 
 export const useCoordFormat = create<CoordFormatState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       format: 'ddm',
       setFormat: (format) => set({ format }),
+      side: null,
+      setSide: (side) => {
+        const now = get().side
+        if (now?.lat !== side.lat || now?.lon !== side.lon) set({ side })
+      },
     }),
     {
       name: 'navmate.coordformat.v1',

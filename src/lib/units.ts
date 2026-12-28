@@ -223,3 +223,13 @@ export function formatAccuracy(
   if (metres == null || !Number.isFinite(metres)) return '—'
   return `±${Math.round(altitudeIn(metres, unit))} ${unit === 'ft' ? 'ft' : 'm'}`
 }
+
+/** What to say about a GPS fix that is not good enough to pass without a word. */
+export function roughFixText(
+  accuracyM: number | null | undefined,
+  unit: AltitudeUnit,
+): string {
+  return accuracyM == null || !Number.isFinite(accuracyM)
+    ? 'This phone did not say how good its position is. Check it before you use it.'
+    : `Rough GPS position: ${formatAccuracy(accuracyM, unit)}. Try again in the open, or keep it.`
+}

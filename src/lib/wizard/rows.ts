@@ -186,6 +186,12 @@ export function wizardIncidentFromAnswers(
     lat = (bounds.north + bounds.south) / 2
     lng = (bounds.east + bounds.west) / 2
   }
+  // A number no place on earth has is not sent: the incident would be refused
+  // whole, or filed in the wrong place.
+  if (!onEarth(lat, lng)) {
+    lat = null
+    lng = null
+  }
   const incidentTime = assembleWizardDateTime(fd.incidentDate, fd.incidentTimeHour, fd.incidentTimeMinute) || validIsoOrNull(fd.incidentTime)
   const lastSeenTime = assembleWizardDateTime(fd.lastSeenDate, fd.lastSeenTimeHour, fd.lastSeenTimeMinute) || validIsoOrNull(fd.lastSeenTime)
   const reportedTime = assembleWizardDateTime(fd.reportedDate, fd.reportedTimeHour, fd.reportedTimeMinute) || validIsoOrNull(fd.reportedTime)
@@ -291,6 +297,8 @@ export function incidentDetails(incident: Answers): Row {
 }
 
 const bool = (v: unknown) => (v === true ? true : v === false ? false : null)
+const onEarth = (lat: number | null, lng: number | null) =>
+  lat != null && lng != null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180
 const finiteOrNull = (v: unknown) => (Number.isFinite(parseFloat(s(v))) ? parseFloat(s(v)) : null)
 
 /** RescueGPS toDbIncident: the incidents row (without created_by / join / organisation). */

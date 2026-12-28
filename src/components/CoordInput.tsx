@@ -1,19 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
+import { toDD, toDDM, toDMS, toUSNG, type Axis } from '@/lib/coords'
 import {
-  ddmParts,
-  dmsParts,
-  parseCoord,
-  toDD,
-  toDDM,
-  toDMS,
-  toUSNG,
-  type Axis,
-} from '@/lib/coords'
+  explodeCoord,
+  hasText,
+  hemispheresAt,
+  needsHemisphere,
+  readBoxes,
+  type Boxes,
+} from '@/lib/coordBoxes'
+import { farAwayNM, farAwayText } from '@/lib/positionCheck'
 import {
   COORD_FORMATS,
   useCoordFormat,
   type CoordFormat,
 } from '@/store/useCoordFormat'
+import { useTracker } from '@/store/useTracker'
 import { Button, Input, Segmented } from '@/components/ui'
 
 /**
@@ -34,22 +35,15 @@ import { Button, Input, Segmented } from '@/components/ui'
  * invites "-94.8 W", which means two contradictory things and which the parser
  * rightly refuses.
  *
+ * The hemisphere buttons start on the side of the world this phone is on. When
+ * it has never known where it is, neither is pressed and the position is not
+ * complete until the crew presses one: a default would save a Gulf Coast
+ * position in Asia without a word.
+ *
  * Validity is shown per axis as you type. Everywhere else in this app a bad
  * coordinate was only discovered on save, as a toast, after the crew had
  * already moved on.
  */
-
-interface Boxes {
-  /** Degrees for every format; the whole signed value in DD. */
-  a: string
-  /** Minutes, where the format has them. */
-  b: string
-  /** Seconds, in DMS only. */
-  c: string
-  hemi: string
-}
-
-const EMPTY: Boxes = { a: '', b: '', c: '', hemi: '' }
 
 const HEMIS: Record<Axis, { id: string; label: string }[]> = {
   lat: [
@@ -60,32 +54,6 @@ const HEMIS: Record<Axis, { id: string; label: string }[]> = {
     { id: 'E', label: 'E' },
     { id: 'W', label: 'W' },
   ],
-}
-
-/** The boxes joined into something `parseCoord` understands. */
-function compose(b: Boxes, format: CoordFormat): string {
-  if (format === 'dd') return b.a.trim()
-  if (b.a.trim() === '') return ''
-  const parts = format === 'ddm' ? [b.a, b.b] : [b.a, b.b, b.c]
-  return parts.map((p) => p.trim()).filter((p) => p !== '').join(' ') + ' ' + b.hemi
-}
-
-/** The boxes a value fills, in the format being shown. */
-function explode(dd: number, axis: Axis, format: CoordFormat): Boxes {
-  if (!Number.isFinite(dd)) {
-    return { ...EMPTY, hemi: HEMIS[axis][0].id }
-  }
-  if (format === 'dd') {
-    return { ...EMPTY, a: toDD(dd), hemi: HEMIS[axis][0].id }
-  }
-  if (format === 'ddm') {
-    const p = ddmParts(dd, axis)
-    if (!p) return { ...EMPTY, hemi: HEMIS[axis][0].id }
-    return { a: String(p.deg), b: p.min.toFixed(3), c: '', hemi: p.hemi }
-  }
-  const p = dmsParts(dd, axis)
-  if (!p) return { ...EMPTY, hemi: HEMIS[axis][0].id }
-  return { a: String(p.deg), b: String(p.min), c: p.sec.toFixed(1), hemi: p.hemi }
 }
 
 export function CoordInput({
@@ -100,7 +68,8 @@ export function CoordInput({
 }: {
   /** Decimal degrees. NaN on an axis means "not set". */
   value: { lat: number; lon: number }
-  onChange: (v: { lat: number; lon: number }) => void
+  /** `typed` is true while there is anything in the boxes, complete or not. */
+  onChange: (v: { lat: number; lon: number }, typed: boolean) => void
   /** What this position is, for screen readers: 'Destination', 'LKP', … */
   label: string
   /** Renders a one-tap fill from the current GPS fix when given. */
@@ -114,10 +83,18 @@ export function CoordInput({
 }) {
   const format = useCoordFormat((s) => s.format)
   const setFormat = useCoordFormat((s) => s.setFormat)
+  const fix = useTracker((s) => s.fix)
+  const lastSide = useCoordFormat((s) => s.side)
+  const setSide = useCoordFormat((s) => s.setSide)
+  const near = hemispheresAt(fix) ?? lastSide
+  useEffect(() => {
+    const now = hemispheresAt(fix)
+    if (now) setSide(now)
+  }, [fix, setSide])
 
   const [boxes, setBoxes] = useState<{ lat: Boxes; lon: Boxes }>(() => ({
-    lat: explode(value.lat, 'lat', format),
-    lon: explode(value.lon, 'lon', format),
+    lat: explodeCoord(value.lat, 'lat', format),
+    lon: explodeCoord(value.lon, 'lon', format),
   }))
   /** Which axes have been typed in — an untouched empty box is not an error. */
   const [touched, setTouched] = useState({ lat: false, lon: false })
@@ -137,31 +114,35 @@ export function CoordInput({
     emitted.current = value
     shownFormat.current = format
     setBoxes({
-      lat: explode(value.lat, 'lat', format),
-      lon: explode(value.lon, 'lon', format),
+      lat: explodeCoord(value.lat, 'lat', format),
+      lon: explodeCoord(value.lon, 'lon', format),
     })
     if (foreign) setTouched({ lat: false, lon: false })
   }, [value, format])
 
+  /** The boxes as shown: an axis nobody has typed in starts on this phone's side. */
+  const shown = (axis: Axis): Boxes =>
+    boxes[axis].hemi || touched[axis] || !near ? boxes[axis] : { ...boxes[axis], hemi: near[axis] }
+
   function edit(axis: Axis, patch: Partial<Boxes>) {
-    const next = { ...boxes, [axis]: { ...boxes[axis], ...patch } }
+    const next = { ...boxes, [axis]: { ...shown(axis), ...patch } }
     setBoxes(next)
     setTouched((t) => ({ ...t, [axis]: true }))
     const out = {
-      lat: parseCoord(compose(next.lat, format), 'lat'),
-      lon: parseCoord(compose(next.lon, format), 'lon'),
+      lat: readBoxes(next.lat, 'lat', format),
+      lon: readBoxes(next.lon, 'lon', format),
     }
     emitted.current = out
-    onChange(out)
+    onChange(out, hasText(next.lat, format) || hasText(next.lon, format))
   }
 
-  const invalid = (axis: Axis): boolean => {
-    if (!touched[axis]) return false
-    if (compose(boxes[axis], format).trim() === '') return false
-    return !Number.isFinite(axis === 'lat' ? value.lat : value.lon)
-  }
+  const invalid = (axis: Axis): boolean =>
+    touched[axis] &&
+    hasText(boxes[axis], format) &&
+    !Number.isFinite(axis === 'lat' ? value.lat : value.lon)
 
   const both = Number.isFinite(value.lat) && Number.isFinite(value.lon)
+  const farNM = both ? farAwayNM(value, fix) : null
 
   return (
     <div className="space-y-2">
@@ -174,7 +155,7 @@ export function CoordInput({
 
       <AxisRow
         axis="lat"
-        boxes={boxes.lat}
+        boxes={shown('lat')}
         format={format}
         label={label}
         invalid={invalid('lat')}
@@ -182,7 +163,7 @@ export function CoordInput({
       />
       <AxisRow
         axis="lon"
-        boxes={boxes.lon}
+        boxes={shown('lon')}
         format={format}
         label={label}
         invalid={invalid('lon')}
@@ -219,6 +200,12 @@ export function CoordInput({
             </div>
           ) : null}
         </div>
+      ) : null}
+
+      {farNM !== null ? (
+        <p role="alert" className="rounded-xl bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+          {farAwayText(farNM)}
+        </p>
       ) : null}
 
       {onUseFix || onPickOnMap ? (
@@ -328,8 +315,9 @@ function AxisRow({
       </div>
       {invalid ? (
         <p className="mt-1 text-xs text-red-300">
-          That is not a {name.toLowerCase()} this app will guess at — check the{' '}
-          {format === 'dd' ? 'number' : 'degrees and minutes'}.
+          {needsHemisphere(b, format)
+            ? `Press ${axis === 'lat' ? 'N or S' : 'E or W'} to finish the ${name.toLowerCase()}.`
+            : `This is not a ${name.toLowerCase()}. Check the ${format === 'dd' ? 'number' : 'degrees and minutes'}.`}
         </p>
       ) : null}
     </div>

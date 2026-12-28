@@ -18,6 +18,8 @@ import { useWaypointView } from '@/store/useWaypointView'
 import { WaypointPhoto } from '@/components/WaypointPhoto'
 import { Button, Card, EmptyState, Input, Label, Spinner } from '@/components/ui'
 import { CoordInput } from '@/components/CoordInput'
+import { confirmFar } from '@/lib/positionCheck'
+import { sayFixLoaded } from '@/lib/sayFix'
 import { SatelliteMap } from '@/components/SatelliteMap'
 import type { Waypoint } from '@/lib/types'
 
@@ -90,6 +92,7 @@ export function WaypointsTab() {
       toast('Enter a valid latitude and longitude', 'error')
       return
     }
+    if (!confirmFar(pos, useTracker.getState().fix)) return
     setSaving(true)
     try {
       const created = await create(
@@ -159,7 +162,7 @@ export function WaypointsTab() {
               }
               setPicking(false)
               setPos({ lat: f.lat, lon: f.lon })
-              toast('Location loaded', 'success')
+              sayFixLoaded(f)
             }}
             onPickOnMap={() => setPicking((p) => !p)}
             picking={picking}
@@ -341,6 +344,8 @@ function WaypointCard({
       toast('Enter a valid latitude and longitude', 'error')
       return
     }
+    const moved = toDD(lat) !== toDD(w.lat) || toDD(lon) !== toDD(w.lon)
+    if (moved && !confirmFar(draft, fix)) return
     const name = draft.name.trim() || 'Waypoint'
     const note = draft.note.trim()
     setEditing(false)

@@ -5,6 +5,7 @@ import { useWaypoints } from '@/store/useWaypoints'
 import { useOnline } from '@/hooks/useOnline'
 import { toast } from '@/store/useToast'
 import { toDD } from '@/lib/coords'
+import { describeFix } from '@/lib/sayFix'
 import { WaypointPhoto } from '@/components/WaypointPhoto'
 import { Sheet } from '@/components/Sheet'
 import { Button, Input, Label, Spinner } from '@/components/ui'
@@ -37,6 +38,8 @@ export function StampWaypoint() {
   const [name, setName] = useState('')
   const [note, setNote] = useState('')
   const [uploading, setUploading] = useState(false)
+  /** Why this stamp may be off, when the fix was poor. */
+  const [rough, setRough] = useState<string | null>(null)
   const cameraRef = useRef<HTMLInputElement>(null)
   const libraryRef = useRef<HTMLInputElement>(null)
 
@@ -74,11 +77,14 @@ export function StampWaypoint() {
         toast(useTracker.getState().error ?? 'No GPS fix', 'error')
         return
       }
+      const quality = describeFix(fix)
       const created = await create({
         name: defaultName(),
         lat: fix.lat,
         lon: fix.lon,
-        note: '',
+        // In the note, where everyone who opens the waypoint sees it: there is
+        // no column for how good the fix was.
+        note: quality.note,
         team_id: activeTeamId,
       })
       if (!created) {
@@ -87,7 +93,8 @@ export function StampWaypoint() {
       }
       setStamped(created)
       setName(created.name)
-      setNote('')
+      setNote(created.note)
+      setRough(quality.ok ? null : quality.text)
       toast(
         online ? 'Position stamped' : 'Stamped offline — will sync later',
         'success',
@@ -163,6 +170,11 @@ export function StampWaypoint() {
           <p className="tnum mb-2 text-sm text-slate-300">
             {toDD(stamped.lat)}, {toDD(stamped.lon)}
           </p>
+          {rough ? (
+            <p className="mb-2 rounded-xl bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+              {rough} The waypoint is saved, with this in its note.
+            </p>
+          ) : null}
 
           <Input
             value={name}

@@ -101,6 +101,8 @@ export interface CluePayload {
   description?: string
   /** A photograph in the `waypoint-photos` bucket, `<user>/<record id>/…`. */
   photo_path?: string | null
+  /** How good the GPS fix was, metres. Null: the phone did not say. */
+  accuracy_m?: number | null
   clue_type:
     | 'debris'
     | 'clothing'
@@ -125,8 +127,8 @@ export interface DriftSample {
 
 export interface DriftMarkerPayload {
   marker_type: 'orange' | 'smoke' | 'dye' | 'debris' | 'custom'
-  deploy: { lat: number; lon: number; time: string }
-  retrieve?: { lat: number; lon: number; time: string }
+  deploy: { lat: number; lon: number; time: string; accuracy_m?: number | null }
+  retrieve?: { lat: number; lon: number; time: string; accuracy_m?: number | null }
   /** Derived at retrieve time. Direction of movement, degrees true. */
   set_deg?: number
   drift_kts?: number

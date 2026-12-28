@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useCatchPoints } from '@/store/useCatchPoints'
 import { useTracker } from '@/store/useTracker'
+import { withAccuracy } from '@/lib/positionCheck'
 import { useOnline } from '@/hooks/useOnline'
 import { useFieldIdentity, useIncidentCatchPoints } from '@/hooks/useIncidentFeeds'
 import { toast } from '@/store/useToast'
@@ -37,7 +38,12 @@ export function CatchPointsCard() {
         toast('No GPS fix — a catch point needs a position', 'error')
         return
       }
-      const created = await report(incidentId, { kind, lat: fix.lat, lon: fix.lon, notes })
+      const created = await report(incidentId, {
+        kind,
+        lat: fix.lat,
+        lon: fix.lon,
+        notes: withAccuracy(notes, fix.accuracy, useTracker.getState().gateM),
+      })
       if (!created) {
         toast('Could not add the catch point', 'error')
         return

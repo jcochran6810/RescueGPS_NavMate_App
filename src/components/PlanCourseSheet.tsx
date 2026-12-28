@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Sheet } from '@/components/Sheet'
 import { CoordInput } from '@/components/CoordInput'
+import { confirmFar } from '@/lib/positionCheck'
+import { useTracker } from '@/store/useTracker'
 import { Button } from '@/components/ui'
 import { canCreate, endLabel, type PickMethod, type PlanPlace } from '@/lib/planCourse'
 import { formatPlace } from '@/lib/placeText'
@@ -168,7 +170,9 @@ export function PlanCourseSheet({
             <Button
               variant="primary"
               disabled={!Number.isFinite(draft.lat) || !Number.isFinite(draft.lon)}
-              onClick={() => dispatch({ type: 'coords', lat: draft.lat, lon: draft.lon })}
+              onClick={() => {
+                if (confirmFar(draft, useTracker.getState().fix)) dispatch({ type: 'coords', lat: draft.lat, lon: draft.lon })
+              }}
             >
               Use this position
             </Button>

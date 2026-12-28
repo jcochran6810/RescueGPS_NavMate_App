@@ -13,7 +13,8 @@ import { describe, expect, it } from 'vitest'
 import fixtures from './wizardContract.fixtures.json'
 import schema from './wizardSchema.json'
 import { wizardRowsFromAnswers, type Answers } from './rows'
-import { initialAnswers, missingAnswers, stepsFor, withPosition, fieldsFor } from './answers'
+import { initialAnswers, missingAnswers, stepsFor, withPosition, withTypedPosition, typedPosition, fieldsFor } from './answers'
+import { EMPTY_BOXES, readBoxes } from '@/lib/coordBoxes'
 
 type Case = (typeof fixtures.cases)[number]
 
@@ -58,6 +59,40 @@ describe('the wizard on this phone', () => {
     const rows = wizardRowsFromAnswers({ ...a, incidentType: 'missing_person_piw' }, { incidentNumber: 'INC-1', clientId: 'c' })
     expect(rows.incident.lkp_lat).toBe(29.703538)
     expect(rows.incident.lkp_lng).toBe(-95.016261)
+  })
+
+  it('a longitude typed key by key arrives as typed, and is not a position until it is finished', () => {
+    const rowOf = (x: ReturnType<typeof initialAnswers>) => wizardRowsFromAnswers(x, { incidentNumber: 'INC-1', clientId: 'c' }).incident
+    for (const field of fieldsFor('position').filter((f) => f.kind === 'position').concat(
+      { key: 'departure', label: '', kind: 'position', lat: 'departureLat', lng: 'departureLng' },
+    )) {
+      let a: ReturnType<typeof initialAnswers> = { ...initialAnswers(), incidentType: 'missing_person_piw' }
+      const lat = readBoxes({ ...EMPTY_BOXES, a: '29.3052' }, 'lat', 'dd')
+      let typed = ''
+      for (const key of '-94.8123') {
+        typed += key
+        a = withTypedPosition(a, field, { lat, lon: readBoxes({ ...EMPTY_BOXES, a: typed }, 'lon', 'dd') })
+      }
+      expect(typedPosition(a, field)).toEqual({ lat: 29.3052, lon: -94.8123 })
+      if (field.lat === 'lkpLat') expect([rowOf(a).lkp_lat, rowOf(a).lkp_lng]).toEqual([29.3052, -94.8123])
+      // One key too many: no position at all, never the last number that parsed.
+      a = withTypedPosition(a, field, { lat, lon: readBoxes({ ...EMPTY_BOXES, a: typed + '-' }, 'lon', 'dd') })
+      a = withTypedPosition(a, field, { lat, lon: readBoxes({ ...EMPTY_BOXES, a: '-948123' }, 'lon', 'dd') })
+      expect(typedPosition(a, field)).toEqual({ lat: NaN, lon: NaN })
+      if (field.lat === 'lkpLat') expect([rowOf(a).lkp_lat, rowOf(a).lkp_lng]).toEqual([null, null])
+    }
+  })
+
+  it('never sends a number no place on earth has', () => {
+    const base = { ...initialAnswers(), incidentType: 'missing_person_piw' }
+    for (const bad of [
+      { lkpLat: '29', lkpLng: '9448.7' },
+      { lkpLatDeg: '29', lkpLngDeg: '948123' },
+      { lkpLat: '29.3', lkpLng: '' },
+    ]) {
+      const { incident } = wizardRowsFromAnswers({ ...base, ...bad }, { incidentNumber: 'INC-1', clientId: 'c' })
+      expect([incident.lkp_lat, incident.lkp_lng]).toEqual([null, null])
+    }
   })
 
   it('opens with only a type: nothing invented, everything required listed as missing', () => {

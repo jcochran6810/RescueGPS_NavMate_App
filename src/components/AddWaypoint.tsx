@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Sheet } from '@/components/Sheet'
 import { CoordInput } from '@/components/CoordInput'
+import { confirmFar } from '@/lib/positionCheck'
+import { sayFixLoaded } from '@/lib/sayFix'
 import { SatelliteMap } from '@/components/SatelliteMap'
 import { Button, Input, Label } from '@/components/ui'
 import { useWaypoints } from '@/store/useWaypoints'
@@ -122,7 +124,7 @@ export function AddWaypointSheet({
   const ready = Number.isFinite(pos.lat) && Number.isFinite(pos.lon)
 
   async function save() {
-    if (!ready || saving) return
+    if (!ready || saving || !confirmFar(pos, useTracker.getState().fix)) return
     setSaving(true)
     const created = await create({
       name: name.trim() || `Waypoint ${scoped.length + 1}`,
@@ -164,7 +166,7 @@ export function AddWaypointSheet({
             }
             setPicking(false)
             setPos({ lat: f.lat, lon: f.lon })
-            toast('Location loaded', 'success')
+            sayFixLoaded(f)
           }}
           onPickOnMap={() => setPicking((p) => !p)}
           picking={picking}

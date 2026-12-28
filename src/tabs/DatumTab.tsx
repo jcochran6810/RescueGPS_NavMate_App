@@ -15,6 +15,8 @@ import { canUpdateIncident, recordsForSearch } from '@/lib/incident'
 import { useAuth } from '@/store/useAuth'
 import { toDD, toDMS } from '@/lib/coords'
 import { CoordInput } from '@/components/CoordInput'
+import { confirmFar, fixErrorNM } from '@/lib/positionCheck'
+import { describeFix, sayFixLoaded } from '@/lib/sayFix'
 import { TEMP_SUFFIX, tempIn, tempToCelsius } from '@/lib/units'
 import { useUnits } from '@/store/useUnits'
 import { SatelliteMap } from '@/components/SatelliteMap'
@@ -47,6 +49,7 @@ import type {
   DriftMarkerPayload,
   DriftSample,
   EnvironmentPayload,
+  Fix,
   LkpPayload,
   SarRecord,
 } from '@/lib/types'
@@ -284,9 +287,10 @@ export function DatumTab({
                 return
               }
               const time = new Date(fix.timestamp).toISOString()
+              const quality = describeFix(fix)
               const payload: DriftMarkerPayload = {
                 marker_type: markerType,
-                deploy: { lat: fix.lat, lon: fix.lon, time },
+                deploy: { lat: fix.lat, lon: fix.lon, time, accuracy_m: fix.accuracy },
               }
               const created = await createRecord({
                 kind: 'drift_marker',
@@ -299,8 +303,10 @@ export function DatumTab({
                 incident_id: incident?.id ?? null,
               })
               toast(
-                created ? 'Marker deployed — position logged' : 'Could not log the marker',
-                created ? 'success' : 'error',
+                created
+                  ? 'Marker deployed, position logged' + (quality.ok ? '' : `. ${quality.text}`)
+                  : 'Could not log the marker',
+                created ? (quality.ok ? 'success' : 'info') : 'error',
               )
             }}
             onRetrieve={async (marker) => {
@@ -329,6 +335,7 @@ export function DatumTab({
                     lat: fix.lat,
                     lon: fix.lon,
                     time: new Date(fix.timestamp).toISOString(),
+                    accuracy_m: fix.accuracy,
                   },
                   set_deg: obs.setDeg,
                   drift_kts: obs.driftKts,
@@ -441,7 +448,9 @@ export function DatumTab({
             const payload: CluePayload = {
               clue_type: clueType,
               ...(note ? { description: note } : {}),
+              ...(fix ? { accuracy_m: fix.accuracy } : {}),
             }
+            const quality = fix ? describeFix(fix) : null
             const created = await createRecord({
               kind: 'clue',
               lat: fix?.lat ?? null,
@@ -465,7 +474,7 @@ export function DatumTab({
             toast(
               created
                 ? (fix
-                    ? 'Clue logged with position'
+                    ? 'Clue logged with position' + (quality?.ok ? '' : ` (${quality?.note})`)
                     : 'Clue logged — no GPS fix, position blank') + photoNote
                 : 'Could not log the clue',
               created ? 'success' : 'error',
@@ -519,7 +528,7 @@ function LkpCard({
     payload: LkpPayload
     note: string
   }) => Promise<void>
-  takeFix: () => Promise<{ lat: number; lon: number } | null>
+  takeFix: () => Promise<Fix | null>
 }) {
   const [editing, setEditing] = useState(false)
   const [pos, setPos] = useState({ lat: NaN, lon: NaN })
@@ -546,6 +555,7 @@ function LkpCard({
       toast('Enter a valid last known position', 'error')
       return
     }
+    if (!confirmFar(pos, useTracker.getState().fix)) return
     const at = new Date(time)
     if (Number.isNaN(at.getTime())) {
       toast('Enter the time the victim was last seen', 'error')
@@ -650,7 +660,8 @@ function LkpCard({
               }
               setPos({ lat: fix.lat, lon: fix.lon })
               setSource('gps')
-              setErrorNM(String(LKP_ERROR_NM.gps))
+              setErrorNM(String(fixErrorNM(fix.accuracy)))
+              sayFixLoaded(fix)
               setPicking(false)
             }}
             pickLabel="Choose on map"

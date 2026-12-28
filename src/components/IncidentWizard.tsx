@@ -1,9 +1,12 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Sheet } from '@/components/Sheet'
 import { Button, Field } from '@/components/ui'
+import { CoordInput } from '@/components/CoordInput'
 import { useTracker } from '@/store/useTracker'
 import { useUnits } from '@/store/useUnits'
 import { formatAccuracy } from '@/lib/units'
+import { confirmFar } from '@/lib/positionCheck'
+import { sayFixLoaded } from '@/lib/sayFix'
 import { toast } from '@/store/useToast'
 import type { Answers } from '@/lib/wizard/rows'
 import {
@@ -15,7 +18,8 @@ import {
   missingAnswers,
   optionsFor,
   stepsFor,
-  withPosition,
+  typedPosition,
+  withTypedPosition,
   type MissingAnswer,
   type WizardField,
 } from '@/lib/wizard/answers'
@@ -28,9 +32,10 @@ import {
  * in its place, and command reopens the same wizard there to fill in what the
  * crew could not.
  *
- * Nothing blocks. A crew is often told half the story at the moment the
- * search starts, so each step shows what is still missing and carries on;
- * the summary lists it all before the incident opens.
+ * Nothing missing blocks. A crew is often told half the story at the moment
+ * the search starts, so each step shows what is still missing and carries on;
+ * the summary lists it all before the incident opens. The one thing that does
+ * is a position left half typed: moving on would drop it without a word.
  *
  * The answers live with the caller, so dismissing the sheet (a stray tap on
  * the backdrop) keeps them for when it is opened again.
@@ -60,6 +65,24 @@ export function IncidentWizard({
 
   const set = (patch: Answers) => onChange({ ...answers, ...patch })
 
+  /** Positions on this step with something typed that is not a position yet. */
+  const [unfinished, setUnfinished] = useState<string[]>([])
+  const setUnfinishedField = (f: string, on: boolean) =>
+    setUnfinished((u) => (on ? [...u.filter((x) => x !== f), f] : u.filter((x) => x !== f)))
+  const stuck = fieldsFor(step.id).some(
+    (f) => f.kind === 'position' && unfinished.includes(f.lat!) && fieldShown(answers, f),
+  )
+  const go = (to: number) => {
+    if (stuck) {
+      toast('Finish the position, or press Clear this position.', 'error')
+      return
+    }
+    const here = useTracker.getState().fix
+    const places = fieldsFor(step.id).filter((f) => f.kind === 'position' && fieldShown(answers, f))
+    if (to > at && !places.every((f) => confirmFar(typedPosition(answers, f), here))) return
+    setIndex(to)
+  }
+
   return (
     <Sheet label="New search incident" onDismiss={onDismiss}>
       <div className="mb-3 flex items-center justify-between gap-2">
@@ -88,7 +111,7 @@ export function IncidentWizard({
           fieldsFor(step.id)
             .filter((f) => fieldShown(answers, f))
             .map((f, i) => (
-              <FieldInput key={`${f.key}-${i}`} field={f} answers={answers} onChange={onChange} />
+              <FieldInput key={`${f.key}-${i}`} field={f} answers={answers} onChange={onChange} onUnfinished={setUnfinishedField} />
             ))
         )}
         {step.id === 'password' && (
@@ -107,7 +130,7 @@ export function IncidentWizard({
 
       <div className="safe-bottom sticky bottom-0 -mx-4 flex gap-2 border-t border-white/10 bg-navy-900 px-4 py-3">
         {at > 0 ? (
-          <Button onClick={() => setIndex(at - 1)} disabled={busy}>Back</Button>
+          <Button onClick={() => go(at - 1)} disabled={busy}>Back</Button>
         ) : (
           <Button variant="ghost" onClick={onDiscard} disabled={busy}>Discard</Button>
         )}
@@ -119,7 +142,7 @@ export function IncidentWizard({
           <Button
             variant="primary"
             className="flex-1"
-            onClick={() => setIndex(at + 1)}
+            onClick={() => go(at + 1)}
             disabled={busy || !answers.incidentType}
           >
             Next
@@ -181,10 +204,12 @@ function FieldInput({
   field,
   answers,
   onChange,
+  onUnfinished = () => {},
 }: {
   field: WizardField
   answers: Answers
   onChange: (next: Answers) => void
+  onUnfinished?: (field: string, unfinished: boolean) => void
 }) {
   const set = (patch: Answers) => onChange({ ...answers, ...patch })
   const k = field.key
@@ -211,7 +236,7 @@ function FieldInput({
         </Labelled>
       )
     case 'position':
-      return <PositionInput field={field} answers={answers} onChange={onChange} />
+      return <PositionInput field={field} answers={answers} onChange={onChange} onUnfinished={onUnfinished} />
     case 'select':
       return (
         <Labelled label={field.label}>
@@ -347,44 +372,75 @@ function FieldInput({
   }
 }
 
-/** A position: typed in decimal degrees, or this phone's GPS fix. */
-function PositionInput({ field, answers, onChange }: { field: WizardField; answers: Answers; onChange: (next: Answers) => void }) {
+/** A position: typed in the crew's own format, or this phone's GPS fix. */
+function PositionInput({
+  field,
+  answers,
+  onChange,
+  onUnfinished,
+}: {
+  field: WizardField
+  answers: Answers
+  onChange: (next: Answers) => void
+  onUnfinished: (field: string, unfinished: boolean) => void
+}) {
   const fix = useTracker((s) => s.fix)
-  const lat = str(answers[field.lat!])
-  const lng = str(answers[field.lng!])
-  const setTyped = (la: string, ln: string) => {
-    const a = parseFloat(la)
-    const b = parseFloat(ln)
-    if (Number.isFinite(a) && Number.isFinite(b) && Math.abs(a) <= 90 && Math.abs(b) <= 180) {
-      onChange(withPosition(answers, field, a, b))
-    } else {
-      // Keep what is being typed; it becomes a position once both parse.
-      onChange({ ...answers, [field.lat!]: la, [field.lng!]: ln })
-    }
+  const once = useTracker((s) => s.once)
+  const altitudeUnit = useUnits((s) => s.altitude)
+  // What the boxes say, held here as well: the answers keep only a finished
+  // position, and handing the boxes their own half-typed one back would wipe it.
+  const [pos, setPos] = useState(() => typedPosition(answers, field))
+  const [typed, setTyped] = useState(() => Number.isFinite(pos.lat))
+  /** Bumped to empty the boxes. */
+  const [round, setRound] = useState(0)
+  const key = field.lat!
+
+  function put(p: { lat: number; lon: number }, hasText: boolean) {
+    setPos(p)
+    setTyped(hasText)
+    onChange(withTypedPosition(answers, field, p))
+    onUnfinished(key, hasText && !(Number.isFinite(p.lat) && Number.isFinite(p.lon)))
   }
+
+  async function useFix() {
+    const f = await once()
+    if (!f) {
+      toast('No GPS fix yet. Type the position, or try again in a moment.', 'error')
+      return
+    }
+    const next = withTypedPosition(answers, field, f)
+    // Where the crew is standing: say so, unless a source was given.
+    if (key === 'lkpLat' && !next.positionSource) next.positionSource = 'gps_device'
+    setPos({ lat: f.lat, lon: f.lon })
+    setTyped(true)
+    onChange(next)
+    onUnfinished(key, false)
+    sayFixLoaded(f)
+  }
+
   return (
     <div className="space-y-1">
       <span className="block text-xs font-semibold text-slate-300">{field.label}</span>
-      <div className="flex gap-2">
-        <input aria-label="Latitude" inputMode="decimal" placeholder="Lat e.g. 29.7035" value={lat} onChange={(e) => setTyped(e.target.value, lng)} className={inputClass} />
-        <input aria-label="Longitude" inputMode="decimal" placeholder="Lon e.g. -95.0163" value={lng} onChange={(e) => setTyped(lat, e.target.value)} className={inputClass} />
-      </div>
-      <button
-        type="button"
-        onClick={() => {
-          if (!fix) {
-            toast('No GPS fix yet — type the position or try again in a moment', 'error')
-            return
-          }
-          const next = withPosition(answers, field, fix.lat, fix.lon)
-          // Where the crew is standing: say so, unless a source was given.
-          if (field.lat === 'lkpLat' && !next.positionSource) next.positionSource = 'gps_device'
-          onChange(next)
-        }}
-        className="min-h-9 rounded-lg border border-white/10 px-3 text-xs text-slate-200 hover:bg-white/5"
-      >
-        Use my GPS position{fix?.accuracy != null ? ` (${formatAccuracy(fix.accuracy, useUnits.getState().altitude)})` : ''}
-      </button>
+      <CoordInput
+        key={round}
+        label={field.label}
+        value={pos}
+        onChange={put}
+        onUseFix={() => void useFix()}
+        fixLabel={`Use my GPS position${fix?.accuracy != null ? ` (${formatAccuracy(fix.accuracy, altitudeUnit)})` : ''}`}
+      />
+      {typed ? (
+        <Button
+          variant="ghost"
+          className="w-full"
+          onClick={() => {
+            put({ lat: NaN, lon: NaN }, false)
+            setRound((r) => r + 1)
+          }}
+        >
+          Clear this position
+        </Button>
+      ) : null}
     </div>
   )
 }

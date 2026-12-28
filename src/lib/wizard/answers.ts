@@ -199,3 +199,18 @@ export function missingAnswers(fd: Answers): MissingAnswer[] {
   }
   return out
 }
+
+/**
+ * Take in one step of typing a position. Until both boxes say a position there
+ * is none: a half-typed longitude used to leave the last number that parsed
+ * behind it, so "-94.8123" was sent to command as -94.
+ */
+export function withTypedPosition(fd: Answers, field: WizardField, p: { lat: number; lon: number }): Answers {
+  return withPosition(fd, field, Number.isFinite(p.lat) ? p.lat : null, Number.isFinite(p.lon) ? p.lon : null)
+}
+
+/** The position in the answers, NaN where there is none. */
+export function typedPosition(fd: Answers, field: WizardField): { lat: number; lon: number } {
+  const n = (v: unknown) => (v === '' || v == null ? NaN : Number(v))
+  return { lat: n(fd[field.lat!]), lon: n(fd[field.lng!]) }
+}

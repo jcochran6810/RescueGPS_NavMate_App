@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useHazards } from '@/store/useHazards'
 import { useTracker } from '@/store/useTracker'
+import { withAccuracy } from '@/lib/positionCheck'
 import { useOnline } from '@/hooks/useOnline'
 import { useNow } from '@/hooks/useNow'
 import { useFieldIdentity, useIncidentHazards } from '@/hooks/useIncidentFeeds'
@@ -58,7 +59,9 @@ export function HazardsCard() {
         severity,
         lat: fix.lat,
         lon: fix.lon,
-        description,
+        // The table has no column for it, and command must know that a
+        // hazard may be a mile from where it is drawn.
+        description: withAccuracy(description, fix.accuracy, useTracker.getState().gateM),
       })
       if (!created) {
         toast('Could not report the hazard', 'error')
