@@ -3,6 +3,7 @@ import { useSavedBy } from '@/hooks/useWaypointsHere'
 import { Sheet } from '@/components/Sheet'
 import { Button, Label } from '@/components/ui'
 import { WaypointPhoto } from '@/components/WaypointPhoto'
+import { waypointPhotos } from '@/lib/photoExport'
 import { useWaypoints } from '@/store/useWaypoints'
 import { useWaypointView } from '@/store/useWaypointView'
 import { useTeams } from '@/store/useTeams'
@@ -91,8 +92,8 @@ export function WaypointSheet() {
 
       {w.photos.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-2">
-          {w.photos.map((p) => (
-            <WaypointPhoto key={p} path={p} />
+          {waypointPhotos(w).map((p) => (
+            <WaypointPhoto key={p.path} path={p.path} save={p} />
           ))}
         </div>
       )}

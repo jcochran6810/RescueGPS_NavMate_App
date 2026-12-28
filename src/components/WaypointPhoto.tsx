@@ -1,8 +1,14 @@
 import { useEffect, useState } from 'react'
+import type { PhotoToSave } from '@/lib/photoExport'
+import { savePhoto } from '@/store/savePhotos'
 import { useWaypoints } from '@/store/useWaypoints'
 
-/** Photos live in a private bucket, so each thumbnail needs a signed URL. */
-export function WaypointPhoto({ path }: { path: string }) {
+/**
+ * Photos live in a private bucket, so each thumbnail needs a signed URL.
+ * With `save`, a button under it saves the photo with its place and time.
+ */
+export function WaypointPhoto({ path, save }: { path: string; save?: PhotoToSave }) {
+  const [saving, setSaving] = useState(false)
   const photoUrl = useWaypoints((s) => s.photoUrl)
   const [url, setUrl] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
@@ -40,14 +46,31 @@ export function WaypointPhoto({ path }: { path: string }) {
     return <div className="size-16 animate-pulse rounded-lg bg-white/5" />
   }
 
-  return (
+  const picture = (
     <a href={url} target="_blank" rel="noreferrer">
       <img
         src={url}
-        alt="Waypoint photo"
+        alt={save ? `Photo of ${save.title}` : 'Waypoint photo'}
         loading="lazy"
         className="size-16 rounded-lg border border-white/10 object-cover"
       />
     </a>
+  )
+  if (!save) return picture
+  return (
+    <div className="w-16">
+      {picture}
+      <button
+        disabled={saving}
+        aria-label={`Save this photo of ${save.title} with its place and time`}
+        onClick={() => {
+          setSaving(true)
+          void savePhoto(save).finally(() => setSaving(false))
+        }}
+        className="mt-1 w-full rounded-lg border border-white/10 text-xs font-semibold text-slate-300 hover:bg-white/5 disabled:opacity-50"
+      >
+        {saving ? 'Wait' : 'Save'}
+      </button>
+    </div>
   )
 }

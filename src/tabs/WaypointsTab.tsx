@@ -17,6 +17,7 @@ import { toast } from '@/store/useToast'
 import { useMapAction } from '@/store/useMapAction'
 import { useWaypointView } from '@/store/useWaypointView'
 import { WaypointPhoto } from '@/components/WaypointPhoto'
+import { waypointPhotos } from '@/lib/photoExport'
 import { Button, Card, EmptyState, Input, Label, Spinner } from '@/components/ui'
 import { CoordInput } from '@/components/CoordInput'
 import { confirmFar } from '@/lib/positionCheck'
@@ -559,8 +560,8 @@ function WaypointCard({
 
       {w.photos.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-2">
-          {w.photos.map((p) => (
-            <WaypointPhoto key={p} path={p} />
+          {waypointPhotos(w).map((p) => (
+            <WaypointPhoto key={p.path} path={p.path} save={p} />
           ))}
         </div>
       )}

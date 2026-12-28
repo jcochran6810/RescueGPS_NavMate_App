@@ -13,6 +13,7 @@ import { useTracker } from '@/store/useTracker'
 import { PlacePicker } from '@/components/PlacePicker'
 import { Button, Card, Input, Label, Segmented } from '@/components/ui'
 import { WaypointPhoto } from '@/components/WaypointPhoto'
+import { cluePhotos } from '@/lib/photoExport'
 
 const CLUE_TYPES = Object.entries(CLUE_LABEL) as [CluePayload['clue_type'], string][]
 
@@ -169,7 +170,7 @@ export function ClueCard({
                 {c.note && <p className="text-xs text-slate-300">{c.note}</p>}
                 {p.photo_path && (
                   <div className="mt-1.5">
-                    <WaypointPhoto path={p.photo_path} />
+                    <WaypointPhoto path={p.photo_path} save={cluePhotos(c)[0]} />
                   </div>
                 )}
                 {mayChange(c) &&

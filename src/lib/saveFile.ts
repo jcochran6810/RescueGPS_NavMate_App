@@ -1,5 +1,5 @@
 /**
- * Giving the crew a file: a track, waypoints, a handoff, a report.
+ * Giving the crew a file: a track, waypoints, a handoff, a report, a photo.
  *
  * In a browser that is a download link. Inside the Android app such a link
  * does nothing at all, so there the phone's own "save as" screen is asked for
@@ -10,14 +10,18 @@ import { isNativeApp } from '@/lib/native'
 import { errorMessage } from '@/lib/supabase'
 import { toast } from '@/store/useToast'
 
+/** Words, or the bytes of a picture as base64. */
+type FileBody = { text: string } | { base64: string }
+
 interface SaveFilePlugin {
   choose(options: { name: string; mime: string }): Promise<{ chosen: boolean }>
-  write(options: { text: string }): Promise<void>
+  write(options: FileBody): Promise<void>
 }
 const SaveFile = registerPlugin<SaveFilePlugin>('SaveFile')
 
-function downloadLink(filename: string, body: string, mime: string): void {
-  const url = URL.createObjectURL(new Blob([body], { type: mime }))
+function downloadLink(filename: string, body: FileBody, mime: string): void {
+  const part = 'text' in body ? body.text : Uint8Array.from(atob(body.base64), (c) => c.charCodeAt(0))
+  const url = URL.createObjectURL(new Blob([part], { type: mime }))
   const a = document.createElement('a')
   a.href = url
   a.download = filename
@@ -28,7 +32,8 @@ function downloadLink(filename: string, body: string, mime: string): void {
 }
 
 /** `done` is what the crew is told when it worked. True when it did. */
-export async function saveFile(filename: string, body: string, mime: string, done: string): Promise<boolean> {
+export async function saveFile(filename: string, content: string | { base64: string }, mime: string, done: string): Promise<boolean> {
+  const body: FileBody = typeof content === 'string' ? { text: content } : content
   try {
     if (!isNativeApp()) downloadLink(filename, body, mime)
     else {
@@ -42,7 +47,7 @@ export async function saveFile(filename: string, body: string, mime: string, don
         toast('Not saved')
         return false
       }
-      await SaveFile.write({ text: body })
+      await SaveFile.write(body)
     }
     toast(done, 'success')
     return true

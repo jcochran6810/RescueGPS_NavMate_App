@@ -61,8 +61,9 @@ const browser = await chromium.launch({ args: ['--no-sandbox'] })
 const refused = []
 
 /** The app, signed in, on a phone of this size. `gps` false: the receiver never answers. */
-async function open(size, { gps = true, offline = false, joined = false } = {}) {
+async function open(size, { gps = true, offline = false, joined = false, more = () => {}, rpc = {} } = {}) {
   const db = world()
+  more(db)
   if (joined) Object.assign(db.incidents[0], { team_id: null, created_by: OTHER, current_ic_id: OTHER, client_id: 'command' })
   const sent = []
   const context = await browser.newContext({
@@ -77,6 +78,12 @@ async function open(size, { gps = true, offline = false, joined = false } = {}) 
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'content-type': 'application/json' }
     if (req.method() === 'OPTIONS') return r.fulfill({ status: 200, headers })
     const [, , , table, fn] = url.pathname.split('/')
+    if (url.pathname.startsWith('/storage/')) {
+      if (req.method() === 'POST') return r.fulfill({ status: 200, headers, body: JSON.stringify({ signedURL: url.pathname.replace('/storage/v1', '') }) })
+      if (url.pathname.includes('gone')) return r.fulfill({ status: 404, headers, body: '{}' })
+      return r.fulfill({ status: 200, headers: { ...headers, 'content-type': 'image/png' }, body: await readFile(join(DIST, 'icon-512.png')) })
+    }
+    if (table === 'rpc' && rpc[fn]) return r.fulfill({ headers, ...rpc[fn](db, req.postDataJSON()) })
     if (table === 'rpc') return r.fulfill({ status: 200, headers, body: fn === 'navmate_team_profiles' ? '[]' : 'null' })
     if (url.pathname.startsWith('/auth/')) return r.fulfill({ status: 200, headers, body: JSON.stringify({ id: ME, aud: 'authenticated' }) })
     if (req.method() !== 'GET') {
@@ -130,6 +137,10 @@ const measure = (page) => page.evaluate(() => {
   for (const el of document.querySelectorAll('header *, main *, nav *')) {
     const b = seen(el)
     if (b && b.right > innerWidth + 1 && !el.closest('[data-ground], svg, .overflow-x-auto, .overflow-hidden')) off.push((el.textContent || el.tagName).trim().slice(0, 24))
+  }
+  for (const row of document.querySelectorAll('[role=radiogroup]')) {
+    const b = seen(row), last = seen(row.lastElementChild)
+    if (b && last && last.right > b.right + 1) off.push(`${row.getAttribute('aria-label')} out of its box`)
   }
   return { small: [...new Set(small)], off: [...new Set(off)].slice(0, 4), wide: document.documentElement.scrollWidth > innerWidth + 1 }
 })
@@ -283,6 +294,86 @@ await part(async () => {
     ok('and shows it the way the crew reads positions', (await page.getByText("29° 30.000' N").count()) > 0)
   } else ok('and sends it as an estimate', false, 'no way to give a position')
   await picture('clue-placed')
+  await context.close()
+})
+
+// --- photos with their place and time, and files from other programs ------------
+await part(async () => {
+  const { page, context, go, picture } = await open({ width: 390, height: 844 }, {
+    more: (db) => Object.assign(db.waypoints[0], { photos: ['me/pier.jpg', 'me/gone.jpg'], note: 'Red bag under the second pile' }),
+  })
+  await go('Waypoints')
+  await page.waitForTimeout(500)
+  const wait = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Save this photo of Pier with its place and time' }).first().click()
+  const photo = await wait
+  const bytes = await readFile(await photo.path())
+  if (PICTURES) await photo.saveAs(join(PICTURES, 'photo.jpg'))
+  const size = await page.evaluate(async (b64) => {
+    const img = new Image(); img.src = `data:image/jpeg;base64,${b64}`; await img.decode()
+    const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight
+    const x = c.getContext('2d'); x.drawImage(img, 0, 0)
+    const strip = x.getImageData(0, 512, c.width, c.height - 512).data
+    let dark = 0
+    for (let i = 0; i < strip.length; i += 4) if (strip[i] < 90) dark++
+    return { w: c.width, h: c.height, dark }
+  }, bytes.toString('base64'))
+  ok('a photo is saved as a JPEG with words in a strip under it', bytes[0] === 0xff && bytes[1] === 0xd8 && /^navmate-photo-pier-.*\.jpg$/.test(photo.suggestedFilename()) && size.w === 512 && size.h > 560 && size.dark > 500, JSON.stringify(size))
+
+  await go('Data')
+  const all = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'All photos in one file' }).click()
+  const file = await all
+  const words = await readFile(await file.path(), 'utf8')
+  ok('all photos go in one page, and the missing one is counted', /1 photo\. 1 more could not be fetched/.test(words) && /Pier, photo 1 of 2\. Position: 29° 30\.600/.test(words) && /data:image\/jpeg;base64,\/9j/.test(words), words.slice(words.indexOf('<p>'), words.indexOf('src=')).slice(0, 300))
+  if (PICTURES) {
+    await file.saveAs(join(PICTURES, 'photos.html'))
+    const other = await context.newPage()
+    await other.setContent(words); await other.screenshot({ path: join(PICTURES, 'photos-page.png'), fullPage: true }); await other.close()
+  }
+
+  const kml = '<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2"><Document><Folder>' +
+    '<Placemark><name>Dock &amp; slip</name><description><![CDATA[<b>Gate</b> code at command]]></description><Point><coordinates>-94.7253,29.3412,0</coordinates></Point></Placemark>' +
+    '<Placemark><name>Morning</name><gx:Track><when>2026-12-28T10:00:00Z</when><gx:coord>-94.1 29.1 3</gx:coord><gx:coord>-94.2 29.2 3</gx:coord></gx:Track></Placemark>' +
+    '<Placemark><name>Box</name><Polygon><outerBoundaryIs><LinearRing><coordinates>-94.8,29.5 -94.7,29.5 -94.7,29.4 -94.8,29.5</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark></Folder></Document></kml>'
+  await page.locator('input[type=file][accept*=kml]').setInputFiles({ name: 'incident.kml', mimeType: 'application/vnd.google-earth.kml+xml', buffer: Buffer.from(kml) })
+  await page.waitForTimeout(800)
+  const said = await page.locator('[role=status]', { hasText: 'incident.kml' }).innerText()
+  ok('a KML file is read by a real browser', /Imported 1 waypoint, 1 track\./.test(said) && /1 area left out/.test(said), said.replace(/\n+/g, ' '))
+  await go('Waypoints')
+  ok('and its point is where the file says, longitude first', (await page.getByText('Dock & slip').count()) > 0 && (await page.getByText("29° 20.472' N").count()) > 0)
+  await picture('kml')
+  await context.close()
+})
+
+// --- a task for any crew ----------------------------------------------------------
+await part(async () => {
+  let ready = false
+  const task = { id: '88888888-8888-4888-8888-888888888888', incident_id: INC, asset_id: null, assigned_user_id: null, created_by: OTHER, title: 'Check the north jetty', instructions: null, segment_geom: null, pattern_type: null, track_spacing_m: null, target_speed_kts: null, priority: 'high', status: 'assigned', created_at: ago(1), updated_at: ago(1) }
+  const { page, context, go, picture } = await open({ width: 390, height: 844 }, {
+    more: (db) => (db.field_assignments = [task]),
+    rpc: {
+      navmate_take_task: (db) => {
+        if (!ready) return { status: 404, body: JSON.stringify({ code: 'PGRST202', message: 'Could not find the function' }) }
+        Object.assign(db.field_assignments[0], { assigned_user_id: ME })
+        return { status: 200, body: '"yours"' }
+      },
+    },
+  })
+  const got = page.getByRole('button', { name: 'Got it' })
+  ok('a task for any crew is told', (await page.getByText('A task for any crew').count()) > 0)
+  while (await got.count()) { await got.first().click(); await page.waitForTimeout(200) }
+  await go('Incident')
+  const take = page.getByRole('button', { name: 'Take this task' })
+  await take.click()
+  await page.waitForTimeout(500)
+  ok('before the database can do it, the crew is told to use the radio', (await page.getByText(/Tell them by radio that you take it/).count()) > 0 && (await take.count()) === 1)
+  await picture('task-open')
+  ready = true
+  await take.click()
+  await page.waitForTimeout(700)
+  ok('and once it can, the task is theirs, with its buttons', (await take.count()) === 0 && (await page.getByRole('button', { name: 'En route' }).count()) > 0)
+  await picture('task-taken')
   await context.close()
 })
 

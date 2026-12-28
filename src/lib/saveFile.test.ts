@@ -39,6 +39,12 @@ describe('a file inside the Android app', () => {
     expect(said()).toMatchObject({ message: 'Track exported', tone: 'success' })
   })
 
+  it('a picture goes as the bytes it is', async () => {
+    expect(await saveFile('photo.jpg', { base64: '/9j/4A==' }, 'image/jpeg', 'Photo saved')).toBe(true)
+    expect(phone.choose).toHaveBeenCalledWith({ name: 'photo.jpg', mime: 'image/jpeg' })
+    expect(phone.write).toHaveBeenCalledWith({ base64: '/9j/4A==' })
+  })
+
   it('turned away from, or failed: says it was not saved', async () => {
     phone.choose.mockResolvedValue({ chosen: false })
     expect(await save()).toBe(false)

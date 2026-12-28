@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
 import android.provider.DocumentsContract;
+import android.util.Base64;
 import androidx.activity.result.ActivityResult;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -17,7 +18,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Saves a text file where the crew chooses (Downloads, Drive, a card), through
+ * Saves a file where the crew chooses (Downloads, Drive, a card), through
  * Android's own "save as" screen. A web page's download link does nothing
  * inside the app. Used by src/lib/saveFile.ts.
  *
@@ -56,15 +57,17 @@ public class SaveFilePlugin extends Plugin {
     @PluginMethod
     public void write(PluginCall call) {
         String text = call.getString("text");
+        // The bytes of a picture.
+        String base64 = call.getString("base64");
         Uri to = chosen;
         chosen = null;
-        if (to == null || text == null) {
+        if (to == null || (text == null && base64 == null)) {
             call.reject("No place was chosen for the file.");
             return;
         }
         try (OutputStream out = getContext().getContentResolver().openOutputStream(to, "wt")) {
             if (out == null) throw new IOException("the place cannot be written to");
-            out.write(text.getBytes(StandardCharsets.UTF_8));
+            out.write(base64 != null ? Base64.decode(base64, Base64.DEFAULT) : text.getBytes(StandardCharsets.UTF_8));
             out.flush();
         } catch (IOException | RuntimeException e) {
             // Never an empty file that looks like the real one.

@@ -7,7 +7,10 @@ import { useWaypoints } from '@/store/useWaypoints'
 import { useTeams } from '@/store/useTeams'
 import { useOnline } from '@/hooks/useOnline'
 import { toast } from '@/store/useToast'
+import { cluePhotos, waypointPhotos } from '@/lib/photoExport'
 import { saveFile } from '@/lib/saveFile'
+import { savePhotos } from '@/store/savePhotos'
+import { useSarRecords } from '@/store/useSarRecords'
 import { importReport, parseImport, serialize, type ExportFormat } from '@/lib/transfer'
 import { activeVessel } from '@/store/useNavigation'
 import { useSavedRoutes } from '@/store/useSavedRoutes'
@@ -76,6 +79,11 @@ export function DataTab() {
   // the list the user just looked at.
   const here = useWaypointsHere()
   const waypoints = scopeAll ? all : here
+
+  const { visible: records } = useSarRecords()
+  const photos = [...waypoints.flatMap(waypointPhotos), ...records().flatMap(cluePhotos)]
+  /** How many photos are done. Null: none are being saved. */
+  const [drawing, setDrawing] = useState<number | null>(null)
 
   const scopeLabel = scopeAll
     ? 'every waypoint on this account'
@@ -159,8 +167,33 @@ export function DataTab() {
           ))}
         </div>
         <p className="mt-1.5 text-xs text-slate-400">
-          Exporting {scopeLabel}. Photos are not embedded — they stay in cloud
-          storage and travel with your account.
+          Exporting {scopeLabel}. The photos are saved separately, below.
+        </p>
+      </Card>
+
+      <Card>
+        <Label>Save photos ({photos.length})</Label>
+        <Button
+          className="w-full"
+          disabled={photos.length === 0 || !online || drawing !== null}
+          onClick={async () => {
+            setDrawing(0)
+            try {
+              await savePhotos(photos, setDrawing)
+            } finally {
+              setDrawing(null)
+            }
+          }}
+        >
+          {drawing !== null && <Spinner />}
+          {drawing === null ? 'All photos in one file' : `Photo ${Math.min(drawing + 1, photos.length)} of ${photos.length}`}
+        </Button>
+        <p className="mt-1.5 text-xs text-slate-400">
+          Photos of these waypoints and of your clues, each with its place, time and note printed
+          under it. The file opens in any browser and can be printed. To save one photo as a
+          picture, press Save under it on the Waypoints or Clue log screen.
+          {!online && ' This needs a signal.'}
+          {held.waiting.photos > 0 && ` ${held.waiting.photos} not sent yet ${held.waiting.photos === 1 ? 'is' : 'are'} left out.`}
         </p>
       </Card>
 
