@@ -6,7 +6,7 @@ import { useJoinRequests } from '@/store/useJoinRequests'
 import { useSarRecords } from '@/store/useSarRecords'
 import { useSection } from '@/store/useSection'
 import { useSos } from '@/store/useSos'
-import { useFieldIdentity, useIncidentAssignments, useIncidentMessages } from '@/hooks/useIncidentFeeds'
+import { useFieldIdentity, useIncidentAssignments, useIncidentHazards, useIncidentMessages } from '@/hooks/useIncidentFeeds'
 import { collectAlerts } from '@/lib/alerts'
 import { isIncoming, isMine } from '@/lib/command'
 import { answeredSos, type SosEvent } from '@/lib/sos'
@@ -18,6 +18,7 @@ export function useAlertFeed(): void {
   const { incidentId, userId, unitId } = useFieldIdentity()
   const tasks = useIncidentAssignments(incidentId)
   const messages = useIncidentMessages(incidentId)
+  const hazards = useIncidentHazards(incidentId)
   const events = useSos((s) => (incidentId ? s.others[incidentId] : undefined)) ?? NONE
   const allRecords = useSarRecords((s) => s.visible())
   const incidents = useIncidents((s) => s.visible())
@@ -34,6 +35,7 @@ export function useAlertFeed(): void {
         incidents,
         tasks,
         messages,
+        hazards,
         events,
         records: allRecords.filter((r) => incidentId !== null && r.incident_id === incidentId),
         icId: incidents.find((i) => i.id === incidentId)?.current_ic_id ?? null,
@@ -47,7 +49,7 @@ export function useAlertFeed(): void {
       useAlerts.getState().known,
     )
     useAlerts.getState().tell(alerts, learned)
-  }, [userId, unitId, incidentId, incidents, tasks, messages, events, allRecords, units, seen])
+  }, [userId, unitId, incidentId, incidents, tasks, messages, hazards, events, allRecords, units, seen])
 
   // Answers to requests to join, and requests for the search this person runs
   // or opened. The database decides who may read them; the list is empty for others.

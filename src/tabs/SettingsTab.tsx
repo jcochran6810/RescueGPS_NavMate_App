@@ -104,7 +104,7 @@ export function SettingsTab() {
       <Card>
         <Label>Sound and vibration</Label>
         <p className="mb-1.5 text-xs text-slate-400">
-          For a new message, task or clue. An SOS, a Stand Down and an emergency
+          For a new message, task, clue or hazard. An SOS, a Stand Down and an emergency
           message always sound.
         </p>
         <Segmented

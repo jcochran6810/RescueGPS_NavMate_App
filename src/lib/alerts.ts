@@ -10,6 +10,8 @@
  * an SOS is: the position when it arrives later, and that it was a false alarm.
  */
 import {
+  activeHazards,
+  hazardTypeLabel,
   isFinished,
   isIncoming,
   isMine,
@@ -17,6 +19,7 @@ import {
   parsePolygon,
   type FieldAssignment,
   type FieldMessage,
+  type IncidentHazard,
 } from '@/lib/command'
 import { incidentStatusLabel } from '@/lib/incident'
 import { readOrders } from '@/lib/taskOrders'
@@ -45,6 +48,7 @@ export interface AlertInput {
   messages: FieldMessage[]
   events: SosEvent[]
   records: SarRecord[]
+  hazards: IncidentHazard[]
   icId: string | null
   nameOf: (userId: string) => string | null
   /** Has this person answered this SOS (it no longer covers the screen)? */
@@ -211,6 +215,21 @@ export function collectAlerts(input: AlertInput, known: Known): { alerts: Alert[
       body: p.description?.trim() || r.note.trim() || p.clue_type,
       urgent: false,
       section: 'clues',
+    })
+  }
+
+  for (const h of activeHazards(input.hazards, input.nowMs)) {
+    const key = `hazard:${h.id}`
+    if (h.reported_by === input.userId || !isNew(key) || age(h.created_at) > FIND_NEWS_MS) continue
+    learned[key] = '1'
+    const from = h.reported_by === null ? null : h.reported_by === input.icId ? 'command' : (input.nameOf(h.reported_by) ?? 'another crew')
+    alerts.push({
+      id: key,
+      at: h.created_at,
+      title: `Hazard: ${h.label?.trim() || hazardTypeLabel(h.hazard_type)}`,
+      body: [`Severity ${h.severity}${from ? `, reported by ${from}` : ''}. It is on the chart.`, h.description?.trim()].filter(Boolean).join(' '),
+      urgent: h.severity === 'high' || h.severity === 'critical',
+      section: 'chart',
     })
   }
 

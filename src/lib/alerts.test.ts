@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { useAlerts } from '@/store/useAlerts'
 import { collectAlerts, type AlertInput, type Known } from './alerts'
-import type { FieldAssignment, FieldMessage } from './command'
+import type { FieldAssignment, FieldMessage, IncidentHazard } from './command'
 import type { SosEvent } from './sos'
 import type { Incident, SarRecord } from './types'
 
@@ -29,7 +29,7 @@ const incident = (over: Partial<Incident> = {}) =>
   }) as Incident
 
 const input = (over: Partial<AlertInput> = {}): AlertInput => ({
-  userId: 'me', unitId: 'unit-1', incidents: [incident()], tasks: [], messages: [], events: [], records: [],
+  userId: 'me', unitId: 'unit-1', incidents: [incident()], tasks: [], messages: [], events: [], records: [], hazards: [],
   icId: 'ic', nameOf: () => null, sosAnswered: () => false, nowMs: NOW,
   ...over,
 })
@@ -43,6 +43,37 @@ function tell(...steps: Partial<AlertInput>[]): string[][] {
     return r.alerts.map((a) => `${a.title} | ${a.body}`)
   })
 }
+
+describe('hazards', () => {
+  const hazard = (over: Partial<IncidentHazard> = {}): IncidentHazard => ({
+    id: 'h1', incident_id: 'inc', reported_by: 'other', hazard_type: 'submerged_object', severity: 'high', label: null,
+    description: 'Piling just under the surface.', lat: 29.3, lng: -94.8, radius_m: null, geom_geojson: null, active: true,
+    expires_at: null, created_at: '2026-12-28T11:58:00Z', ...over,
+  })
+
+  it('tells of a new one once, and who reported it', () => {
+    expect(tell({ hazards: [hazard()], nameOf: () => 'Rescue 2' }, { hazards: [hazard()] })).toEqual([
+      ['Hazard: Submerged object | Severity high, reported by Rescue 2. It is on the chart. Piling just under the surface.'],
+      [],
+    ])
+    expect(tell({ hazards: [hazard({ reported_by: 'ic', description: null, severity: 'low' })] })).toEqual([
+      ['Hazard: Submerged object | Severity low, reported by command. It is on the chart.'],
+    ])
+  })
+
+  it("not this crew's own, one that is over, or this morning's", () => {
+    expect(
+      tell({
+        hazards: [
+          hazard({ reported_by: 'me' }),
+          hazard({ id: 'h2', active: false }),
+          hazard({ id: 'h3', expires_at: '2026-12-28T11:59:00Z' }),
+          hazard({ id: 'h4', created_at: '2026-12-28T05:00:00Z' }),
+        ],
+      }),
+    ).toEqual([[]])
+  })
+})
 
 describe('tasks', () => {
   it('tells of a new one once', () => {
