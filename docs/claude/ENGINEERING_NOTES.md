@@ -65,3 +65,17 @@ The rules every session needs stayed in CLAUDE.md.
   under `public/`, they are build output. The masters live outside `public/` on
   purpose: anything in there is published and precached. If the app background
   ever changes, `APP_BG` in the script has to change with it.
+- **A search report is one search, whoever sends it and however often.**
+  `src/lib/searchReport.ts` turns "Searched, nothing found" or "Found" into a
+  row of the command system's `search_efforts` and the same report as a
+  `field_events` row (what command reads before its database has the table).
+  The id is worked out from the task and the time (`stableId`, the same rule as
+  the command system's): change one and the other must change with it. A river
+  segment's report goes **before** the segment's mark
+  (`useSearchAreas.flushMarks` waits for it), because command starts its own
+  record of the segment from the mark and would lose how much was done. The
+  crew never gives a chance of detection or a sweep width: those are command's.
+- **`asset_tracks.extras.searching` decides what counts as searched water.**
+  `searchingNow` in `src/store/useIncidentShare.ts` stamps every shared fix with
+  whether this crew had tapped Searching. Command counts only that part of the
+  track, so a crew that never taps it has no as-searched track.

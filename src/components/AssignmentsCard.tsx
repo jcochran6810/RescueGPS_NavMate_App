@@ -8,17 +8,20 @@ import {
   FIELD_STATUS_STEPS,
   assignmentLabel,
   canMoveTo,
+  isFinished,
   isMine,
   parsePolygon,
   sortAssignments,
 } from '@/lib/command'
+import { readableInstructions } from '@/lib/searchReport'
+import { SearchReportButtons } from '@/components/SearchReportForm'
 import { Button, Card, Label } from '@/components/ui'
 
 /**
  * The search segments command has assigned on this incident (N5).
  *
- * This crew's own come first, with the three buttons that are the whole of
- * the field's say in them — En route, Searching, Complete. Everyone else's
+ * This crew's own come first, with the field's say in them: En route,
+ * Searching, Complete, and how the search ended (nothing found, or found). Everyone else's
  * are listed dimmed below, because knowing which water another boat has is
  * how two boats avoid searching the same water. The segments themselves are
  * drawn on the maps.
@@ -86,18 +89,18 @@ export function AssignmentsCard() {
                 {mine ? 'Yours' : 'Another unit'} · {ASSIGNMENT_STATUS_LABEL[a.status]}
                 {drawable ? '' : ' · no outline to draw'}
               </div>
-              {a.instructions && (
+              {readableInstructions(a.instructions) && (
                 <p className="mt-1 text-xs whitespace-pre-wrap text-slate-300">
-                  {a.instructions}
+                  {readableInstructions(a.instructions)}
                 </p>
               )}
-              {mine && (
+              {mine && !isFinished(a.status) && (
                 <div className="mt-2 grid grid-cols-3 gap-2">
                   {FIELD_STATUS_STEPS.map((step) => (
                     <Button
                       key={step.value}
                       variant={a.status === step.value ? 'primary' : 'default'}
-                      className="min-h-9 px-2 text-xs"
+                      className="px-2 text-xs"
                       disabled={!canMoveTo(a.status, step.value)}
                       onClick={async () => {
                         const ok = await setStatus(a, step.value)
@@ -114,6 +117,7 @@ export function AssignmentsCard() {
                   ))}
                 </div>
               )}
+              {mine && !isFinished(a.status) && <SearchReportButtons task={a} />}
             </li>
           )
         })}

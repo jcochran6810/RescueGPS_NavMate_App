@@ -37,10 +37,21 @@ interface SearchAreaState {
   loadLkp: (incidentId: string) => Promise<void>
   subscribe: (incidentId: string) => () => void
   /** A crew's mark on a river segment (status, who, when — nothing else). */
-  markSegment: (area: SearchArea, status: RiverSegmentStatus) => Promise<{ ok: boolean; queued?: boolean; reason?: string }>
+  markSegment: (
+    area: SearchArea,
+    status: RiverSegmentStatus,
+    report?: { at: string; reportId: string },
+  ) => Promise<{ ok: boolean; queued?: boolean; reason?: string }>
   /** Marks made out of signal (or refused for now), sent by `flushMarks`. */
   pendingMarks: PendingMark[]
-  flushMarks: () => Promise<void>
+  /**
+   * `reportSent` says whether the report a mark belongs to has gone. Without
+   * it such marks wait: command makes its own record of the segment from the
+   * mark, and the crew's report, with how much was done, has to be there first.
+   */
+  flushMarks: (reportSent?: (reportId: string) => boolean) => Promise<void>
+  /** When this phone's crew started searching each segment. */
+  startedAt: Record<string, string>
   clearLocal: () => void
 }
 
@@ -50,6 +61,8 @@ interface PendingMark {
   patch: Record<string, unknown>
   ownerId: string | null
   attempts: number
+  /** The search report this mark belongs to (store/useSearchReports). */
+  reportId?: string
 }
 
 const MAX_MARK_ATTEMPTS = 3
@@ -84,6 +97,7 @@ export const useSearchAreas = create<SearchAreaState>()(
       lkpByIncident: {},
       ownerId: null,
       pendingMarks: [],
+      startedAt: {},
 
       load: async (incidentId) => {
         const uid =
@@ -186,20 +200,23 @@ export const useSearchAreas = create<SearchAreaState>()(
         return () => void supabase.removeChannel(channel)
       },
 
-      markSegment: async (area, status) => {
+      markSegment: async (area, status, report) => {
         const uid = (await supabase.auth.getSession()).data.session?.user?.id ?? null
-        const patch = riverSegmentPatch(status, uid, new Date().toISOString())
+        const at = report?.at ?? new Date().toISOString()
+        const patch = riverSegmentPatch(status, uid, at)
         // Shown at once and kept on the phone; sent now or on the next sync
         // pass, so a mark made out of signal is never lost.
         const list = get().byIncident[area.incident_id] ?? []
+        const { [area.id]: started, ...others } = get().startedAt
         set({
+          startedAt: status === 'in_progress' ? { ...others, [area.id]: started ?? at } : others,
           byIncident: {
             ...get().byIncident,
             [area.incident_id]: upsertArea(list, { ...area, ...patch }),
           },
           pendingMarks: [
             ...get().pendingMarks.filter((m) => m.areaId !== area.id),
-            { areaId: area.id, incidentId: area.incident_id, patch, ownerId: uid, attempts: 0 },
+            { areaId: area.id, incidentId: area.incident_id, patch, ownerId: uid, attempts: 0, ...(report ? { reportId: report.reportId } : {}) },
           ],
         })
         await get().flushMarks()
@@ -207,7 +224,7 @@ export const useSearchAreas = create<SearchAreaState>()(
         return { ok: true, queued: stillQueued }
       },
 
-      flushMarks: async () => {
+      flushMarks: async (reportSent) => {
         const marks = get().pendingMarks
         if (marks.length === 0 || !online()) return
         const uid = (await supabase.auth.getSession()).data.session?.user?.id ?? null
@@ -215,7 +232,7 @@ export const useSearchAreas = create<SearchAreaState>()(
         const keep: PendingMark[] = []
         for (const m of marks) {
           // Only under the sign-in that made it.
-          if (m.ownerId && m.ownerId !== uid) {
+          if ((m.ownerId && m.ownerId !== uid) || (m.reportId && !reportSent?.(m.reportId))) {
             keep.push(m)
             continue
           }
@@ -235,7 +252,7 @@ export const useSearchAreas = create<SearchAreaState>()(
       },
 
       // Unsent marks are kept: each carries its owner and only goes under them.
-      clearLocal: () => set({ byIncident: {}, lkpByIncident: {}, ownerId: null }),
+      clearLocal: () => set({ byIncident: {}, lkpByIncident: {}, ownerId: null, startedAt: {} }),
     }),
     {
       name: 'navmate.searchareas.v1',
@@ -245,6 +262,7 @@ export const useSearchAreas = create<SearchAreaState>()(
         lkpByIncident: s.lkpByIncident,
         ownerId: s.ownerId,
         pendingMarks: s.pendingMarks,
+        startedAt: s.startedAt,
       }),
     },
   ),

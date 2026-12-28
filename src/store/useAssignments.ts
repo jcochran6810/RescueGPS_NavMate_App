@@ -5,6 +5,7 @@ import { supabase, errorMessage } from '@/lib/supabase'
 import { isOffline, isTransient, describeError } from '@/lib/retry'
 import {
   canMoveTo,
+  isFinished,
   parsePolygon,
   type AssignmentStatus,
   type FieldAssignment,
@@ -31,6 +32,45 @@ interface StatusOp {
   incident_id: string
   status: AssignmentStatus
   attempts?: number
+  /** When it was tapped, which out of signal is not when it is sent. */
+  at?: string
+  /** What the crew said about the search, with a result status. */
+  report?: { percentCompleted: number | null; crewTired: boolean; note: string }
+}
+
+/** Sent this long after the tap or later, the time of the tap goes with it. */
+const LATE_MS = 60_000
+
+/**
+ * The column changes for one queued status, and the ones for a database that
+ * does not have the result statuses and columns yet
+ * (RescueGPS `s76_field_negative.sql`): the task then reads "Complete" and the
+ * report itself says what was found.
+ */
+function statusPatch(op: StatusOp): { full: Record<string, unknown>; plain: Record<string, unknown> } {
+  const result = op.status === 'negative' || op.status === 'found'
+  const late = !!op.at && Date.now() - Date.parse(op.at) > LATE_MS
+  const plain = { status: result ? 'complete' : op.status }
+  if (op.report) {
+    return {
+      full: {
+        status: op.status,
+        completed_at: op.at,
+        percent_completed: op.report.percentCompleted,
+        crew_tired: op.report.crewTired,
+        result_note: op.report.note || null,
+      },
+      plain,
+    }
+  }
+  if (late && op.status === 'searching') return { full: { status: op.status, started_at: op.at }, plain }
+  if (late && op.status === 'complete') return { full: { status: op.status, completed_at: op.at }, plain }
+  return { full: plain, plain }
+}
+
+/** Refused because the result statuses or columns are not in this database. */
+function resultsNotReady(e: unknown): boolean {
+  return ['PGRST204', '42703', '23514', '42501'].includes(String((e as { code?: unknown } | null)?.code ?? ''))
 }
 
 interface FailedStatusOp {
@@ -47,13 +87,19 @@ interface AssignmentState {
   failed: FailedStatusOp[]
   syncing: boolean
   ownerId: string | null
+  /** When this phone's crew started searching each task. */
+  startedAt: Record<string, string>
 
   load: (incidentId: string) => Promise<void>
   flush: () => Promise<void>
   /** Follow the incident's assignments live. Returns the unsubscribe. */
   subscribe: (incidentId: string) => () => void
   /** Move one of this crew's assignments on. False if the step is not allowed. */
-  setStatus: (a: FieldAssignment, status: AssignmentStatus) => Promise<boolean>
+  setStatus: (
+    a: FieldAssignment,
+    status: AssignmentStatus,
+    report?: NonNullable<StatusOp['report']> & { at: string },
+  ) => Promise<boolean>
   discardFailed: () => void
   clearLocal: () => void
 }
@@ -112,6 +158,7 @@ export const useAssignments = create<AssignmentState>()(
       failed: [],
       syncing: false,
       ownerId: null,
+      startedAt: {},
 
       load: async (incidentId) => {
         const uid =
@@ -160,10 +207,13 @@ export const useAssignments = create<AssignmentState>()(
           for (let i = 0; i < queue.length; i++) {
             const op = queue[i]
             try {
-              const { error } = await supabase
-                .from('field_assignments')
-                .update({ status: op.status })
-                .eq('id', op.id)
+              const { full, plain } = statusPatch(op)
+              let landed = op.status
+              let { error } = await supabase.from('field_assignments').update(full).eq('id', op.id)
+              if (error && full !== plain && resultsNotReady(error)) {
+                landed = plain.status as AssignmentStatus
+                ;({ error } = await supabase.from('field_assignments').update(plain).eq('id', op.id))
+              }
               if (error) throw error
               // Land it in the cache so it survives the op leaving the queue.
               const list = get().byIncident[op.incident_id] ?? []
@@ -171,7 +221,7 @@ export const useAssignments = create<AssignmentState>()(
                 byIncident: {
                   ...get().byIncident,
                   [op.incident_id]: list.map((a) =>
-                    a.id === op.id ? { ...a, status: op.status } : a,
+                    a.id === op.id ? { ...a, status: landed } : a,
                   ),
                 },
               })
@@ -259,12 +309,25 @@ export const useAssignments = create<AssignmentState>()(
         return () => void supabase.removeChannel(channel)
       },
 
-      setStatus: async (a, status) => {
+      setStatus: async (a, status, report) => {
         const current =
           withPendingStatus([a], get().pending)[0]?.status ?? a.status
         if (!canMoveTo(current, status)) return false
+        const { at = new Date().toISOString(), ...said } = report ?? {}
+        const { [a.id]: started, ...others } = get().startedAt
         set({
-          pending: [...get().pending, { id: a.id, incident_id: a.incident_id, status }],
+          pending: [
+            ...get().pending,
+            {
+              id: a.id, incident_id: a.incident_id, status, at,
+              ...(report ? { report: said as StatusOp['report'] } : {}),
+            },
+          ],
+          // Kept from the first "searching" until the task is finished.
+          startedAt:
+            status === 'searching' ? { ...others, [a.id]: started ?? at }
+              : isFinished(status) || !started ? others
+                : { ...others, [a.id]: started },
         })
         await get().flush()
         return true
@@ -273,7 +336,7 @@ export const useAssignments = create<AssignmentState>()(
       discardFailed: () => set({ failed: [] }),
 
       clearLocal: () =>
-        set({ byIncident: {}, pending: [], failed: [], ownerId: null }),
+        set({ byIncident: {}, pending: [], failed: [], ownerId: null, startedAt: {} }),
     }),
     {
       name: 'navmate.assignments.v1',
@@ -283,6 +346,7 @@ export const useAssignments = create<AssignmentState>()(
         pending: s.pending,
         failed: s.failed,
         ownerId: s.ownerId,
+        startedAt: s.startedAt,
       }),
     },
   ),

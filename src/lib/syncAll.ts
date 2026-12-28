@@ -27,6 +27,7 @@ import { useCatchPoints } from '@/store/useCatchPoints'
 import { useVictims } from '@/store/useVictims'
 import { useIncidentShare } from '@/store/useIncidentShare'
 import { useSearchAreas } from '@/store/useSearchAreas'
+import { useSearchReports, isWaiting } from '@/store/useSearchReports'
 import { drainPendingPhotos } from '@/lib/photoStash'
 
 export const SYNC_EVERY_MS = 20_000
@@ -60,7 +61,8 @@ export function flushAll(): Promise<void> {
       quietly(() => useCatchPoints.getState().flush()),
       quietly(() => useVictims.getState().flush()),
       quietly(() => useIncidentShare.getState().flush()),
-      quietly(() => useSearchAreas.getState().flushMarks()),
+      // The searches first, then the marks on the river segments they belong to.
+      quietly(() => useSearchReports.getState().flush()),
     ])
     await quietly(() => drainPendingPhotos())
   })().finally(() => {
@@ -77,6 +79,7 @@ export function unsentCounts(): Record<string, number> {
     waypoints: useWaypoints.getState().pending.length,
     'clues & records': useSarRecords.getState().pending.length,
     'assignment updates': useAssignments.getState().pending.length,
+    'search reports': useSearchReports.getState().reports.filter(isWaiting).length,
     messages: useMessages.getState().outbox.length,
     hazards: useHazards.getState().outbox.length,
     'catch points': useCatchPoints.getState().outbox.length,

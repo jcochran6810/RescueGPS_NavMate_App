@@ -244,6 +244,9 @@ export type AssignmentStatus =
   | 'en_route'
   | 'searching'
   | 'complete'
+  /** Searched, nothing found. */
+  | 'negative'
+  | 'found'
   | 'cancelled'
 
 export type AssignmentPriority = 'low' | 'normal' | 'high' | 'urgent'
@@ -279,7 +282,14 @@ export const ASSIGNMENT_STATUS_LABEL: Record<AssignmentStatus, string> = {
   en_route: 'En route',
   searching: 'Searching',
   complete: 'Complete',
+  negative: 'Searched, nothing found',
+  found: 'Found',
   cancelled: 'Cancelled',
+}
+
+/** Nothing more for the crew to do on it. */
+export function isFinished(status: AssignmentStatus): boolean {
+  return ['complete', 'negative', 'found', 'cancelled'].includes(status)
 }
 
 const PRIORITY_RANK: Record<AssignmentPriority, number> = {
@@ -292,15 +302,15 @@ const PRIORITY_RANK: Record<AssignmentPriority, number> = {
 /**
  * Whether a crew can move an assignment to `to`.
  *
- * Only the three field steps, never to where it already is, and never out of
- * complete or cancelled: a segment command has cancelled is not this crew's
+ * Only the field steps and the two results, never to where it already is, and
+ * never out of a finished or cancelled one: a segment command has cancelled is not this crew's
  * to restart, and one they have reported complete is re-tasked by command,
  * not reopened by a mis-tap.
  */
 export function canMoveTo(from: AssignmentStatus, to: AssignmentStatus): boolean {
   if (from === to) return false
-  if (from === 'complete' || from === 'cancelled') return false
-  return FIELD_STATUS_STEPS.some((s) => s.value === to)
+  if (isFinished(from)) return false
+  return to === 'negative' || to === 'found' || FIELD_STATUS_STEPS.some((s) => s.value === to)
 }
 
 /** Tasked to this crew member directly, or to the unit they are crewing. */
@@ -611,11 +621,10 @@ export const RIVER_SEGMENT_STATUS_LABEL: Record<string, string> = {
   suspended: 'Suspended',
 }
 
-/** The three marks a crew may make (the database refuses anything else). */
+/** The marks a crew taps. "Searched, nothing found" is a report (lib/searchReport.ts). */
 export const RIVER_SEGMENT_FIELD_STEPS: { value: RiverSegmentStatus; label: string; hint: string }[] = [
   { value: 'in_progress', label: 'Searching', hint: 'We are on this segment now' },
   { value: 'completed', label: 'Searched', hint: 'Searched — command decides what it counts for' },
-  { value: 'negative', label: 'Negative', hint: 'Searched, not found — command applies it with the POD' },
 ]
 
 /** Command's river segments, upstream first. */

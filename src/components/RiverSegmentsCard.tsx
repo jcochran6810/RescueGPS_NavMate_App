@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useFieldIdentity, useIncidentSearchPicture } from '@/hooks/useIncidentFeeds'
 import { useSearchAreas } from '@/store/useSearchAreas'
-import { useOnline } from '@/hooks/useOnline'
 import { toast } from '@/store/useToast'
 import {
   RIVER_SEGMENT_FIELD_STEPS,
@@ -9,6 +8,8 @@ import {
   riverSegments,
   type RiverSegmentStatus,
 } from '@/lib/command'
+import { RESULT_LABEL } from '@/lib/searchReport'
+import { SearchReportButtons } from '@/components/SearchReportForm'
 import { Button, Card, Label } from '@/components/ui'
 
 /**
@@ -16,15 +17,14 @@ import { Button, Card, Label } from '@/components/ui'
  *
  * Command cuts the river into fixed-length segments numbered from the LKP
  * (R1 downstream, R-1 upstream) with each one's probability. A crew marks a
- * segment Searching, Searched or Negative; command applies a negative to its
- * probability with the segment's POD — the crew's mark is the report, not
- * the number. The segments are drawn on the maps with the other search areas.
+ * segment Searching or Searched, or reports how it ended (nothing found, or
+ * found); command applies "nothing found" with the segment's POD: the crew's
+ * report is what was done, not the number. The segments are drawn on the maps with the other search areas.
  */
 export function RiverSegmentsCard() {
   const { incidentId } = useFieldIdentity()
   const { areas } = useIncidentSearchPicture(incidentId)
   const markSegment = useSearchAreas((s) => s.markSegment)
-  const online = useOnline()
   const [busy, setBusy] = useState<string | null>(null)
   const list = useMemo(() => riverSegments(areas), [areas])
   if (!incidentId || list.length === 0) return null
@@ -49,7 +49,6 @@ export function RiverSegmentsCard() {
       <p className="mb-2 text-xs text-slate-400">
         From command, numbered from the LKP: R1 downstream, R-1 upstream. Probability is
         command&apos;s, at the hour it cut them.
-        {online ? '' : ' Offline — marks need signal.'}
       </p>
       <ul className="space-y-2">
         {list.map((a) => (
@@ -61,23 +60,24 @@ export function RiverSegmentsCard() {
               </span>
             </div>
             <div className="text-xs text-slate-400">
-              {RIVER_SEGMENT_STATUS_LABEL[a.status ?? 'pending'] ?? a.status}
+              {a.status === 'negative' ? RESULT_LABEL.negative : (RIVER_SEGMENT_STATUS_LABEL[a.status ?? 'pending'] ?? a.status)}
               {a.status === 'negative' && a.pod != null ? ` · POD ${Math.round(a.pod * 100)}%` : ''}
             </div>
-            <div className="mt-2 grid grid-cols-3 gap-2">
+            <div className="mt-2 grid grid-cols-2 gap-2">
               {RIVER_SEGMENT_FIELD_STEPS.map((step) => (
                 <Button
                   key={step.value}
                   variant={a.status === step.value ? 'primary' : 'default'}
                   className="min-h-11 px-2 text-xs"
                   title={step.hint}
-                  disabled={!online || busy === a.id || a.status === step.value}
+                  disabled={busy === a.id || a.status === step.value}
                   onClick={() => void mark(a.id, step.value)}
                 >
                   {step.label}
                 </Button>
               ))}
             </div>
+            <SearchReportButtons segment={a} />
           </li>
         ))}
       </ul>

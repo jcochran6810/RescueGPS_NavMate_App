@@ -1,7 +1,9 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { supabase, errorMessage } from '@/lib/supabase'
-import { applyTrackRow, type UnitPosition } from '@/lib/command'
+import { applyTrackRow, isMine, type UnitPosition } from '@/lib/command'
+import { useAssignments, withPendingStatus } from '@/store/useAssignments'
+import { useSearchAreas } from '@/store/useSearchAreas'
 import type { Fix, IncidentUnit } from '@/lib/types'
 
 /**
@@ -73,6 +75,32 @@ interface Queued {
   altitude_m: number | null
   recorded_at: string
   provider: string
+  /** The search assignment being searched at this fix. */
+  assignment_id?: string | null
+  /**
+   * Whether the crew had said "searching" when this was taken. Command counts
+   * only that part of a track as searched water, never the run out or home.
+   */
+  extras?: { searching: boolean }
+}
+
+/** What this crew is searching right now, from its own taps and its tasks. */
+export function searchingNow(
+  incidentId: string,
+  userId: string,
+  unitId: string | null,
+): { searching: boolean; assignmentId: string | null } {
+  const { byIncident, pending } = useAssignments.getState()
+  const task = withPendingStatus(byIncident[incidentId] ?? [], pending).find(
+    (a) => a.status === 'searching' && isMine(a, userId, unitId),
+  )
+  if (task) return { searching: true, assignmentId: task.id }
+  const { startedAt, byIncident: areas } = useSearchAreas.getState()
+  // A segment somebody else has since finished, or command re-cut, is over.
+  const onSegment = (areas[incidentId] ?? []).some(
+    (a) => startedAt[a.id] && a.status === 'in_progress' && !a.deleted_at,
+  )
+  return { searching: onSegment, assignmentId: null }
 }
 
 interface ShareState {
@@ -140,13 +168,15 @@ export const useIncidentShare = create<ShareState>()(
         if (!uid) return
 
         const recordedAt = new Date(fix.timestamp).toISOString()
+        const unitId = get().unitOwner === uid ? (get().unitIds[incidentId] ?? null) : null
+        const doing = searchingNow(incidentId, uid, unitId)
         const row: Queued = {
           // Unique per user per fix, which is what makes a retry safe.
           client_id: `${uid}:${fix.timestamp}`,
           user_id: uid,
           incident_id: incidentId,
-          asset_id:
-            get().unitOwner === uid ? (get().unitIds[incidentId] ?? null) : null,
+          asset_id: unitId,
+          assignment_id: doing.assignmentId,
           lat: fix.lat,
           lng: fix.lon,
           heading_deg: fix.heading,
@@ -155,6 +185,7 @@ export const useIncidentShare = create<ShareState>()(
           altitude_m: fix.altitude,
           recorded_at: recordedAt,
           provider: 'navmate',
+          extras: { searching: doing.searching },
         }
 
         // Oldest out first: a two-hour-old position is of no use to anyone
