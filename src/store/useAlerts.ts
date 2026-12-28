@@ -14,7 +14,11 @@ interface AlertState {
   list: Alert[]
   known: Known
   muted: boolean
+  /** Whose news this is: a phone can be shared. */
+  ownerId: string | null
 
+  /** Another person on this phone starts with a clean list. */
+  forUser: (userId: string) => void
   tell: (alerts: Alert[], learned?: Known) => void
   dismiss: (id: string) => void
   clear: () => void
@@ -30,6 +34,13 @@ export const useAlerts = create<AlertState>()(
       list: [],
       known: {},
       muted: false,
+      ownerId: null,
+
+      forUser: (userId) => {
+        const { ownerId } = get()
+        if (ownerId === userId) return
+        set(ownerId ? { ownerId: userId, list: [], known: {} } : { ownerId: userId })
+      },
 
       tell: (alerts, learned = {}) => {
         const { list, known } = get()
@@ -52,7 +63,7 @@ export const useAlerts = create<AlertState>()(
     {
       name: 'navmate.alerts.v1',
       storage: createJSONStorage(() => localStorage),
-      partialize: (s) => ({ list: s.list, known: s.known, muted: s.muted }),
+      partialize: (s) => ({ list: s.list, known: s.known, muted: s.muted, ownerId: s.ownerId }),
     },
   ),
 )

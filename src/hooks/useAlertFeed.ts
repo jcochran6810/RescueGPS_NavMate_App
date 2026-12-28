@@ -25,6 +25,7 @@ export function useAlertFeed(): void {
 
   useEffect(() => {
     if (!userId) return
+    useAlerts.getState().forUser(userId)
     const { alerts, learned } = collectAlerts(
       {
         userId,

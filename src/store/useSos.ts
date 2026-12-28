@@ -4,6 +4,7 @@ import { supabase, errorMessage } from '@/lib/supabase'
 import { isOffline, isTransient } from '@/lib/retry'
 import { newId } from '@/lib/newId'
 import {
+  seenKey,
   isOldPosition,
   sosCancelRows,
   sosPositionRow,
@@ -57,7 +58,7 @@ interface SosState {
   hide: (id: string) => void
   flush: () => Promise<void>
   checkAnswers: () => Promise<void>
-  markSeen: (key: string) => void
+  markSeen: (userId: string | null, key: string) => void
   loadOthers: (incidentId: string) => Promise<void>
   subscribeOthers: (incidentId: string) => () => void
 }
@@ -335,8 +336,8 @@ export const useSos = create<SosState>()(
           }
         },
 
-        markSeen: (key) => {
-          const seen = { ...get().seen, [key]: new Date().toISOString() }
+        markSeen: (userId, key) => {
+          const seen = { ...get().seen, [seenKey(userId, key)]: new Date().toISOString() }
           const keys = Object.keys(seen)
           for (const k of keys.slice(0, Math.max(0, keys.length - 500))) delete seen[k]
           set({ seen })

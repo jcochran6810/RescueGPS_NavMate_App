@@ -73,7 +73,7 @@ export function AlarmOverlay() {
     return u ? unitName(u) : 'another crew'
   }
   const seenSos = (s: CrewSos) => {
-    markSeen(s.key)
+    markSeen(userId, s.key)
     const m = withSos(s)
     if (m) markRead(m)
   }

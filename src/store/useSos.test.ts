@@ -285,7 +285,10 @@ describe('other crews\' SOS', () => {
   it('each stands on its own until it is put away, and mine is not an alarm to me', () => {
     const events = [event({}), event({ id: 'e2', client_id: 'c2', user_id: 'other' }), event({ id: 'e3', client_id: 'c3', user_id: 'me' })]
     expect(openCrewSos(events, {}, 'me', now).map((s) => s.key)).toEqual(['c1', 'c2'])
-    expect(openCrewSos(events, { c1: 'x' }, 'me', now).map((s) => s.key)).toEqual(['c2'])
+    useSos.getState().markSeen('me', 'c1')
+    expect(openCrewSos(events, useSos.getState().seen, 'me', now).map((s) => s.key)).toEqual(['c2'])
+    // The next person on this phone has not seen it.
+    expect(openCrewSos(events, useSos.getState().seen, 'mate', now).map((s) => s.key)).toEqual(['c1', 'c2', 'c3'])
   })
 
   it('a position that follows belongs to the first alarm, and a cancelled one is over', () => {
@@ -294,7 +297,7 @@ describe('other crews\' SOS', () => {
     const open = openCrewSos([follow, first], {}, 'me', now)
     expect(open).toHaveLength(1)
     expect(open[0]).toMatchObject({ key: 'c1', position: { lat: 29.3, lon: -94.8, accuracyM: 12 } })
-    expect(openCrewSos([follow, first], { c1: 'x' }, 'me', now)).toEqual([])
+    expect(openCrewSos([follow, first], { 'me:c1': 'x' }, 'me', now)).toEqual([])
     const cancel = event({ id: 'e4', client_id: 'c4', event_type: 'status_update', extras: { cancels_sos: 'c1' } })
     expect(openCrewSos([follow, first, cancel], {}, 'me', now)).toEqual([])
   })

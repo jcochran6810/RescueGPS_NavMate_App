@@ -297,6 +297,9 @@ function eventPosition(e: SosEvent): SosPosition | null {
   }
 }
 
+/** A phone can be shared: what one person has put away still stands for the next. */
+export const seenKey = (userId: string | null, key: string) => `${userId ?? ''}:${key}`
+
 /** Other crews' SOS that this person has not put away, oldest first. */
 export function openCrewSos(
   events: SosEvent[],
@@ -313,7 +316,7 @@ export function openCrewSos(
     .sort((a, b) => Date.parse(a.recorded_at) - Date.parse(b.recorded_at))
   for (const e of inOrder) {
     const key = keyOf(e)
-    if (seen[key] || cancelled.has(key) || nowMs - Date.parse(e.recorded_at) > CREW_SOS_MS) continue
+    if (seen[seenKey(userId, key)] || cancelled.has(key) || nowMs - Date.parse(e.recorded_at) > CREW_SOS_MS) continue
     const known = byKey.get(key)
     if (!known) {
       byKey.set(key, { key, userId: e.user_id, at: e.recorded_at, words: e.description ?? '', position: eventPosition(e) })

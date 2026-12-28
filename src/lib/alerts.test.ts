@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { useAlerts } from '@/store/useAlerts'
 import { collectAlerts, type AlertInput, type Known } from './alerts'
 import type { FieldAssignment, FieldMessage } from './command'
 import type { SosEvent } from './sos'
@@ -145,5 +146,21 @@ describe('the search itself', () => {
 
   it('tells the person who is now in charge', () => {
     expect(tell({}, { incidents: [incident({ current_ic_id: 'me' })] })[1]).toEqual(['You are now in charge of this search | INC-1'])
+  })
+})
+
+describe('a phone two people share', () => {
+  it('starts the second with a clean list, and keeps the first through a restart', () => {
+    const news = { id: 'a', at: '', title: 't', body: '', urgent: false, section: 'incident' as const }
+    const store = useAlerts.getState()
+    store.setMuted(true)
+    store.forUser('one')
+    store.tell([news])
+    store.forUser('one')
+    expect(useAlerts.getState().list).toHaveLength(1)
+    store.forUser('two')
+    expect(useAlerts.getState().list).toEqual([])
+    store.tell([news])
+    expect(useAlerts.getState().list).toHaveLength(1)
   })
 })
