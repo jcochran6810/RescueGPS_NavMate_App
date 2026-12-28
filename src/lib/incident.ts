@@ -10,7 +10,7 @@
 
 import { currentMarkers } from '@/lib/markers'
 import type { Incident, IncidentOutcome, SarRecord, CluePayload, DriftMarkerPayload, LkpPayload } from './types'
-import { driftStartsAt } from './sar'
+import { driftStartsAt, notRecorded } from './sar'
 import { enteredAtMs, latestConditions, searchLkp, type SearchLkp } from './searchDatum'
 import { NM_TO_KM } from './geo'
 
@@ -395,6 +395,7 @@ export function incidentHandoff(input: HandoffInput): string {
               hoursAdrift != null
                 ? Math.max(1, Math.ceil(hoursAdrift) + 6)
                 : 24,
+            ...notRecorded(wind?.kts ?? null, current?.kts ?? null, current?.includesWind),
           }
         : null,
     },

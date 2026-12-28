@@ -657,10 +657,25 @@ export interface DatumReportInput {
 }
 
 /**
+ * For the drift engine: which of the two nobody recorded, by name. A wind left
+ * out because the current was measured with it in is not one of them.
+ */
+export function notRecorded(windKts: number | null, currentKts: number | null, windInCurrent = false) {
+  return {
+    wind_in_current: windInCurrent,
+    missing: [
+      ...(windKts === null && !windInCurrent ? ['wind'] : []),
+      ...(currentKts === null ? ['current'] : []),
+    ],
+  }
+}
+
+/**
  * Everything a datum run needs, in RescueGPS's own field names — `lng` not
  * `lon`, wind FROM, current TOWARD, knots throughout — so the file imports
  * into the drift engine without a translation step. `simulate_drift_params`
- * is exactly the parameter object of that engine's `simulateDrift()`.
+ * is the parameter object of that engine's `simulateDrift()`, with what was
+ * not recorded named beside it.
  */
 export function datumReport(input: DatumReportInput): string {
   const { result } = input
@@ -741,6 +756,11 @@ export function datumReport(input: DatumReportInput): string {
         current_direction_deg: input.currentTowardDeg,
         leeway_type: canonicalObjectKey(input.objectTypeKey),
         duration_hrs: Math.max(1, Math.ceil(result.hoursAdrift) + 6),
+        ...notRecorded(
+          input.windKts,
+          input.currentKts,
+          result.steps[result.steps.length - 1]?.current?.includesWind,
+        ),
       },
     },
     null,

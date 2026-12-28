@@ -172,6 +172,25 @@ describe('incidentHandoff', () => {
     expect(out.field_drift_data).toHaveLength(0)
   })
 
+  it('names the conditions nobody recorded, for the drift engine', () => {
+    const lkp = record({
+      kind: 'lkp', lat: 29.5, lon: -94.8,
+      payload: { source: 'gps', object_type: 'person_in_water', position_error_nm: 0.1 },
+    })
+    const params = (payload?: SarRecord['payload']) =>
+      JSON.parse(
+        incidentHandoff({ incident: INCIDENT, records: payload ? [lkp, record({ kind: 'environment', payload })] : [lkp] }),
+      ).simulate_drift_params
+    expect(params()).toMatchObject({ wind_speed_kts: null, current_speed_kts: null, missing: ['wind', 'current'] })
+    expect(params({ wind_from_deg: 180, wind_kts: 12 }).missing).toEqual(['current'])
+    // Measured off a marker the wind pushed too: left out on purpose.
+    expect(params({ wind_from_deg: 180, wind_kts: 12, current_toward_deg: 45, current_kts: 1, current_includes_wind: true })).toMatchObject({
+      wind_speed_kts: null,
+      wind_in_current: true,
+      missing: [],
+    })
+  })
+
   it('maps an old-key object type to its canonical code', () => {
     const records: SarRecord[] = [
       record({

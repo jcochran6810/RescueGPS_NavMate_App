@@ -222,6 +222,51 @@ describe('datumReport', () => {
   })
 })
 
+describe('what the report says was not recorded', () => {
+  const T0 = new Date('2026-09-14T12:00:00Z').getTime()
+  const HOUR = 3_600_000
+  const report = (wind: { fromDeg: number; kts: number } | null, current: { towardDeg: number; kts: number; includesWind?: boolean } | null) => {
+    const result = computeDatumFromHistory({
+      lkp: { lat: 29.5, lon: -94.8, time: T0 },
+      at: T0 + 2 * HOUR,
+      objectType: searchObjectType('person_in_water'),
+      lkpErrorNM: 0.1,
+      wind: wind ? [{ atMs: T0, ...wind }] : [],
+      current: current ? [{ atMs: T0, ...current }] : [],
+    })
+    // The wind is left out by the worksheet when the current has it in.
+    const used = current?.includesWind ? null : wind
+    return JSON.parse(
+      datumReport({
+        lkp: { lat: 29.5, lon: -94.8, time: T0, source: 'gps', errorNM: 0.1 },
+        objectTypeKey: 'person_in_water',
+        windFromDeg: used?.fromDeg ?? null,
+        windKts: used?.kts ?? null,
+        currentTowardDeg: current?.towardDeg ?? null,
+        currentKts: current?.kts ?? null,
+        result,
+      }),
+    ).simulate_drift_params
+  }
+  const WIND = { fromDeg: 180, kts: 12 }
+  const CURRENT = { towardDeg: 90, kts: 1 }
+
+  it('names each one, and gives it as null, never as a calm', () => {
+    expect(report(null, null)).toMatchObject({ wind_speed_kts: null, current_speed_kts: null, missing: ['wind', 'current'] })
+    expect(report(WIND, null)).toMatchObject({ wind_speed_kts: 12, current_speed_kts: null, missing: ['current'] })
+    expect(report(WIND, CURRENT).missing).toEqual([])
+  })
+
+  it('does not call the wind missing when the current was measured with it in', () => {
+    expect(report(WIND, { ...CURRENT, includesWind: true })).toMatchObject({
+      wind_speed_kts: null,
+      wind_in_current: true,
+      missing: [],
+    })
+    expect(report(WIND, CURRENT).wind_in_current).toBe(false)
+  })
+})
+
 describe('when the drift clock starts', () => {
   const t = (iso: string) => new Date(iso).getTime()
 
