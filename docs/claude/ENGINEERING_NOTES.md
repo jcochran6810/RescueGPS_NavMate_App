@@ -240,3 +240,30 @@ The rules every session needs stayed in CLAUDE.md.
   database only who has those two entries and never reads the medical list
   itself, so nobody's medical detail is kept on a phone. The same words are in
   the command system's `incidentStore.js`.
+- **A write to the phone's storage never throws.** Every store that keeps
+  something uses `phoneStorage` (`src/lib/phoneStorage.ts`). When the phone is
+  full it lets go of what can be read again (tide stations, ended searches),
+  then writes a store without the lists the server has too, then keeps it in
+  memory and says so (`StorageBanner`). A new store that keeps such a list adds
+  its name to `COPIES` there, and to `PER_SEARCH` when it is per search.
+- **Leaving a search is work that waits.** It is kept in `useIncidents.leaving`
+  and sent last (`sendLeaving`), after what the crew recorded there: command
+  takes nothing more from them for that search afterwards.
+- **A search that ends hands nothing over by itself.** When the open one ends
+  the crew chooses the next (`SearchEnded`); until then what they record has no
+  search on it. The position sharing that started for a search stops with it
+  (`src/lib/autoTrack.ts`).
+- **Other crews' records are shown, not used.** `src/lib/otherCrews.ts` lists
+  every crew's clues, positions and markers on the search. The datum works from
+  this crew's own (`recordsForSearch`), as before.
+- **Command's weather, drift run and unit row are read beside the crew's own.**
+  `commandConditions.ts` takes each value from the newest hour that has it (3 h
+  for weather, 12 h for water temperature) and only the survival clock uses it,
+  while the crew has no water temperature, and says "from command".
+  `driftAreas.ts` holds the shape of the `drift.areas` key command publishes; an
+  hour outside the run is never drawn from its neighbour.
+- **A person's size is kept in both sets of columns.** Command reads
+  centimetres and kilograms, this app writes feet, inches and pounds as well:
+  a measure goes whole, in both (`src/lib/bodySize.ts`).
+- **How much was searched is never filled in.** Command multiplies by it. The
+  report asks for it; Complete claims nothing.
