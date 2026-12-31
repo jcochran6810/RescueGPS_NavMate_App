@@ -136,7 +136,6 @@ export function IncidentCard() {
         </div>
         <p className="tnum text-xs text-slate-300">
           {incident.incident_number}. {capital(formatDuration(hours))} {since}
-          {incidents.pendingCount() > 0 && !online ? '. Offline, will sync' : ''}
         </p>
         {incident.incident_name && !incident.incident_name.includes(incident.incident_number) ? (
           <p className="text-xs text-slate-200">{incident.incident_name}</p>

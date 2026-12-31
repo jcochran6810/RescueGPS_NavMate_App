@@ -173,7 +173,7 @@ export function StartScreen({ draft }: { draft: StartDraft }) {
           below={
             place && again !== 'where' ? (
               onLand ? (
-                <Ask text="That place looks like land. People do go in from a beach, pier or ramp.">
+                <Ask text="That place looks like land. A beach, pier or ramp?">
                   <AnswerButton onClick={() => change((d) => standBy(d, 'land'))}>It is right</AnswerButton>
                   <AnswerButton onClick={() => reopen('where', true)}>Move it</AnswerButton>
                 </Ask>
@@ -274,7 +274,7 @@ function Question({
   return (
     <section
       aria-label={title}
-      className={'rounded-2xl border bg-navy-900 px-2.5 py-2 ' + (ring ? 'border-amber-300 ring-2 ring-amber-300/40' : 'border-white/15')}
+      className={'rounded-2xl border bg-navy-900 px-2.5 py-2 [@media(max-height:760px)]:py-1.5 ' + (ring ? 'border-amber-300 ring-2 ring-amber-300/40' : 'border-white/15')}
     >
       {answered === null ? (
         <>
@@ -306,7 +306,7 @@ function Question({
 /** Something odd in an answer. It is asked about; the search starts without an answer to it too. */
 function Ask({ text, children }: { text: string; children: ReactNode }) {
   return (
-    <div role="alert" className="mt-1.5 rounded-xl border border-amber-400/40 bg-amber-500/10 p-2">
+    <div role="alert" className="mt-1.5 rounded-xl border border-amber-400/40 bg-amber-500/10 p-2 [@media(max-height:760px)]:mt-1 [@media(max-height:760px)]:p-1.5">
       <p className="mb-1.5 text-xs leading-4 text-amber-100">{text}</p>
       <div className="grid auto-cols-fr grid-flow-col gap-1.5">{children}</div>
     </div>

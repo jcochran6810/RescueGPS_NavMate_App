@@ -154,7 +154,10 @@ ok('and the next back press is a real one', await onHome())
 await page.getByRole('button', { name: /Start a search/ }).click(); await settle()
 ok('Start a search asks its three questions on one screen',
    (await page.getByRole('dialog', { name: 'Start a search' }).count()) === 1)
-await page.getByRole('button', { name: 'Join one' }).click(); await settle()
+await page.goBack(); await settle()
+ok('phone back closes them', (await page.getByRole('dialog', { name: 'Start a search' }).count()) === 0 && (await onHome()))
+await page.getByRole('button', { name: /Start a search/ }).click(); await settle()
+await page.getByRole('button', { name: 'Join one', exact: true }).click(); await settle()
 ok('Join one opens the Incident step', /Incident/.test(await heading()), await heading())
 const steps = page.getByRole('navigation', { name: 'Search steps' })
 ok('with the four steps across the top',

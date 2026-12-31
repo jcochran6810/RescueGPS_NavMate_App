@@ -42,7 +42,7 @@ export function FullScreen({
     }
   }, [])
 
-  return createPortal(
+  const screen = (
     <div
       role="dialog"
       aria-modal="true"
@@ -74,9 +74,10 @@ export function FullScreen({
       <div className="safe-bottom border-t border-white/10 bg-navy-900 px-3 pt-2">
         <div className="mx-auto max-w-2xl">{footer}</div>
       </div>
-    </div>,
-    document.body,
+    </div>
   )
+  // On the body: no card around it can clip it. Rendered to text (tests), there is none.
+  return typeof document === 'undefined' ? screen : createPortal(screen, document.body)
 }
 
 /** The one big button at the bottom. */

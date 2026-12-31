@@ -130,7 +130,7 @@ export async function saveAnswer(incidentId: string, given: Given): Promise<Save
   })
   const i = people.findIndex((p) => p.id === personId)
   const description = entryWords({
-    field, type: incident.incident_type, person: i < 0 ? null : personName(people[i], i),
+    field, type: incident.incident_type, person: i < 0 || people.length < 2 ? null : personName(people[i], i),
     now: details, was: before, saidBy: details.saidBy as string | null, proposal, hidden, nowMs: Date.now(),
   })
   const entryId = await useAnswers.getState().say(incidentId, description, details)

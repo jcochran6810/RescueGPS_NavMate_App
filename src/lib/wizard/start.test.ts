@@ -186,3 +186,21 @@ describe('asked, never refused', () => {
 it('ages are read back in words', () => {
   expect([0, 10, 60, 90, 25 * 60].map((m) => agoWords(NOW - m * MIN, NOW))).toEqual(['just now', '10 min ago', '1 h ago', '1 h 30 min ago', '25 h ago'])
 })
+
+describe("this phone's own datum uses what was answered", () => {
+  const datum = (d: StartDraft, over: object = {}) => searchLkp({ records: [], incident: { ...saved(d), ...over } }).lkp
+
+  it('the circle somebody gave, else the usual error for a phone fix, marked as assumed', () => {
+    expect(datum(setRadius(seen(), 2))).toMatchObject({ errorNM: 2, errorAssumed: false })
+    expect(datum(seen())).toMatchObject({ errorAssumed: true })
+    // Command moved the position: the circle was round another place.
+    expect(datum(setRadius(seen(), 2), { lkp_lat: 29.6 })).toMatchObject({ errorAssumed: true })
+  })
+
+  it('a kayak drifts as a kayak, and a kind this app has no row for stays assumed', () => {
+    const boat = seen({ kind: (d) => pickKind(d, 'missing_vessel') })
+    const more = (watercraftType: string) => ({ more: { details: { watercraftType } } })
+    expect(datum(boat, more('kayak'))).toMatchObject({ objectKey: 'kayak_sea', objectAssumed: false })
+    expect(datum(boat, more('fishing_vessel'))).toMatchObject({ objectAssumed: true })
+  })
+})

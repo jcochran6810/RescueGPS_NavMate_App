@@ -107,7 +107,7 @@ export function AnswerSheet({ incident, about, asked, onSaved, onClose }: {
       onClose={onClose}
       closeLabel="Back"
       footer={
-        <BigButton disabled={!chosen || saving} onClick={() => void save()}>
+        <BigButton quiet={!chosen} disabled={saving} onClick={() => void save()}>
           {saving ? 'Saving' : !chosen ? 'Choose an answer' : sends ? 'Send to command' : hidden ? 'Add it' : 'Save'}
         </BigButton>
       }

@@ -224,7 +224,33 @@ describe('incidentHandoff', () => {
   })
 })
 
+describe('the answers about a search', () => {
+  const entry = {
+    id: 'e1', incident_id: INCIDENT.id, event_type: 'note_added', description: 'Life jacket on: Yes. Said by the brother.', recorded_by: 'me', created_at: '2026-08-06T12:20:00.000Z',
+    details: { kind: 'answer', v: 1, key: 'hasLifeJacket', personId: 'p1', state: 'known', value: true, saidBy: 'the brother' },
+  }
+
+  it('go along in the handoff: the boat, the details, and who said what when', () => {
+    const out = JSON.parse(incidentHandoff({
+      incident: { ...INCIDENT, incident_type: 'missing_vessel', urgency_level: null, more: { vessel_name: 'Sea Test', details: { peopleCount: '3', positionRadiusNm: 2 } } },
+      records: [], entries: [entry],
+    }))
+    expect(out.incident).toMatchObject({ vessel_name: 'Sea Test', urgency_level: null, details: { peopleCount: '3', positionRadiusNm: 2 } })
+    expect(out.timeline_events).toEqual([{ event_type: 'note_added', description: entry.description, details: entry.details, created_at: entry.created_at }])
+  })
+
+  it('a handoff without them is as it was', () => {
+    const out = JSON.parse(incidentHandoff({ incident: INCIDENT, records: [] }))
+    expect(out.timeline_events).toEqual([])
+    expect(out.incident).not.toHaveProperty('details')
+  })
+})
+
 describe('choice lists', () => {
+  it('every kind of search the start screen offers has its own words', () => {
+    expect(['missing_vessel', 'found_watercraft', 'debris_found', 'other'].map(incidentTypeLabel)).toEqual(['Boat missing or overdue', 'Empty boat found', 'Debris or gear found', 'Something else'])
+  })
+
   it('incident types are all valid against the RescueGPS CHECK constraint', () => {
     const allowed = new Set([
       'piw', 'kayak', 'jetski', 'swimmer', 'diver', 'missing_vessel',

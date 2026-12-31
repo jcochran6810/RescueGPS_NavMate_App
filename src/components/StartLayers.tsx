@@ -18,6 +18,8 @@ import { useTracker } from '@/store/useTracker'
  */
 
 type LatLon = { lat: number; lon: number }
+/** Degrees shown to each side of a place already chosen: about a mile. */
+const ROUND_IT = 0.015
 
 /** The height left for the map between the title and the button. */
 function useRoom(less: number): number {
@@ -36,7 +38,9 @@ export function ChartPlace({ title, start, onUse, onClose }: { title: string; st
   const [at, setAt] = useState<LatLon | null>(start)
   const height = useRoom(300)
   // Looks at the place already chosen once, and is then moved by hand.
-  const [frame] = useState(() => (start ? { key: 'start', points: [start] } : null))
+  const [frame] = useState(() =>
+    start ? { key: 'start', points: [-1, 1].map((s) => ({ lat: start.lat + s * ROUND_IT, lon: start.lon + s * ROUND_IT })) } : null,
+  )
   return (
     <FullScreen
       over
@@ -57,7 +61,7 @@ export function ChartPlace({ title, start, onUse, onClose }: { title: string; st
         height={height}
         frame={frame}
         longPress="pick"
-        markers={at ? [{ id: 'picked', name: 'Here', lat: at.lat, lon: at.lon }] : []}
+        markers={at ? [{ id: 'picked', name: 'Place', lat: at.lat, lon: at.lon }] : []}
         pickHint="Tap the place. Pinch or + to come closer first."
         onPick={(p) => setAt({ lat: p.lat, lon: p.lon })}
       />
