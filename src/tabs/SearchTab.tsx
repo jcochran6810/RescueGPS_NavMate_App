@@ -24,7 +24,7 @@ import {
   type PatternRequest,
   type SearchArea,
 } from '@/lib/patternPlan'
-import { searchObjectType, type DatumResult, type SearchObjectType, type WindReading } from '@/lib/sar'
+import { FIRST_SEARCH_FACTOR, searchObjectType, type DatumResult, type SearchObjectType, type WindReading } from '@/lib/sar'
 import {
   CLEAR_VISIBILITY_NM,
   coverageFactor,
@@ -144,8 +144,11 @@ export function SearchTab() {
     visibilityNM: choices.visibilityNM,
     seenAs: objectType.seenAs,
   })
-  // How sure the position is, where the size of the area is worked out from it.
-  const errorNM = middle?.sized && datum ? datum.totalErrorNM : null
+  // How sure the position is. With no drift to size the area from, the crew said
+  // how far out to search, and that is so many errors.
+  const typedRadius = typedNumber(choices.radius)
+  const errorNM =
+    middle?.sized && datum ? datum.totalErrorNM : typedRadius === null ? null : typedRadius / FIRST_SEARCH_FACTOR
   const lanes = suggestedSpacing({
     sweepNM,
     person: objectType.seenAs === 'person_in_water' && !objectType.noPublishedRow,
@@ -684,8 +687,11 @@ function PatternForm(props: {
           </div>
           <p className="tnum mt-2 text-xs text-slate-300">{props.covers}</p>
           <p className="tnum mt-1 text-xs text-slate-400">
-            Sweep width, the strip a lookout covers: {fmt.length(sweepNM)}
-            {sweepNM < 0.1 ? ` (${Math.round(sweepNM * YARDS_IN_NM)} yards)` : ''} for{' '}
+            Sweep width, the strip a lookout covers:{' '}
+            {sweepNM < 0.1
+              ? `${Math.round(sweepNM * YARDS_IN_NM)} yards (${Number(sweepNM.toPrecision(2))} NM)`
+              : fmt.length(sweepNM)}{' '}
+            for{' '}
             {props.objectType.label.toLowerCase()} {night ? 'in the dark' : 'in daylight'}, {choices.sea} sea
             {choices.visibilityNM != null && choices.visibilityNM < CLEAR_VISIBILITY_NM
               ? `, seeing ${choices.visibilityNM} NM`

@@ -344,7 +344,7 @@ export const LKP_ERROR_NM: Record<LkpSource, number> = {
 
 /**
  * A boat whose own position is vague, NM: "15 NM for boats", where nobody knows
- * how it finds its way (COMDTINST 16130.2I, H.3.3.1(c)).
+ * how it finds its position (COMDTINST 16130.2I, H.3.3.1(c)).
  */
 export const VAGUE_BOAT_ERROR_NM = 15
 
@@ -355,6 +355,9 @@ export const VAGUE_BOAT_ERROR_NM = 15
  * manuals are reported to use an eighth to a third.
  */
 export const DRIFT_ERROR_SHARE = 0.3
+
+/** The first search reaches this many total probable errors out (COMDTINST 16130.2I, H.5.6.5). */
+export const FIRST_SEARCH_FACTOR = 1.1
 
 /** Search-unit navigation error, NM. GPS-equipped: small and flat. */
 export const NAV_ERROR_NM = 0.1
@@ -616,7 +619,7 @@ export function computeDatumFromHistory(input: DatumHistoryInput): DatumResult {
   const spread: Vector = { n: right.n - left.n, e: right.e - left.e }
   const divergenceNM = vectorSpeed(spread)
   const totalErrorNM = Math.hypot(input.lkpErrorNM, NAV_ERROR_NM, DRIFT_ERROR_SHARE * pathNM)
-  const sideRadiusNM = 1.1 * totalErrorNM
+  const sideRadiusNM = FIRST_SEARCH_FACTOR * totalErrorNM
   const twoAreas = divergenceNM >= ONE_AREA_MAX_DIVERGENCE_E * totalErrorNM
 
   return {

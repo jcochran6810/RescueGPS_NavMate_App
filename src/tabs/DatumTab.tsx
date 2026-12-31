@@ -773,8 +773,8 @@ function LkpCard({
           <p className="mt-1 text-[11px] text-slate-400">
             {LKP_ERROR_NM.witness.toFixed(1)} NM for a witness and {LKP_ERROR_NM.estimated} NM for an estimate are
             this app's own starting figures, not published ones: change the error if you know better. The Coast
-            Guard counts {VAGUE_BOAT_ERROR_NM} NM for a boat that does not know its position (COMDTINST 16130.2I,
-            February 2026, H.3.3.1).
+            Guard counts {VAGUE_BOAT_ERROR_NM} NM for a boat when nobody knows how it finds its position (COMDTINST
+            16130.2I, February 2026, H.3.3.1).
           </p>
 
           <div className="mt-2 grid grid-cols-2 gap-2">
@@ -861,7 +861,7 @@ function IncidentLkpDetails({
           The incident does not say {[lkp.objectAssumed && 'what to look for', lkp.errorAssumed && 'how good this position is'].filter(Boolean).join(' or ')}.
           Assumed here. Change it if you know.
           {lkp.errorAssumed && lkp.source !== 'gps' &&
-            ` The error is this app's own starting figure; the Coast Guard counts ${VAGUE_BOAT_ERROR_NM} NM for a boat that does not know its position.`}
+            ` The error is this app's own starting figure; the Coast Guard counts ${VAGUE_BOAT_ERROR_NM} NM for a boat when nobody knows how it finds its position.`}
         </p>
       )}
       <div className="mt-1 grid grid-cols-2 gap-2">

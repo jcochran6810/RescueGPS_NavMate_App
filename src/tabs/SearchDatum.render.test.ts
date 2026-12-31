@@ -144,7 +144,7 @@ describe('how good the last known position is', () => {
     const form = datumScreen()
     expect(form).toContain('Boat, position not known well')
     expect(form).toMatch(/1.0 NM for a witness and 2.5 NM for an estimate are this app&#x27;s own starting figures, not published ones/)
-    expect(form).toMatch(/Coast Guard counts 15 NM for a boat that does not know its position/)
+    expect(form).toMatch(/Coast Guard counts 15 NM for a boat when nobody knows how it finds its position/)
     // Nobody has chosen yet: a witness, as before.
     expect(form).toMatch(/aria-pressed="true"[^>]*>Witness</)
   })
@@ -258,11 +258,30 @@ describe('how wide a strip a lookout covers', () => {
   it('at night: a tenth, gaps between the closest lanes there are, and the lower chance', () => {
     const dark = seen(null, { night: true })
     // 0.03 NM x 2025.4 yards.
-    expect(dark).toContain('Sweep width, the strip a lookout covers: 0.03 NM (61 yards)')
+    expect(dark).toContain('Sweep width, the strip a lookout covers: 61 yards (0.03 NM)')
     expect(dark).toContain('at most a tenth of the daylight width')
     expect(dark).toMatch(/Suggested: 0.1 NM, the closest a boat can steer. A lookout covers only 61 yards here/)
     // C = 0.03 / 0.1: 26 %.
     expect(pod(dark)).toBe(26)
+    // Half of that in 20 kn of wind. It read "0.01 NM (30 yards)"; 0.01 NM is 20 yards.
+    expect(seen(null, { night: true }, 20)).toContain('covers: 30 yards (0.015 NM)')
+  })
+
+  it('no drift to size the area from: the lanes follow how far out the crew says to search', () => {
+    // The radius searched is 1.1 x the probable error, so 3 NM is an error of
+    // 2.7 and 1 NM one of 0.9. The 0.1 NM rule is for an error up to 0.5 NM: with
+    // it a 3 NM circle took 244 NM of track and a third of it was left out.
+    const around = (radius: string) => {
+      put([lkp(W.lat, W.lon, NOW - H, NOW - H)])
+      useSearchPlan.getState().setPattern(null, { sea: 'calm', night: false, code: 'PS', visibilityNM: null, radius })
+      return patternScreen()
+    }
+    expect(around('0.5')).toContain('placeholder="0.1"')
+    expect(around('1')).toContain('placeholder="0.18"')
+    const wide = around('3')
+    expect(wide).toContain('placeholder="0.3"')
+    expect(wide).toContain('Covers the whole area')
+    expect(wide).not.toContain('The rest is not searched')
   })
 
   it('a sector search gives its chance, with legs of twice the sweep width', () => {
