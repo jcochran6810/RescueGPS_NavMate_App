@@ -164,7 +164,7 @@ describe('a chart layer that did not load', () => {
     expect(b.failedBands).toEqual([])
     const third = service()
     await fetchChartArea(BOX, { fetcher: third.fetcher, base: { features: b, regions: b.regions } })
-    expect(new Set(third.asked)).toEqual(new Set(['harbour:Land_Area', 'approach:Land_Area']))
+    expect(new Set(third.asked)).toEqual(new Set(['berthing:Land_Area', 'harbour:Land_Area', 'approach:Land_Area']))
   })
 
   it('is seen when only a corner of the layer failed', async () => {

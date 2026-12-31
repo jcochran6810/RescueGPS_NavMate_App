@@ -20,11 +20,11 @@ export const ENC_CACHE_NAME = 'navmate-enc'
 /**
  * Entries kept.
  *
- * One area load asks up to three bands (`bandsForSpan`), each a layer list plus
- * about thirteen layer queries — some forty requests, more when a busy harbour
- * trips the transfer limit and the box is split. `useChartData` remembers the
- * last twenty areas, so ~900 entries is what the saved list promises; the rest
- * is headroom for those splits.
+ * One area load asks up to four bands (`bandsForSpan`), each a layer list plus
+ * about thirty-five layer queries, or two where there is no berthing chart: 101
+ * requests for a short hop at Galveston (measured 2026-12-31), more when the
+ * transfer limit splits a box. So this holds about fifteen such areas, fewer
+ * than the twenty `useChartData` remembers.
  */
 export const ENC_CACHE_MAX_ENTRIES = 1500
 

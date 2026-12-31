@@ -302,7 +302,7 @@ export function spanText(o: Pick<LegOverhead, 'kind' | 'name'>): string {
 
 /** The same in a few words, for the leg's own line and the steering card. */
 export function overheadNote(o: LegOverhead): string {
-  const what = o.kind === 'bridge' ? 'Bridge' : 'Overhead cable'
+  const what = o.kind === 'bridge' ? 'Bridge' : 'Overhead cable or pipe'
   const height = o.clearanceM != null ? overheadHeightText(o.clearanceM) : null
   switch (o.state) {
     case 'low':
