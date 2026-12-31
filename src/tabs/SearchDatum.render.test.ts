@@ -268,6 +268,7 @@ describe('how wide a strip a lookout covers', () => {
   it('a sector search gives its chance, with legs of twice the sweep width', () => {
     const vs = seen(null, { code: 'VS' })
     expect(vs).toContain('placeholder="0.6"')
+    expect(vs).toContain('twice the sweep width (2 NM at the most) where that is further')
     // 1 - e^(-2.86 x 0.3 / 0.6) = 76 %; with the 2 NM legs it used to ask for, 35 %.
     expect(pod(vs)).toBe(76)
     expect(pod(seen(null, { code: 'VS', sectorRadius: '2' }))).toBe(35)

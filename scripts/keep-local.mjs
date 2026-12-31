@@ -15,4 +15,6 @@ export const DATABASE = (url) => url.hostname.endsWith('.supabase.co') || url.po
 export async function keepLocal(context) {
   await context.routeWebSocket(/./, (ws) => ws.close())
   await context.route((url) => url.hostname !== '127.0.0.1' || url.port === '4999', (r) => r.abort())
+  // The host's own script. A plain file server answers it with the page, which is an error on every page.
+  await context.route('**/_vercel/**', (r) => r.abort())
 }

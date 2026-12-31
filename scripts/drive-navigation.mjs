@@ -66,7 +66,7 @@ page.on('pageerror', (e) => errors.push(String(e)))
 await page.addInitScript(() => {
   if (location.protocol === 'about:') return
   const now = Math.floor(Date.now() / 1000)
-  localStorage.setItem('sb-ekhvfypxuxskjglwwoqh-auth-token', JSON.stringify({
+  for (const db of ['ekhvfypxuxskjglwwoqh', '127']) localStorage.setItem(`sb-${db}-auth-token`, JSON.stringify({
     access_token: 'stub', token_type: 'bearer', expires_in: 3600,
     expires_at: now + 3600, refresh_token: 'stub',
     user: { id: '11111111-1111-4111-8111-111111111111', email: 'drive@test', aud: 'authenticated' },

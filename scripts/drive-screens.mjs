@@ -379,7 +379,7 @@ await part(async () => {
 
 // A time that has not come yet: said on the page, and it does not go on until it is put right.
 await part(async () => {
-  const { page, context, go, picture } = await open({ width: 390, height: 844 })
+  const { page, context, go, picture } = await open({ width: 390, height: 844 }, { more: (db) => { db.incidents = [] } })
   await go('Incident')
   await page.getByRole('button', { name: /New Search Incident/i }).first().click()
   const sheet = page.getByRole('dialog', { name: 'New search incident' })

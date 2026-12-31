@@ -669,8 +669,8 @@ function PatternForm(props: {
       <p className="tnum mt-1.5 text-xs text-slate-400">
         {code !== 'VS'
           ? spacingNote(props.lanes.rule, props.lanes.spacingNM, sweepNM)
-          : 'Suggested legs reach the edge of the area, or twice the sweep width where that is further: the Coast ' +
-            "Guard's rule for a boat's first sector search. The IMO's usual 2 to 5 NM is for larger searches."}
+          : 'Suggested legs reach the edge of the area, or twice the sweep width (2 NM at the most) where that is further. ' +
+            "Twice the width is the Coast Guard's rule for a boat's first sector search; the IMO's usual 2 to 5 NM is for larger searches."}
       </p>
 
       {!laid || !asked ? (
