@@ -1,5 +1,6 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { useOpensAndCloses } from '@/hooks/useSettled'
 import { useBackDismiss } from '@/store/useSection'
 
 /**
@@ -18,6 +19,7 @@ export function FullScreen({
   onClose,
   closeLabel = 'Close',
   over = false,
+  onClickCapture,
 }: {
   /** Announced to screen readers as the name of the dialog. */
   label: string
@@ -32,8 +34,11 @@ export function FullScreen({
   closeLabel?: string
   /** On top of another one of these. */
   over?: boolean
+  /** Before any press in here (hooks/useSettled). */
+  onClickCapture?: (e: MouseEvent) => void
 }) {
   useBackDismiss(true, onClose)
+  useOpensAndCloses()
   useEffect(() => {
     const previous = document.body.style.overflow
     document.body.style.overflow = 'hidden'
@@ -47,6 +52,7 @@ export function FullScreen({
       role="dialog"
       aria-modal="true"
       aria-label={label}
+      onClickCapture={onClickCapture}
       onKeyDown={(e) => {
         if (e.key !== 'Escape') return
         e.stopPropagation()

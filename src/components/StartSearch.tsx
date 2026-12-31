@@ -3,6 +3,7 @@ import { AnswerButton, Ask, BigButton, FullScreen } from '@/components/FullScree
 import { WhenAnswers, WhereAnswers } from '@/components/PlaceAndTime'
 import { useNow } from '@/hooks/useNow'
 import { useOnline } from '@/hooks/useOnline'
+import { useSettled } from '@/hooks/useSettled'
 import { formatPlace } from '@/lib/placeText'
 import { formatAccuracy } from '@/lib/units'
 import { startQuestion } from '@/lib/wizard/answerStates.js'
@@ -77,6 +78,9 @@ export function StartScreen({ draft }: { draft: StartDraft }) {
   const onLand = landQuestion(draft)
   const extra = left.length === 0 && again === null && !odd && !onLand ? nextExtra(draft) : null
 
+  // Everything below folds and moves with each answer.
+  const settled = useSettled([type, draft.where, draft.when, again, odd?.kind, onLand, extra?.key].join())
+
   const answer = (next: (d: StartDraft) => StartDraft) => {
     change(next)
     setAgain(null)
@@ -115,6 +119,7 @@ export function StartScreen({ draft }: { draft: StartDraft }) {
   return (
       <FullScreen
         label="Start a search"
+        onClickCapture={settled}
         title="Start a search"
         note={online ? undefined : 'No signal: it starts on this phone, and is sent later'}
         onClose={close}

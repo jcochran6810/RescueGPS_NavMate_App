@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { AnswerSheet, type Asked } from '@/components/AnswerSheet'
 import { AnswerButton, BigButton, FullScreen } from '@/components/FullScreen'
 import { NotAccepted } from '@/components/NotAccepted'
@@ -6,6 +6,7 @@ import { WhenAnswers, WhereAnswers } from '@/components/PlaceAndTime'
 import { useNow } from '@/hooks/useNow'
 import { useOnline } from '@/hooks/useOnline'
 import { useSearchAnswers, type AboutSearch } from '@/hooks/useSearchAnswers'
+import { useSettled } from '@/hooks/useSettled'
 import type { Incident } from '@/lib/types'
 import { foundOf, nothingKnown, personName } from '@/lib/victim'
 import {
@@ -50,9 +51,9 @@ export function SearchDetails({ incident }: { incident: Incident }) {
   )
 }
 
-function Panel({ label, children, bold = false }: { label: string; children: ReactNode; bold?: boolean }) {
+function Panel({ label, children, bold = false, onClickCapture }: { label: string; children: ReactNode; bold?: boolean; onClickCapture?: (e: MouseEvent) => void }) {
   return (
-    <section aria-label={label} className={'rounded-2xl border bg-navy-900 p-3 [@media(max-height:760px)]:py-2 ' + (bold ? 'border-white/30' : 'border-white/15')}>
+    <section aria-label={label} onClickCapture={onClickCapture} className={'rounded-2xl border bg-navy-900 p-3 [@media(max-height:760px)]:py-2 ' + (bold ? 'border-white/30' : 'border-white/15')}>
       {children}
     </section>
   )
@@ -90,11 +91,19 @@ function NextQuestion({ incident, about, saved, onSaved, onAsk, onGroup }: {
   const known = facts.filter((f) => f.state === 'known').length
   const ours = isOurs(incident)
   const noPlace = incident.lkp_lat === null
+  const settled = useSettled(away ? 'away' : `${question?.key} ${question?.personId}`)
 
+  const saving = useRef(false)
   async function answer(given: Given) {
-    const done = await saveAnswer(incident.id, given)
-    if (done) onSaved(done)
-    else toast('Not saved. Sign in again first.', 'error')
+    if (saving.current) return
+    saving.current = true
+    try {
+      const done = await saveAnswer(incident.id, given)
+      if (done) onSaved(done)
+      else toast('Not saved. Sign in again first.', 'error')
+    } finally {
+      saving.current = false
+    }
   }
 
   const line = saved?.incidentId === incident.id && (
@@ -143,7 +152,7 @@ function NextQuestion({ incident, about, saved, onSaved, onAsk, onGroup }: {
     void answer({ ...about1, value })
   }
   return (
-    <Panel label="The next question" bold>
+    <Panel label="The next question" bold onClickCapture={settled}>
       <div className="flex items-start justify-between gap-2">
         <h3 className="text-base leading-snug font-semibold text-slate-50">{who}{question.question}</h3>
         <span className="tnum shrink-0 pt-0.5 text-xs text-slate-300">{known} of {facts.length}</span>
