@@ -9,8 +9,8 @@ import { errorMessage, supabase } from '@/lib/supabase'
 import { KEPT_AT_COMMAND } from '@/lib/wizard/incidentRow'
 import type { By, Entry } from '@/lib/wizard/answerStates.js'
 import { useAuth } from '@/store/useAuth'
-import { isUnsentIncident, sendToSearch } from '@/store/useIncidents'
-import { isUnsentPerson, personIdNow } from '@/store/useVictims'
+import { isUnsentIncident, sendToSearch, useIncidents } from '@/store/useIncidents'
+import { isUnsentPerson, personIdNow, useVictims } from '@/store/useVictims'
 
 /**
  * Who answered what about a search, and when: one entry an answer on the
@@ -190,6 +190,13 @@ export const useAnswers = create<AnswersState>()(
     },
   ),
 )
+
+/** What an answer waited for, the search or the person, is on the server now: it follows at once. */
+function follow(now: { pending: unknown[] }, was: { pending: unknown[] }): void {
+  if (now.pending.length < was.pending.length && useAnswers.getState().pending.length > 0) void useAnswers.getState().flush()
+}
+useIncidents.subscribe(follow)
+useVictims.subscribe(follow)
 
 /** Another account on this phone: its unsent answers are set aside under it, not lost. */
 function takeOver(uid: string): boolean {

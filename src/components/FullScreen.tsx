@@ -87,7 +87,7 @@ export function BigButton({ children, onClick, disabled, quiet = false }: { chil
       onClick={onClick}
       disabled={disabled}
       className={
-        'flex min-h-14 w-full items-center justify-center rounded-2xl px-4 text-base font-semibold transition-colors ' +
+        'flex min-h-14! w-full items-center justify-center rounded-2xl px-4 text-base font-semibold transition-colors ' +
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300 disabled:cursor-not-allowed disabled:opacity-50 ' +
         (quiet ? 'border border-sky-400/50 bg-sky-500/15 text-sky-100' : 'bg-sky-500 text-navy-950 hover:bg-sky-400 active:bg-sky-600')
       }
@@ -120,7 +120,7 @@ export function AnswerButton({
       aria-pressed={pressed}
       disabled={disabled}
       className={
-        'flex min-h-12 flex-col items-center justify-center rounded-xl border px-2 py-1 text-center text-sm leading-tight font-semibold transition-colors ' +
+        'flex min-h-12! flex-col items-center justify-center rounded-xl border px-2 py-1 text-center text-sm leading-tight font-semibold transition-colors ' +
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 disabled:opacity-60 ' +
         (pressed
           ? 'border-sky-300 bg-sky-600 text-white '

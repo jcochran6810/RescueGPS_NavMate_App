@@ -103,7 +103,6 @@ export function StartScreen({ draft }: { draft: StartDraft }) {
       close()
       useStartDraft.getState().clear()
       goTo('incident')
-      toast(`${done.incident_number} started${online ? '' : '. It is sent when there is signal'}`, 'success')
     } finally {
       setStarting(false)
     }

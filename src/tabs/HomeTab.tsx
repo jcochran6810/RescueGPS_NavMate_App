@@ -162,7 +162,7 @@ export function HomeTab({ onNavigate }: { onNavigate: (tab: TabId) => void }) {
           <BigAction
             icon={LifeBuoy}
             title={started ? 'Continue the search you started' : 'Start a search'}
-            detail={started ? 'Your answers are kept' : 'Three questions, or join one'}
+            detail={started ? 'Your answers are kept' : 'Open or join one'}
             tone="search"
             onClick={() => useStartDraft.getState().open()}
           />

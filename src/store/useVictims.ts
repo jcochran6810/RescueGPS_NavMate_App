@@ -24,7 +24,7 @@ import {
   type VictimDraft,
   type VictimRow,
 } from '@/lib/victim'
-import { isUnsentIncident } from '@/store/useIncidents'
+import { isUnsentIncident, useIncidents } from '@/store/useIncidents'
 
 /**
  * The people being looked for: every one command has on the search and every
@@ -86,7 +86,10 @@ function applyOps(rows: VictimRow[], ops: PendingOp[], incidentId: string): Vict
     if (incidentOf(op) !== incidentId) continue
     const known = byId.get(rowOf(op))
     if (op.kind === 'create') byId.set(op.row.id, { ...op.row, ...known })
-    else if (known) byId.set(op.id, { ...known, ...op.patch })
+    else if (known) {
+      // What was added to the medical list goes to command, and is not on this phone.
+      byId.set(op.id, { ...known, ...Object.fromEntries(Object.entries(op.patch).filter(([k]) => k !== ADD_CONDITIONS && k !== ADD_MEDICAL_NOTE)) } as VictimRow)
+    }
   }
   return inOrder([...byId.values()])
 }
@@ -404,6 +407,11 @@ function fromOneDraftPerIncident(stored: unknown) {
     failed: failed.flatMap((f) => op(f.incidentId).map((o) => ({ op: o, reason: f.reason, failedAt: f.failedAt }))),
   }
 }
+
+/** The search they belong to is on the server now: they follow at once. */
+useIncidents.subscribe((now, was) => {
+  if (now.pending.length < was.pending.length && useVictims.getState().pending.length > 0) void useVictims.getState().flush()
+})
 
 /**
  * The people from the new-incident wizard had a queue of their own. A

@@ -11,7 +11,7 @@ import { canUpdateIncident } from '@/lib/incident'
 import { ADD_CONDITIONS, ADD_MEDICAL_NOTE, personName, type VictimRow } from '@/lib/victim'
 import { LKP_ERROR_NM } from '@/lib/sar'
 import type { Incident, LkpPayload } from '@/lib/types'
-import { answerDetails, fieldOf, fromState, type AnswerDetails, type AnswerState, type Entry, answerStates } from '@/lib/wizard/answerStates.js'
+import { answerDetails, fieldOf, fromState, type AnswerDetails, type AnswerState, type Entry, answerStates, sameAnswer } from '@/lib/wizard/answerStates.js'
 import { incidentAnswers, incidentPatch, personAnswers, personPatch, withAnswer, type Patch, type PlaceValue } from '@/lib/wizard/answers'
 import { answerRow, KEPT_AT_COMMAND } from '@/lib/wizard/incidentRow'
 import type { Answers } from '@/lib/wizard/rows'
@@ -67,6 +67,10 @@ export interface SavedAnswer {
   description: string
   /** It went to command to decide, and the search is as it was. */
   proposal: boolean
+  /** Which answer, and what it says now. */
+  key: string
+  personId: string | null
+  value: unknown
   before: AnswerState | null
   /** It can be taken back: not what was added to a list this phone does not have. */
   undo: boolean
@@ -130,17 +134,24 @@ export async function saveAnswer(incidentId: string, given: Given): Promise<Save
     now: details, was: before, saidBy: details.saidBy as string | null, proposal, hidden, nowMs: Date.now(),
   })
   const entryId = await useAnswers.getState().say(incidentId, description, details)
-  return entryId ? { incidentId, entryId, description, proposal, before, undo: !hidden, back } : null
+  return entryId ? { incidentId, entryId, description, proposal, key, personId, value: details.value, before, undo: !hidden, back } : null
 }
 
 /** Taken back: the search is as it was, and the record says so. */
 export async function undoAnswer(saved: SavedAnswer): Promise<void> {
   const { incidentId, back } = saved
-  if (back.incident && Object.keys(back.incident).length > 0) void useIncidents.getState().updateIncident(incidentId, back.incident)
+  const incident = useIncidents.getState().visible().find((i) => i.id === incidentId)
   const people = peopleOf(useVictims.getState(), incidentId)
-  for (const { id, patch } of back.people) {
-    const p = people.find((x) => x.id === personIdNow(id))
-    if (p) void useVictims.getState().edit(p, patch)
+  const personId = saved.personId && personIdNow(saved.personId)
+  // Somebody else has said something since: that stays.
+  const now = incident && answersAbout(incident, people, []).states.find((s) => s.key === saved.key && s.personId === personId)
+  const same = !!now && (now.state === 'known' ? sameAnswer(now.value, saved.value) : saved.value === null)
+  if (same) {
+    if (back.incident && Object.keys(back.incident).length > 0) void useIncidents.getState().updateIncident(incidentId, back.incident)
+    for (const { id, patch } of back.people) {
+      const p = people.find((x) => x.id === personIdNow(id))
+      if (p && Object.keys(patch).length > 0) void useVictims.getState().edit(p, patch)
+    }
   }
   await useAnswers.getState().say(incidentId, `Taken back. ${saved.description}`, { kind: 'undo', v: 1, entryId: saved.entryId, by: myself() })
 }

@@ -87,7 +87,7 @@ export function countsFrom(i: Pick<Incident, 'incident_type' | 'incident_time' |
   const [there, happened] = [ms(i.lkp_time), ms(i.incident_time)]
   const found = ['found_watercraft', 'debris_found', 'debris_field', 'life_raft'].includes(type)
   if (Number.isFinite(there) && !(happened < there - 60_000)) {
-    return { atMs: there, since: found ? 'since found' : type === 'missing_vessel' ? 'since the last contact' : type === 'other' ? 'since then' : 'since last seen' }
+    return { atMs: there, since: found ? 'since found' : type === 'missing_vessel' ? 'since last contact' : type === 'other' ? 'since then' : 'since last seen' }
   }
   if (Number.isFinite(happened)) return { atMs: happened, since: type === 'missing_person_piw' ? 'since they went in' : 'since it happened' }
   return { atMs: Date.parse(i.created_at), since: 'since it was opened' }

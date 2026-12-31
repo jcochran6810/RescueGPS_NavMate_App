@@ -221,7 +221,7 @@ function Line({ s, incident, about, sent, onAsk }: { s: AnswerState; incident: I
   const said = (a: { state: string; value: unknown; about?: boolean }) => (a.state === 'known' ? capital(valueWords(s.field, a.value, a.about, now, format)) : 'Not known')
   return (
     <li>
-      <button type="button" onClick={() => onAsk({ key: s.key, personId: s.personId })} className="flex min-h-12 w-full items-center justify-between gap-2 py-1.5 text-left">
+      <button type="button" onClick={() => onAsk({ key: s.key, personId: s.personId })} className="flex min-h-12! w-full items-center justify-between gap-2 py-1.5 text-left">
         <span className="min-w-0 text-sm leading-snug text-slate-100">
           {label}
           {s.state === 'known' && !hidden ? <strong className="font-semibold text-slate-50">: {stateWords(s, now, format)}</strong> : null}
@@ -324,7 +324,7 @@ function AllDetails({ incident, about, group, onAsk, onClose }: { incident: Inci
         const known = p.list.filter((s) => s.state === 'known').length
         return (
           <details key={p.id} open={!!group || undefined} className="rounded-2xl border border-white/15 bg-navy-900 px-3">
-            <summary className="flex min-h-12 cursor-pointer items-center justify-between gap-2 text-sm font-semibold text-slate-50">
+            <summary className="flex min-h-12! cursor-pointer items-center justify-between gap-2 text-sm font-semibold text-slate-50">
               {p.label}
               <span className="text-xs font-normal text-slate-300">{known} of {p.list.length} known</span>
             </summary>

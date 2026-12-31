@@ -49,7 +49,7 @@ export function valueWords(field: Field, value: unknown, est: boolean | undefine
     case 'multiselect':
       return (Array.isArray(value) ? value : [value]).map((v) => optionsOf(field).find((o) => o.value === v)?.label ?? String(v)).join(', ')
     default:
-      return about(est, optionsOf(field).find((o) => o.value === value)?.label ?? String(value))
+      return about(est, optionsOf(field).find((o) => o.value === (value === 'field_gps' ? 'gps_device' : value))?.label ?? String(value).replace(/_/g, ' '))
   }
 }
 

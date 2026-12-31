@@ -36,6 +36,7 @@ import { SearchDetails } from '@/components/SearchDetails'
 import { SearchEnded } from '@/components/SearchEnded'
 import { kindLabel } from '@/lib/wizard/answers'
 import { hasStarted } from '@/lib/wizard/start'
+import { capital } from '@/lib/wizard/words'
 import { entriesOf, kept, useAnswers } from '@/store/useAnswers'
 import { draftOfStart, useStartDraft } from '@/store/useStartDraft'
 import { peopleOf, useVictims } from '@/store/useVictims'
@@ -103,7 +104,7 @@ export function IncidentCard() {
             conditions, markers, clues) then belongs to this search. It works
             without signal.
           </p>
-          <Button variant="primary" className="min-h-14 w-full text-base" onClick={() => useStartDraft.getState().open()}>
+          <Button variant="primary" className="min-h-14! w-full text-base" onClick={() => useStartDraft.getState().open()}>
             {started ? 'Continue the search you started' : 'Start a search'}
           </Button>
           {/* The other way onto a search: one that is already running. A second
@@ -134,7 +135,7 @@ export function IncidentCard() {
           </span>
         </div>
         <p className="tnum text-xs text-slate-300">
-          {incident.incident_number}. {formatDuration(hours)} {since}
+          {incident.incident_number}. {capital(formatDuration(hours))} {since}
           {incidents.pendingCount() > 0 && !online ? '. Offline, will sync' : ''}
         </p>
         {incident.incident_name && !incident.incident_name.includes(incident.incident_number) ? (
