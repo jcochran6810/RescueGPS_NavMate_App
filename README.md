@@ -281,8 +281,8 @@ overlay.
 
 The depths and hazards the route planner runs on come from **NOAA ENC Direct
 to GIS** (`encdirect.noaa.gov`), queried by bounding box per usage band —
-harbour, approach, coastal, general, overview, chosen by how long the passage
-is. Layer ids are **discovered at runtime** from the service's own layer list
+berthing, harbour, approach, coastal, general, overview, chosen by how long the
+passage is. Layer ids are **discovered at runtime** from the service's own layer list
 and matched by name, never hardcoded: NOAA republishes weekly and renumbers,
 and a hardcoded id that silently came back as something else would route a boat
 through a shoal. A query that hits its transfer limit is split into quadrants

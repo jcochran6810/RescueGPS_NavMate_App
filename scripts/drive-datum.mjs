@@ -17,6 +17,7 @@
 const { chromium } = await import('playwright').catch(
   () => import('/opt/node22/lib/node_modules/playwright/index.mjs'),
 )
+import { keepLocal } from './keep-local.mjs'
 import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { join, extname } from 'node:path'
@@ -39,8 +40,7 @@ const context = await browser.newContext({ viewport:{width:390,height:844}, serv
   permissions:['geolocation'], geolocation:{latitude:LAT,longitude:LON,accuracy:5} })
 // Offline-only: no PostgREST, so records stay in the local queue and cache.
 // Nothing leaves this machine: the database is refused and so is every other host.
-await context.route(u => u.hostname !== '127.0.0.1', r => r.abort())
-await context.routeWebSocket(/./, ws => ws.close())
+await keepLocal(context)
 const page = await context.newPage()
 const errors=[]; page.on('pageerror',e=>errors.push(String(e)))
 await page.addInitScript(()=>{ const now=Math.floor(Date.now()/1000)

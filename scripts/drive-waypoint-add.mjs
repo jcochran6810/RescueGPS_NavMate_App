@@ -14,6 +14,7 @@
 const { chromium } = await import('playwright').catch(
   () => import('/opt/node22/lib/node_modules/playwright/index.mjs'),
 )
+import { DATABASE, keepLocal } from './keep-local.mjs'
 import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { join, extname } from 'node:path'
@@ -51,6 +52,7 @@ const context = await browser.newContext({
   permissions: ['geolocation'],
   geolocation: { latitude: HERE.lat, longitude: HERE.lon, accuracy: 5 },
 })
+await keepLocal(context)
 
 /** Every tile host stubbed — the map only has to be tappable, not pretty. */
 const PNG = Buffer.from(
@@ -63,7 +65,7 @@ for (const host of ['server.arcgisonline.com', 'gis.charttools.noaa.gov', 'tiles
 
 /** Rows the stubbed backend has been told about, so a save can be read back. */
 const written = []
-await context.route('**://*.supabase.co/**', async (r) => {
+await context.route(DATABASE, async (r) => {
   const url = r.request().url()
   const method = r.request().method()
   const json = (o) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(o) })

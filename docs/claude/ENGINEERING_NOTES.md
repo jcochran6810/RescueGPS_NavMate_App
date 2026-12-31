@@ -64,6 +64,11 @@ The rules every session needs stayed in CLAUDE.md.
   Search tab. A plan made with no incident open is dropped a day after it was
   last touched. Every screen that steers takes its fix from `useLiveFix`, which
   says when the GPS is lost.
+- **Berthing charts are asked for on top of the other bands, depths first.**
+  NOAA has 63 of them, and 22 of those ports have no harbour or approach chart
+  (Huron and Ashtabula, Ohio). Where a box has no berthing depths there is no
+  such chart, and nothing else of that band is asked for. `encLive.test.ts`
+  holds the layer names to lists saved from the live service on 2026-12-28.
 - **The survival table is the command system's.** `src/lib/survival.shared.json`
   holds 216 answers from the command system's own code, and the test holds
   NavMate to them. When command changes its table, regenerate the file from its

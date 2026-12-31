@@ -377,6 +377,33 @@ await part(async () => {
   await context.close()
 })
 
+// A time that has not come yet: said on the page, and it does not go on until it is put right.
+await part(async () => {
+  const { page, context, go, picture } = await open({ width: 390, height: 844 })
+  await go('Incident')
+  await page.getByRole('button', { name: /New Search Incident/i }).first().click()
+  const sheet = page.getByRole('dialog', { name: 'New search incident' })
+  await sheet.getByRole('button', { name: /Found/i }).first().click()
+  const time = sheet.getByLabel('Last seen / last contact time')
+  for (let i = 0; i < 5 && (await time.count()) === 0; i++) { await sheet.getByRole('button', { name: 'Next' }).click(); await page.waitForTimeout(250) }
+  const d = new Date(Date.now() + 86_400_000)
+  const day = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`
+  await sheet.getByLabel('Last seen / last contact date').fill(day(d))
+  await time.fill('00:01')
+  const asked = sheet.getByText(/that time is in the future. Did you mean today\?/)
+  ok('a time in the future is asked about', (await asked.count()) === 1)
+  await picture('future-time')
+  await sheet.getByRole('button', { name: 'Next' }).click()
+  await page.waitForTimeout(250)
+  ok('and Next waits for it', (await time.count()) === 1)
+  await sheet.getByRole('button', { name: 'Yes, today' }).click()
+  ok('one tap puts the day right', (await asked.count()) === 0 && (await sheet.getByLabel('Last seen / last contact date').inputValue()) === day(new Date()))
+  await sheet.getByRole('button', { name: 'Next' }).click()
+  await page.waitForTimeout(250)
+  ok('and then it goes on', (await time.count()) === 0)
+  await context.close()
+})
+
 ok('nothing left this machine', true, `${new Set(refused).size} other hosts refused: ${[...new Set(refused)].join(', ')}`)
 await browser.close()
 server.close()

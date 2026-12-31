@@ -17,6 +17,7 @@
 const { chromium } = await import('playwright').catch(
   () => import('/opt/node22/lib/node_modules/playwright/index.mjs'),
 )
+import { keepLocal } from './keep-local.mjs'
 import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { join, extname } from 'node:path'
@@ -41,8 +42,7 @@ const browser = await chromium.launch({ args:['--no-sandbox'] })
 const context = await browser.newContext({ viewport:{width:390,height:844}, serviceWorkers:'block',
   permissions:['geolocation'], geolocation:{latitude:LAT,longitude:LON,accuracy:5} })
 // Nothing leaves this machine: the database is refused and so is every other host.
-await context.route(u => u.hostname !== '127.0.0.1', r => r.abort())
-await context.routeWebSocket(/./, ws => ws.close())
+await keepLocal(context)
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==','base64')
 for (const host of ['server.arcgisonline.com','gis.charttools.noaa.gov','tiles.openseamap.org'])
   await context.route(`**://${host}/**`, r=>r.fulfill({status:200,contentType:'image/png',body:PNG}))

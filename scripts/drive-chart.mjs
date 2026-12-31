@@ -10,6 +10,7 @@
 const { chromium } = await import('playwright').catch(
   () => import('/opt/node22/lib/node_modules/playwright/index.mjs'),
 )
+import { DATABASE, keepLocal } from './keep-local.mjs'
 import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { join, extname } from 'node:path'
@@ -82,6 +83,7 @@ const context = await browser.newContext({
   permissions: ['geolocation'],
   geolocation: { latitude: START.lat, longitude: START.lon, accuracy: 5 },
 })
+await keepLocal(context)
 
 await context.route('**://gis.charttools.noaa.gov/**', (r) => {
   tileHits.chart++
@@ -134,7 +136,7 @@ await context.route('**://encdirect.noaa.gov/**', (r) => {
 })
 // Supabase: accept writes, serve them back, so the vessel store behaves.
 const rows = { vessels: [] }
-await context.route('**://*.supabase.co/**', async (r) => {
+await context.route(DATABASE, async (r) => {
   const url = r.request().url()
   const method = r.request().method()
   const json = (o, status = 200) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(o) })
