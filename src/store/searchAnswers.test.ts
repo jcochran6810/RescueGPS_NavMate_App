@@ -301,7 +301,7 @@ describe('a search an older version opened', () => {
       const r = database(a)
       if (a.method !== 'GET' || a.table !== 'timeline_events') return r
       const down = /order=created_at\.desc/.test(decodeURIComponent(a.query)) ? -1 : 1
-      return { ...r!, body: (r!.body as Row[]).sort((x, y) => down * String(x.created_at).localeCompare(String(y.created_at))).slice(0, 1000) }
+      return { status: 200, body: (r as { body: Row[] }).body.sort((x, y) => down * String(x.created_at).localeCompare(String(y.created_at))).slice(0, 1000) }
     }
     await useAnswers.getState().load(INC)
     expect(entriesOf(useAnswers.getState(), INC).at(-1)?.details.value).toBe(1001)
