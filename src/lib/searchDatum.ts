@@ -134,6 +134,7 @@ function fromIncident(
   fallback: CommandLkp | null,
   joined: boolean,
   choice: LkpChoice | null,
+  person: string | undefined,
 ): SearchLkp | null {
   const onRow = incident != null && incident.lkp_lat != null && incident.lkp_lng != null
   const at = onRow
@@ -144,7 +145,7 @@ function fromIncident(
   const source = sourceOf(at.source)
   // What the crew chose here, else what was answered about the search.
   const said = saidForDatum(incident)
-  const objectKey = choice?.objectKey ?? said.objectKey
+  const objectKey = choice?.objectKey ?? said.objectKey ?? (incident?.incident_type === 'missing_person_piw' ? person : undefined)
   const errorNM = choice?.errorNM ?? (onRow ? said.errorNM : undefined)
   return {
     lat: at.lat,
@@ -173,6 +174,8 @@ export interface SearchLkpInput {
   /** Command runs this search and this crew joined it (`!canUpdateIncident`). */
   joined?: boolean
   choice?: LkpChoice | null
+  /** What the life jacket answers say is drifting (lib/victim driftsAs). Left out: not known. */
+  person?: string
 }
 
 export interface SearchLkpAnswer {
@@ -196,7 +199,7 @@ export interface SearchLkpAnswer {
  *   moves again.
  */
 export function searchLkp(input: SearchLkpInput): SearchLkpAnswer {
-  const { records, joined = false, choice = null } = input
+  const { records, joined = false, choice = null, person } = input
   const record = currentLkp(records)
   const crew = record ? fromRecord(record) : null
   // The time in the water the crew typed went on its own incident as well, so
@@ -206,7 +209,7 @@ export function searchLkp(input: SearchLkpInput): SearchLkpAnswer {
   if (crew && crew.timeInWaterMs !== null && told !== null) {
     crew.timeInWaterMs = joined ? Math.min(crew.timeInWaterMs, told) : told
   }
-  const theirs = fromIncident(input.incident, input.commandLkp ?? null, joined, choice)
+  const theirs = fromIncident(input.incident, input.commandLkp ?? null, joined, choice, person)
   if (!crew || !theirs) return { lkp: crew ?? theirs, other: null, incidentMoved: false }
 
   const samePlace = haversineNM(crew.lat, crew.lon, theirs.lat, theirs.lon) <= SAME_PLACE_NM

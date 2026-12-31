@@ -251,8 +251,8 @@ describe('how wide a strip a lookout covers', () => {
       conditions(NOW - H, { current_toward_deg: 90, current_kts: 0.5, wind_from_deg: 180, wind_kts: 5 }),
     ])
     useSearchPlan.getState().setPattern(null, { sea: 'calm', night: false, code: 'PS', visibilityNM: null })
-    // Leeway 0.011 x 5 + 0.07 = 0.125 kn north, current 0.5 east: 0.515 NM in the
-    // hour. E = root of 1 + 0.01 + (0.3 x 0.515) squared = 1.017, and 0.2 x E = 0.2.
+    // Leeway 0.96 % of 5 kn = 0.048 kn north, current 0.5 east: 0.502 NM in the
+    // hour. E = root of 1 + 0.01 + (0.3 x 0.502) squared = 1.016, and 0.2 x E = 0.2.
     expect(patternScreen()).toMatch(/Suggested: 0.2 NM, the Coast Guard&#x27;s first-search rule[^.]*, wider here because the position is less sure/)
   })
 
@@ -401,8 +401,8 @@ describe('wind and current', () => {
       conditions(NOW - 10 * MIN, { current_toward_deg: 90, current_kts: 1 }),
       conditions(NOW - 2 * H, { wind_from_deg: 270, wind_kts: 10, current_toward_deg: 90, current_kts: 1, water_temp_c: 20 }),
     ])
-    // Person in water, 10 kn: leeway 0.011 x 10 + 0.07 = 0.18 kn.
-    expect(datumScreen()).toContain('leeway 0.18 kn')
+    // Person in water, 10 kn: leeway 0.96 % of 10 kn = 0.096 kn.
+    expect(datumScreen()).toContain('leeway 0.10 kn')
     expect(patternScreen()).toContain('Survival window')
   })
 
@@ -418,16 +418,16 @@ describe('wind and current', () => {
 
 describe('two sides too far apart for one search', () => {
   it('the worksheet sends the crew to a side, never to the middle between them', () => {
-    // 10 kn from the north and 0.18 kn of current straight against its push, for
-    // 10 h. By hand: no way made north or south, 0.7 NM to the east and to the
+    // 10 kn from the north and 0.096 kn of current straight against its push, for
+    // 10 h. By hand: no way made north or south, 0.54 NM to the east and to the
     // west. Going downwind, south, the left hand is east.
     const L = { lat: 29.5, lon: -94.8 }
     put([
       lkp(L.lat, L.lon, NOW - 10 * H, NOW - 10 * H),
-      conditions(NOW - 10 * H, { wind_from_deg: 0, wind_kts: 10, current_toward_deg: 0, current_kts: 0.18 }),
+      conditions(NOW - 10 * H, { wind_from_deg: 0, wind_kts: 10, current_toward_deg: 0, current_kts: 0.096 }),
     ])
     const screen = datumScreen()
-    const dLon = 0.7 / 60 / Math.cos((L.lat * Math.PI) / 180)
+    const dLon = 0.54 / 60 / Math.cos((L.lat * Math.PI) / 180)
     const shown = [...screen.matchAll(/(Left|Right) side: search around here<\/div><div[^>]*>[\d.-]+, (-[\d.]+)</g)]
     expect(shown.map((m) => m[1])).toEqual(['Left', 'Right'])
     expect(Number(shown[0][2])).toBeCloseTo(L.lon + dLon, 4)

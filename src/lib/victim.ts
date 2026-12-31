@@ -284,6 +284,17 @@ const LEAST_TIME: JacketCode[] = ['none', 'unknown', 'type_iv', 'worn', 'inflata
 export const inTheWater = (people: VictimRow[]): VictimRow[] =>
   people.filter((p) => ['missing', 'located'].includes(String(p.status ?? 'missing')))
 
+/** The life jackets this app has a row of its own for in its drift table (lib/sar). The same as at command. */
+const JACKET_DRIFTS_AS: Partial<Record<JacketCode, string>> = {
+  type_i: 'person_sitting', type_ii: 'person_sitting', type_iii: 'person_with_pfd', type_v: 'person_with_pfd', none: 'person_in_water',
+}
+
+/** What the life jacket answers say is drifting. Undefined: not known, or not the same for everybody still in the water. */
+export function driftsAs(people: VictimRow[]): string | undefined {
+  const said = new Set(inTheWater(people).map((p) => JACKET_DRIFTS_AS[jacketOf(p)]))
+  return said.size === 1 ? [...said][0] : undefined
+}
+
 /**
  * Who the survival clock runs for: of the people not yet out of the water,
  * those with the least time. A life jacket counts only when somebody has said

@@ -46,29 +46,41 @@ export interface SearchObjectType {
 }
 
 /**
+ * A row of the published leeway table (Allen & Plourde 1999, Allen 2005), in
+ * its own units: % of the wind, cm/s, % of the wind. `crosswindPct` is the
+ * side the object goes furthest to. The same rows as RescueGPS
+ * (frontend/api-lib/leewayObjects.js), so the phone and the drift engine push
+ * a person equally far: a Type III or V life jacket halves it.
+ */
+const row = (downwindPct: number, offsetCmS: number, crosswindPct: number) => ({
+  downwindSlope: downwindPct / 100,
+  downwindOffsetKts: offsetCmS / 51.4444,
+  crosswindSlope: crosswindPct / 100,
+})
+
+/**
  * The choices a single field unit actually picks between, keyed by the
- * canonical Allen & Plourde codes RescueGPS's drift engine accepts as
- * `leeway_type`, carrying that ontology's exact coefficients
- * (downwind_slope / downwind_offset_kts / crosswind_slope). RescueGPS
- * carries 88 categories; fifteen is what fits a gloved thumb on a pitching
- * deck, so each entry here is the nearest canonical category.
+ * canonical codes RescueGPS's drift engine accepts as `leeway_type`.
+ * RescueGPS carries many more; sixteen is what fits a gloved thumb on a
+ * pitching deck, so each entry here is the nearest one.
  */
 export const SEARCH_OBJECT_TYPES: SearchObjectType[] = [
-  { key: 'person_in_water', label: 'Person in water', downwindSlope: 0.011, downwindOffsetKts: 0.07, crosswindSlope: 0.007, visibility: 'low', seenAs: 'person_in_water' },
-  { key: 'person_with_pfd', label: 'Person in water with PFD', downwindSlope: 0.014, downwindOffsetKts: 0.08, crosswindSlope: 0.009, visibility: 'low', seenAs: 'person_in_water' },
-  { key: 'person_scuba', label: 'Person in drysuit / scuba', downwindSlope: 0.012, downwindOffsetKts: 0.06, crosswindSlope: 0.007, visibility: 'low', seenAs: 'person_in_water' },
-  { key: 'life_raft_no_ballast_canopy_light', label: 'Life raft (no ballast)', downwindSlope: 0.04, downwindOffsetKts: 0.35, crosswindSlope: 0.026, visibility: 'medium', seenAs: 'raft_1' },
-  { key: 'life_raft_shallow', label: 'Life raft (shallow ballast)', downwindSlope: 0.035, downwindOffsetKts: 0.28, crosswindSlope: 0.022, visibility: 'medium', seenAs: 'raft_1' },
-  { key: 'life_raft_deep', label: 'Life raft (deep ballast)', downwindSlope: 0.019, downwindOffsetKts: 0.15, crosswindSlope: 0.012, visibility: 'medium', seenAs: 'raft_1' },
-  { key: 'skiff_v_hull', label: 'Small vessel (< 20 ft)', downwindSlope: 0.028, downwindOffsetKts: 0.18, crosswindSlope: 0.017, visibility: 'medium', seenAs: 'power_boat_15' },
-  { key: 'powerboat_cabin', label: 'Powerboat (20–40 ft)', downwindSlope: 0.04, downwindOffsetKts: 0.45, crosswindSlope: 0.028, visibility: 'high', seenAs: 'power_boat_20' },
-  { key: 'sailboat_monohull', label: 'Sailboat', downwindSlope: 0.03, downwindOffsetKts: 0.3, crosswindSlope: 0.024, visibility: 'high', seenAs: 'sail_boat_15' },
-  { key: 'kayak_sea', label: 'Kayak', downwindSlope: 0.022, downwindOffsetKts: 0.1, crosswindSlope: 0.014, visibility: 'medium', seenAs: 'power_boat_15', noPublishedRow: true },
-  { key: 'canoe', label: 'Canoe', downwindSlope: 0.02, downwindOffsetKts: 0.1, crosswindSlope: 0.013, visibility: 'medium', seenAs: 'power_boat_15', noPublishedRow: true },
-  { key: 'surfboard', label: 'Surfboard', downwindSlope: 0.018, downwindOffsetKts: 0.08, crosswindSlope: 0.011, visibility: 'low', seenAs: 'person_in_water', noPublishedRow: true },
-  { key: 'standup_paddleboard', label: 'Paddleboard', downwindSlope: 0.016, downwindOffsetKts: 0.08, crosswindSlope: 0.01, visibility: 'low', seenAs: 'person_in_water', noPublishedRow: true },
-  { key: 'wooden_plank', label: 'Debris (wood)', downwindSlope: 0.015, downwindOffsetKts: 0.08, crosswindSlope: 0.009, visibility: 'low', seenAs: 'person_in_water', noPublishedRow: true },
-  { key: 'cooler_small', label: 'Cooler / ice chest', downwindSlope: 0.035, downwindOffsetKts: 0.22, crosswindSlope: 0.021, visibility: 'low', seenAs: 'person_in_water', noPublishedRow: true },
+  { key: 'person_in_water', label: 'Person in water', ...row(0.96, 0, 0.54), visibility: 'low', seenAs: 'person_in_water' },
+  { key: 'person_with_pfd', label: 'Person in a Type III or V life jacket', ...row(0.48, 0, 0.15), visibility: 'low', seenAs: 'person_in_water' },
+  { key: 'person_sitting', label: 'Person in a Type I or II life jacket', ...row(1.6, -3.98, 0.13), visibility: 'low', seenAs: 'person_in_water' },
+  { key: 'person_scuba', label: 'Person in drysuit / scuba', ...row(0.63, 0, 0.31), visibility: 'low', seenAs: 'person_in_water' },
+  { key: 'life_raft_no_ballast_canopy_light', label: 'Life raft (no ballast)', ...row(3.39, 0, 1.49), visibility: 'medium', seenAs: 'raft_1' },
+  { key: 'life_raft_shallow', label: 'Life raft (shallow ballast)', ...row(2.68, 0, 1.1), visibility: 'medium', seenAs: 'raft_1' },
+  { key: 'life_raft_deep', label: 'Life raft (deep ballast)', ...row(3.52, -2.5, 0.62), visibility: 'medium', seenAs: 'raft_1' },
+  { key: 'skiff_v_hull', label: 'Small vessel (< 20 ft)', ...row(2.87, 3.98, 0.62), visibility: 'medium', seenAs: 'power_boat_15' },
+  { key: 'powerboat_cabin', label: 'Powerboat (20–40 ft)', ...row(6.54, 0, 2.19), visibility: 'high', seenAs: 'power_boat_20' },
+  { key: 'sailboat_monohull', label: 'Sailboat', ...row(4.5, 0, 4.95), visibility: 'high', seenAs: 'sail_boat_15' },
+  { key: 'kayak_sea', label: 'Kayak', ...row(1.16, 11.12, 0.41), visibility: 'medium', seenAs: 'power_boat_15', noPublishedRow: true },
+  { key: 'canoe', label: 'Canoe', ...row(1.16, 11.12, 0.41), visibility: 'medium', seenAs: 'power_boat_15', noPublishedRow: true },
+  { key: 'surfboard', label: 'Surfboard', ...row(1.93, 0, 0.51), visibility: 'low', seenAs: 'person_in_water', noPublishedRow: true },
+  { key: 'standup_paddleboard', label: 'Paddleboard', ...row(1.93, 0, 0.51), visibility: 'low', seenAs: 'person_in_water', noPublishedRow: true },
+  { key: 'wooden_plank', label: 'Debris (wood)', ...row(1.97, 0, 0.36), visibility: 'low', seenAs: 'person_in_water', noPublishedRow: true },
+  { key: 'cooler_small', label: 'Cooler / ice chest', ...row(0.72, 15.18, 1.86), visibility: 'low', seenAs: 'person_in_water', noPublishedRow: true },
 ]
 
 /**
@@ -106,7 +118,7 @@ export function canonicalObjectKey(key: string): string {
 /** Downwind leeway speed in knots: slope × wind + offset, zero in a calm. */
 export function leewayKts(windKts: number, type: SearchObjectType): number {
   if (!Number.isFinite(windKts) || windKts <= 0) return 0
-  return windKts * type.downwindSlope + type.downwindOffsetKts
+  return Math.max(0, windKts * type.downwindSlope + type.downwindOffsetKts)
 }
 
 /** Crosswind leeway component in knots, either side of downwind. */

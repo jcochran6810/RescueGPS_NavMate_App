@@ -95,15 +95,15 @@ describe('the area of a datum', () => {
     })
 
   it('one area while the sides are close, stretched across the wind', () => {
-    // 10 kn, 10 h: 0.07 kn sideways each way, so 1.4 NM apart, east and west.
+    // 10 kn, 10 h: 0.054 kn sideways each way, so 1.08 NM apart, east and west.
     const area = areaOfDatum(datum({}), 'left')
-    expect(area.spreadNM).toBeCloseTo(1.4, 6)
+    expect(area.spreadNM).toBeCloseTo(1.08, 6)
     expect(Math.abs(Math.cos((area.spreadAxisDeg * Math.PI) / 180))).toBeCloseTo(0, 6)
   })
 
   it('one side at a time when they are too far apart', () => {
     // Current straight against the wind push: no drift, only the spread.
-    const d = datum({ currentTowardDeg: 0, currentKts: 0.18 })
+    const d = datum({ currentTowardDeg: 0, currentKts: 0.096 })
     expect(d.twoAreas).toBe(true)
     expect(areaOfDatum(d, 'left').centre).toEqual(d.datumLeft)
     expect(areaOfDatum(d, 'right')).toMatchObject({ centre: d.datumRight, spreadNM: 0, radiusNM: d.sideRadiusNM })

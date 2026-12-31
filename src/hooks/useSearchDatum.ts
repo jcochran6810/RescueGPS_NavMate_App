@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { usePeople } from '@/hooks/usePeople'
 import { canUpdateIncident, recordsForSearch } from '@/lib/incident'
 import {
   latestConditions,
@@ -10,6 +11,7 @@ import {
 } from '@/lib/searchDatum'
 import type { DatumResult } from '@/lib/sar'
 import type { Incident, SarRecord } from '@/lib/types'
+import { driftsAs } from '@/lib/victim'
 import { useAuth } from '@/store/useAuth'
 import { useIncidents } from '@/store/useIncidents'
 import { useSarRecords } from '@/store/useSarRecords'
@@ -40,6 +42,7 @@ export function useSearchPicture(): SearchPicture {
   const searchId = incident?.id ?? null
   const fromHistory = useSearchAreas((s) => (searchId ? (s.lkpByIncident[searchId] ?? null) : null))
   const choice = useSearchPlan((s) => (isFor(s.searchId, searchId) ? s.lkpChoice : NO_CHOICE))
+  const person = driftsAs(usePeople(searchId))
   const joined = incident !== null && !canUpdateIncident(incident, me, activeTeamId)
 
   const records = useMemo(() => recordsForSearch(all, activeTeamId, searchId), [all, activeTeamId, searchId])
@@ -49,9 +52,9 @@ export function useSearchPicture(): SearchPicture {
       joined,
       records,
       conditions: latestConditions(records),
-      ...searchLkp({ records, incident, commandLkp: fromHistory, joined, choice }),
+      ...searchLkp({ records, incident, commandLkp: fromHistory, joined, choice, person }),
     }),
-    [incident, joined, records, fromHistory, choice],
+    [incident, joined, records, fromHistory, choice, person],
   )
 }
 

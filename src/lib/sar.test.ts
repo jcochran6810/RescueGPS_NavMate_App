@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   SEARCH_OBJECT_TYPES,
   searchObjectType,
+  crosswindKts,
   leewayKts,
   projectPosition,
   observedDrift,
@@ -55,11 +56,29 @@ describe('search object types', () => {
   })
 
   it('leeway follows slope × wind + offset, zero for calm or missing wind', () => {
-    // person_in_water: 0.011 × 10 + 0.07 = 0.18 kn (Allen & Plourde 1999).
+    // person_in_water: 0.96 % of 10 kn = 0.096 kn (Allen & Plourde 1999, state not known).
     const piw = searchObjectType('person_in_water')
-    expect(leewayKts(10, piw)).toBeCloseTo(0.18, 5)
+    expect(leewayKts(10, piw)).toBeCloseTo(0.096, 5)
     expect(leewayKts(0, piw)).toBe(0)
     expect(leewayKts(Number.NaN, piw)).toBe(0)
+    // An offset against the wind never pushes an object upwind: 3.52 % of 1 kn less 2.5 cm/s.
+    expect(leewayKts(1, searchObjectType('life_raft_deep'))).toBe(0)
+  })
+
+  it('has the rows RescueGPS drifts the same objects by', () => {
+    // RescueGPS frontend/api-lib/leewayObjects.js: % of the wind, cm/s, and the
+    // larger of the two crosswind slopes, for a wind of 20 kn.
+    const kt = (key: string) => {
+      const t = searchObjectType(key)
+      return [leewayKts(20, t), crosswindKts(20, t)].map((v) => Number(v.toFixed(3)))
+    }
+    expect(Object.fromEntries(SEARCH_OBJECT_TYPES.map((t) => [t.key, kt(t.key)]))).toEqual({
+      person_in_water: [0.192, 0.108], person_with_pfd: [0.096, 0.03], person_sitting: [0.243, 0.026], person_scuba: [0.126, 0.062],
+      life_raft_no_ballast_canopy_light: [0.678, 0.298], life_raft_shallow: [0.536, 0.22], life_raft_deep: [0.655, 0.124],
+      skiff_v_hull: [0.651, 0.124], powerboat_cabin: [1.308, 0.438], sailboat_monohull: [0.9, 0.99],
+      kayak_sea: [0.448, 0.082], canoe: [0.448, 0.082], surfboard: [0.386, 0.102], standup_paddleboard: [0.386, 0.102],
+      wooden_plank: [0.394, 0.072], cooler_small: [0.439, 0.372],
+    })
   })
 })
 
@@ -127,17 +146,17 @@ describe('computeDatum', () => {
 
   it('wind alone moves the object downwind at the leeway rate, with crosswind divergence', () => {
     // Northerly wind (FROM 0) pushes the object south (toward 180).
-    // person_in_water at 10 kn: downwind 0.18 kn, crosswind 0.07 kn.
+    // person_in_water at 10 kn: downwind 0.096 kn, crosswind 0.054 kn.
     const r = computeDatum(
       baseInput({ windFromDeg: 0, windKts: 10, at: 10 * H }),
     )
-    expect(r.leewayKts).toBeCloseTo(0.18, 5)
-    expect(r.crosswindLeewayKts).toBeCloseTo(0.07, 5)
+    expect(r.leewayKts).toBeCloseTo(0.096, 5)
+    expect(r.crosswindLeewayKts).toBeCloseTo(0.054, 5)
     expect(r.driftBearingDeg).toBeCloseTo(180, 5)
-    expect(r.driftDistanceNM).toBeCloseTo(1.8, 5)
-    // The crosswind component swings the side datums atan(0.07/0.18) ≈ 21°
-    // off downwind: left toward ~159°, right toward ~201°.
-    const div = (Math.atan2(0.07, 0.18) * 180) / Math.PI
+    expect(r.driftDistanceNM).toBeCloseTo(0.96, 5)
+    // The crosswind component swings the side datums atan(0.054/0.096) ≈ 29°
+    // off downwind: left toward ~151°, right toward ~209°.
+    const div = (Math.atan2(0.054, 0.096) * 180) / Math.PI
     const leftBrg = bearingDeg(29.5, -94.8, r.datumLeft.lat, r.datumLeft.lon)
     const rightBrg = bearingDeg(29.5, -94.8, r.datumRight.lat, r.datumRight.lon)
     expect(leftBrg).toBeCloseTo(180 - div, 0)
@@ -145,7 +164,7 @@ describe('computeDatum', () => {
   })
 
   it('wind and current add as vectors', () => {
-    // Current 1 kt toward 000, wind FROM 270 → leeway toward 090 at 0.18 kt.
+    // Current 1 kt toward 000, wind FROM 270 → leeway toward 090 at 0.096 kt.
     const r = computeDatum(
       baseInput({
         currentTowardDeg: 0,
@@ -155,9 +174,9 @@ describe('computeDatum', () => {
         at: 1 * H,
       }),
     )
-    expect(r.driftKts).toBeCloseTo(Math.hypot(1, 0.18), 4)
+    expect(r.driftKts).toBeCloseTo(Math.hypot(1, 0.096), 4)
     expect(r.driftBearingDeg).toBeCloseTo(
-      (Math.atan2(0.18, 1) * 180) / Math.PI,
+      (Math.atan2(0.096, 1) * 180) / Math.PI,
       1,
     )
   })
@@ -468,27 +487,27 @@ describe('the datum over a time when the wind and current changed', () => {
     const wind = [{ atMs: 0, fromDeg: 270, kts: 10 }]
     const both = run({ wind, current: [{ atMs: 0, towardDeg: 90, kts: 1 }] })
     const once = run({ wind, current: [{ atMs: 0, towardDeg: 90, kts: 1, includesWind: true }] })
-    // Leeway 0.011 x 10 + 0.07 = 0.18 kn downwind, east.
-    expect(both.driftDistanceNM).toBeCloseTo(5 * 1.18, 6)
+    // Leeway 0.96 % of 10 kn = 0.096 kn downwind, east.
+    expect(both.driftDistanceNM).toBeCloseTo(5 * 1.096, 6)
     expect(once.driftDistanceNM).toBeCloseTo(5, 6)
     expect(once.divergenceNM).toBe(0)
   })
   it('the radius takes in the left and the right datum', () => {
-    // 10 kn for 10 h: downwind 1.8 NM, and 0.007 x 10 x 10 = 0.7 NM each way.
+    // 10 kn for 10 h: downwind 0.96 NM, and 0.0054 x 10 x 10 = 0.54 NM each way.
     const d = run({ at: 10 * H, wind: [{ atMs: 0, fromDeg: 0, kts: 10 }] })
-    expect(d.divergenceNM).toBeCloseTo(1.4, 6)
-    const e = Math.sqrt(0.01 + NAV_ERROR_NM ** 2 + (0.3 * 1.8) ** 2)
+    expect(d.divergenceNM).toBeCloseTo(1.08, 6)
+    const e = Math.sqrt(0.01 + NAV_ERROR_NM ** 2 + (0.3 * 0.96) ** 2)
     expect(d.sideRadiusNM).toBeCloseTo(1.1 * e, 6)
-    // The old radius, 1.1 x E = 0.61, did not even reach the left datum, 0.7 away.
-    expect(d.sideRadiusNM).toBeLessThan(0.7)
-    expect(d.searchRadiusNM).toBeCloseTo(1.1 * e + 0.7, 6)
+    // The old radius, 1.1 x E = 0.35, did not even reach the left datum, 0.54 away.
+    expect(d.sideRadiusNM).toBeLessThan(0.54)
+    expect(d.searchRadiusNM).toBeCloseTo(1.1 * e + 0.54, 6)
     expect(d.twoAreas).toBe(false)
   })
   it('two sides more than four times the error apart are two searches', () => {
-    // 0.18 kn against the wind push: nothing travelled, so E = sqrt(0.02) = 0.141;
-    // the sides are 0.7 NM apart after 5 h, and 4 x 0.141 = 0.566.
-    const d = run({ wind: [{ atMs: 0, fromDeg: 0, kts: 10 }], current: [{ atMs: 0, towardDeg: 0, kts: 0.18 }] })
-    expect(d.divergenceNM).toBeCloseTo(0.7, 6)
+    // 0.096 kn against the wind push: nothing travelled, so E = sqrt(0.02) = 0.141;
+    // the sides are 0.648 NM apart after 6 h, and 4 x 0.141 = 0.566.
+    const d = run({ at: 6 * H, wind: [{ atMs: 0, fromDeg: 0, kts: 10 }], current: [{ atMs: 0, towardDeg: 0, kts: 0.096 }] })
+    expect(d.divergenceNM).toBeCloseTo(0.648, 6)
     expect(d.twoAreas).toBe(true)
     expect(d.searchRadiusNM).toBe(d.sideRadiusNM)
   })

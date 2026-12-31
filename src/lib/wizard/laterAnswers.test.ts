@@ -4,6 +4,9 @@
  * goes along with "then", and an answer taken back is not kept in other words.
  */
 import { describe, expect, it } from 'vitest'
+import { searchLkp } from '@/lib/searchDatum'
+import type { Incident } from '@/lib/types'
+import { driftsAs } from '@/lib/victim'
 import { fieldOf, optionsOf } from './answerStates.js'
 import { emptyAnswers, fixRadiusNm, incidentAnswers, incidentPatch, numberProblem, personPatch, placeValue, withAnswer } from './answers'
 import { areaStillHolds, boxAroundCircle, wizardRowsFromAnswers, type Answers } from './rows'
@@ -94,3 +97,30 @@ describe('an answer about a person', () => {
   })
 })
 
+
+describe('what the phone works the datum out for', () => {
+  const person = (over: Record<string, unknown>) => ({ id: 'p', incident_id: 'i', created_at: T, status: 'missing', ...over })
+  it.each([
+    ['type_iii', 'person_with_pfd'], ['type_v', 'person_with_pfd'], ['type_i', 'person_sitting'], ['type_ii', 'person_sitting'],
+  ])('a life jacket of %s drifts as at command', (life_jacket_type, key) => {
+    expect(driftsAs([person({ has_life_jacket: true, life_jacket_type })])).toBe(key)
+  })
+  it('no jacket is a person without one; a jacket of a type nobody knows, or two people who differ, stay "assumed"', () => {
+    expect(driftsAs([person({ has_life_jacket: false, life_jacket_type: 'none' })])).toBe('person_in_water')
+    expect(driftsAs([person({ has_life_jacket: true })])).toBeUndefined()
+    expect(driftsAs([person({ has_life_jacket: null })])).toBeUndefined()
+    expect(driftsAs([])).toBeUndefined()
+    const worn = person({ has_life_jacket: true, life_jacket_type: 'type_iii' })
+    expect(driftsAs([worn, person({ has_life_jacket: false, life_jacket_type: 'none' })])).toBeUndefined()
+    // Picked up: he does not count any more.
+    expect(driftsAs([worn, person({ status: 'rescued', has_life_jacket: null })])).toBe('person_with_pfd')
+  })
+  it('the crew\'s own choice stays, and a boat is not a person', () => {
+    const incident = { incident_type: 'missing_person_piw', lkp_lat: 29.3, lkp_lng: -94.7, lkp_time: T, lkp_source: null, incident_time: null } as unknown as Incident
+    const lkp = (over: object, i = incident) => searchLkp({ records: [], incident: i, person: 'person_with_pfd', ...over }).lkp
+    expect(lkp({})).toMatchObject({ objectKey: 'person_with_pfd', objectAssumed: false })
+    expect(lkp({ person: undefined })).toMatchObject({ objectKey: 'person_in_water', objectAssumed: true })
+    expect(lkp({ choice: { objectKey: 'person_scuba' } })).toMatchObject({ objectKey: 'person_scuba' })
+    expect(lkp({}, { ...incident, incident_type: 'missing_vessel' } as Incident)).toMatchObject({ objectAssumed: true })
+  })
+})

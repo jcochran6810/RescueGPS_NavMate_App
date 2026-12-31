@@ -68,7 +68,7 @@ export function useSurvival(nowMs: number): SurvivalPicture {
     let jacket: JacketCode = least?.jacket ?? 'unknown'
     if (people.length === 0 && typed !== null) jacket = jacketOf(jacketColumns(typed))
     // What the crew said it is looking for also answers it, for one person.
-    else if (jacket === 'unknown' && inWater.length <= 1 && lkp?.objectKey === 'person_with_pfd') jacket = 'worn'
+    else if (jacket === 'unknown' && inWater.length <= 1 && ['person_with_pfd', 'person_sitting'].includes(lkp?.objectKey ?? '')) jacket = 'worn'
 
     const wentIn = wentInMs(lkp, incident?.incident_time)
     const seen = lkp?.timeMs ?? ms(incident?.lkp_time)
