@@ -292,6 +292,20 @@ export function driftsAs(people: VictimRow[]): string | undefined {
   return said.size === 1 ? [...said][0] : undefined
 }
 
+/**
+ * What the life jacket answers leave open for the drift, in words. Null: they
+ * say it (`driftsAs`).
+ */
+export function driftNotSaid(people: VictimRow[]): { missing: string } | { why: string } | null {
+  if (driftsAs(people)) return null
+  const left = inTheWater(people)
+  const said = new Set<JacketCode>(left.length > 0 ? left.map(jacketOf) : ['unknown'])
+  if (said.has('unknown')) return { missing: said.size > 1 ? 'for everybody whether they wear a life jacket' : 'whether they wear a life jacket' }
+  if (said.has('worn')) return { missing: said.size > 1 ? 'for everybody what kind of life jacket they wear' : 'what kind of life jacket they wear' }
+  if (said.size > 1) return { why: 'They do not all wear the same life jacket, so they do not drift the same.' }
+  return { why: said.has('type_iv') ? 'The drift table has no figures for somebody who holds on to a throwable.' : 'The drift table has no figures for an inflatable life jacket.' }
+}
+
 const word = (v: unknown) => String(v ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_')
 
 /** What is known about a person that changes how long they live, read as command reads the row. */

@@ -757,6 +757,35 @@ describe('the survival clock where something is not known, or nobody is in the w
   })
 })
 
+describe('what the drift needs and the incident does not say', () => {
+  const said = (...rows: object[]) => {
+    put([], incident({ lkp_lat: 29.5, lkp_lng: -94.8, lkp_time: iso(NOW - H), lkp_source: 'gps_device' }))
+    useVictims.setState({ people: { inc: rows.map((r, i) => ({ id: `v${i}`, incident_id: 'inc', created_at: iso(NOW + i), status: 'missing', ...r })) } } as never)
+    return datumScreen()
+  }
+  it.each([
+    ['worn, and of what kind is not said', [{ has_life_jacket: true }], 'The incident does not say what kind of life jacket they wear or how good'],
+    ['nobody asked', [{ has_life_jacket: null }], 'The incident does not say whether they wear a life jacket or how good'],
+    ['nobody on the list', [], 'The incident does not say whether they wear a life jacket or how good'],
+    ['said for one of two', [{ has_life_jacket: true, life_jacket_type: 'type_iii' }, { has_life_jacket: null }], 'The incident does not say for everybody whether they wear a life jacket or how good'],
+    ['two who differ', [{ has_life_jacket: true, life_jacket_type: 'type_iii' }, { has_life_jacket: false, life_jacket_type: 'none' }], 'They do not all wear the same life jacket, so they do not drift the same. The incident does not say how good'],
+    ['a kind the drift table does not have', [{ has_life_jacket: true, life_jacket_type: 'inflatable' }], 'The drift table has no figures for an inflatable life jacket. The incident does not say how good'],
+  ])('a person in the water, %s', (_what, rows, words) => {
+    const page = said(...rows)
+    expect(page).toContain(words)
+    expect(page).not.toContain('what to look for')
+    expect(page).toContain('Search object (assumed)')
+  })
+  it('a boat of a kind nobody has said: that is what to look for', () => {
+    put([], incident({ incident_type: 'missing_vessel', lkp_lat: 29.5, lkp_lng: -94.8, lkp_time: iso(NOW - H) }))
+    expect(datumScreen()).toContain('The incident does not say what to look for or how good')
+  })
+  it('all of it said: nothing is assumed about what drifts', () => {
+    expect(said({ has_life_jacket: true, life_jacket_type: 'type_iii' })).toContain('The incident does not say how good this position is')
+    expect(said({ has_life_jacket: false, life_jacket_type: 'none' })).not.toContain('Search object (assumed)')
+  })
+})
+
 describe('the people on the incident screen', () => {
   it('each has a Found button, and one already found says when and where', () => {
     put([], incident())

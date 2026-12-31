@@ -7,6 +7,7 @@ import { useIncidents } from '@/store/useIncidents'
 import { useWaypoints } from '@/store/useWaypoints'
 import { useOnline } from '@/hooks/useOnline'
 import { useNow } from '@/hooks/useNow'
+import { usePeople } from '@/hooks/usePeople'
 import { useGoTo } from '@/store/useGoTo'
 import type { TabId } from '@/lib/sections'
 import { NextStep, SearchSteps } from '@/components/SearchSteps'
@@ -66,12 +67,14 @@ import { CatchPointsCard } from '@/components/CatchPointsCard'
 import { MessagesCard } from '@/components/MessagesCard'
 import { HazardsCard } from '@/components/HazardsCard'
 import { VictimCard } from '@/components/VictimCard'
+import { driftNotSaid } from '@/lib/victim'
 import { clockOf, isoOrNull, toLocalInput } from '@/lib/localTime'
 import type {
   CluePayload,
   DriftMarkerPayload,
   DriftSample,
   EnvironmentPayload,
+  Incident,
   Fix,
   LkpPayload,
   SarKind,
@@ -586,7 +589,7 @@ function LkpCard({
               {lkp.errorNM} NM · {searchObjectType(lkp.objectKey).label}
             </div>
           ) : (
-            <IncidentLkpDetails lkp={lkp} onChange={setChoice} />
+            <IncidentLkpDetails lkp={lkp} incident={picture.incident} onChange={setChoice} />
           )}
           {lkp.note && <p className="text-xs text-slate-300">{lkp.note}</p>}
 
@@ -831,18 +834,29 @@ function LkpCard({
  */
 function IncidentLkpDetails({
   lkp,
+  incident,
   onChange,
 }: {
   lkp: SearchLkp
+  incident: Incident | null
   onChange: (patch: LkpChoice) => void
 }) {
   const [error, setError] = useState(String(lkp.errorNM))
+  const people = usePeople(incident?.id ?? null)
   const assumed = lkp.objectAssumed || lkp.errorAssumed
+  // A person is what to look for. What is open is how they drift, which is their life jacket.
+  const jacket = lkp.objectAssumed && incident?.incident_type === 'missing_person_piw' ? driftNotSaid(people) : null
+  const why = jacket && 'why' in jacket ? jacket.why : null
+  const missing = [
+    lkp.objectAssumed && !why && (jacket && 'missing' in jacket ? jacket.missing : 'what to look for'),
+    lkp.errorAssumed && 'how good this position is',
+  ].filter(Boolean)
   return (
     <div className="mt-1">
       {assumed && (
         <p className="text-xs text-amber-300">
-          The incident does not say {[lkp.objectAssumed && 'what to look for', lkp.errorAssumed && 'how good this position is'].filter(Boolean).join(' or ')}.
+          {why && `${why} `}
+          {missing.length > 0 && `The incident does not say ${missing.join(' or ')}. `}
           Assumed here. Change it if you know.
           {lkp.errorAssumed && lkp.source !== 'gps' &&
             ` The error is this app's own starting figure; the Coast Guard counts ${VAGUE_BOAT_ERROR_NM} NM for a boat when nobody knows how it finds its position.`}
