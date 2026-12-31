@@ -439,7 +439,7 @@
       {
         "key": "hasLifeJacket",
         "question": "Is a life jacket on?",
-        "changes": "On: about half the drift from the wind. Off: the time they can live is halved.",
+        "changes": "A Type III or V halves the drift from the wind. Off: their time can run out twice as soon.",
         "effect": "both",
         "answers": [
           { "label": "Yes", "value": true },
@@ -450,7 +450,7 @@
       {
         "key": "victimState",
         "question": "Are they conscious and calm?",
-        "changes": "Unconscious drifts 2.5 times as far with the wind, and halves the time they can live.",
+        "changes": "Unconscious: they can drown in minutes, and without a life jacket they drift 2.5 times as far with the wind.",
         "effect": "both",
         "answers": [
           { "label": "Calm", "value": "calm" },
@@ -463,7 +463,7 @@
       {
         "key": "clothing",
         "question": "What are they wearing?",
-        "changes": "A survival suit: 3 times as long to live, and twice the drift. Swimwear: a third less time.",
+        "changes": "A survival suit: 3 times as long to live, and twice the drift. Swimwear: their time can run out a third sooner.",
         "effect": "both",
         "answers": [
           { "label": "Everyday clothes", "value": "everyday" },
@@ -477,7 +477,7 @@
       {
         "key": "age",
         "question": "How old are they?",
-        "changes": "Children and people over 65 cool faster: less time to live.",
+        "changes": "Children and people over 65 cool faster: their time can run out sooner.",
         "effect": "time",
         "answers": [
           { "label": "Child", "value": "child" },
@@ -606,8 +606,8 @@
       {
         "key": "foundCondition",
         "question": "How was it found?",
-        "changes": "For the description.",
-        "effect": "none",
+        "changes": "Capsized or full of water: it drifts less far with the wind.",
+        "effect": "drift",
         "answers": [
           { "label": "Upright, engine off", "value": "Upright, engine off" },
           { "label": "Engine running", "value": "Engine running" },

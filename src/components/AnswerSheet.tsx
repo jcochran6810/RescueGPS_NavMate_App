@@ -5,7 +5,7 @@ import { WhenAnswers, WhereAnswers } from '@/components/PlaceAndTime'
 import { Field as TextField, Input } from '@/components/ui'
 import { useNow } from '@/hooks/useNow'
 import { fieldLabel, fieldOf, keyFactStates, optionsOf, sameAnswer, startQuestion, type AnswerState, type Field, type GivenAnswer, answersIn } from '@/lib/wizard/answerStates.js'
-import { localDateTimeString, optionsFor, type PlaceValue } from '@/lib/wizard/answers'
+import { localDateTimeString, numberProblem, optionsFor, placeValue, type PlaceValue } from '@/lib/wizard/answers'
 import { KEPT_AT_COMMAND } from '@/lib/wizard/incidentRow'
 import { RADII, stillToCome, TIME_KINDS, whenWords } from '@/lib/wizard/start'
 import { capital, saidWords, stateWords, valueWords } from '@/lib/wizard/words'
@@ -83,10 +83,12 @@ export function AnswerSheet({ incident, about, asked, onSaved, onClose }: {
     else setAt(next)
   }
 
+  const wrong = chosen ? numberProblem(field, chosen.value) : null
+
   const earlier = earlierAnswers(answersIn(about.entries), state)
 
   async function save() {
-    if (!chosen || ahead || saving) return
+    if (!chosen || ahead || wrong || saving) return
     setSaving(true)
     try {
       if (asRecord && placeTime !== null) {
@@ -117,8 +119,8 @@ export function AnswerSheet({ incident, about, asked, onSaved, onClose }: {
       onClose={onClose}
       closeLabel="Back"
       footer={
-        <BigButton quiet={!chosen || !!ahead} disabled={saving} onClick={() => void save()}>
-          {saving ? 'Saving' : !chosen ? 'Choose an answer' : ahead ? 'That time is still to come' : sends ? 'Send to command' : hidden ? 'Add it' : 'Save'}
+        <BigButton quiet={!chosen || !!ahead || !!wrong} disabled={saving} onClick={() => void save()}>
+          {saving ? 'Saving' : !chosen ? 'Choose an answer' : ahead ? 'That time is still to come' : wrong ? 'Check the number' : sends ? 'Send to command' : hidden ? 'Add it' : 'Save'}
         </BigButton>
       }
     >
@@ -161,6 +163,7 @@ export function AnswerSheet({ incident, about, asked, onSaved, onClose }: {
           />
         </section>
       )}
+      {wrong && <p role="alert" className="text-sm font-semibold text-amber-200">{wrong}</p>}
       {ahead && (
         <Ask text={ahead.text}>
           {ahead.yesterdayMs !== null && <AnswerButton onClick={() => useYesterday(ahead.yesterdayMs!)}>Yesterday</AnswerButton>}
@@ -250,7 +253,7 @@ function Editor({ field, title, state, chosen, set, openTime, hidden }: {
             words={p?.words ?? was?.words ?? ''}
             onPlace={(g) =>
               set({
-                value: { lat: g.lat, lng: g.lon, radiusNm: null, exact: false, words: [g.words?.trim(), g.accuracyNote && `Position from a phone. ${g.accuracyNote}`].filter(Boolean).join('\n') || null } satisfies PlaceValue,
+                value: placeValue(g),
                 about: false,
                 positionSource: g.way === 'gps' ? 'gps_device' : g.way === 'map' ? 'map_selection' : '',
                 way: g.way,
@@ -262,7 +265,7 @@ function Editor({ field, title, state, chosen, set, openTime, hidden }: {
           {p?.lat != null && (
             <>
               <p className="text-xs text-slate-300">How far off could it be?</p>
-              <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="How far off could it be?">
+              <div className="grid grid-cols-5 gap-1.5" role="group" aria-label="How far off could it be?">
                 {RADII.map((nm) => (
                   <AnswerButton key={nm} pressed={radius === nm} onClick={() => set({ ...chosen!, value: { ...p, exact: nm === 0 && radius !== 0, radiusNm: nm === 0 || radius === nm ? null : nm } })}>
                     {nm === 0 ? 'Exact' : `${nm} nm`}

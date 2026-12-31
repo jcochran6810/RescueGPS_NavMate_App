@@ -49,22 +49,26 @@ export function WhereAnswers({
   const altitude = useUnits((s) => s.altitude)
   const [layer, setLayer] = useState<'chart' | 'type' | null>(openWith ?? null)
   const [finding, setFinding] = useState(false)
-  const here = useRef(true)
-  useEffect(() => {
-    here.current = true
-    return () => {
-      here.current = false
-    }
+  /** Is the GPS answer still the one that is wanted? Not once the crew chose another way. */
+  const wanted = useRef(false)
+  useEffect(() => () => {
+    wanted.current = false
   }, [])
+  const open = (l: 'chart' | 'type') => {
+    wanted.current = false
+    setFinding(false)
+    setLayer(l)
+  }
   // The position is being looked for from the moment the question is on the screen.
   useEffect(() => useTracker.getState().follow(), [])
 
   async function myPosition() {
     setFinding(true)
+    wanted.current = true
     const got = await useTracker.getState().once()
     // The crew went on while the GPS was looking: the other answer stays.
-    if (!here.current) {
-      if (got) toast('The GPS position came later and was not used. Press "Change" to use it.', 'info')
+    if (!wanted.current) {
+      if (got) toast('The GPS position came later and was not used.', 'info')
       return
     }
     setFinding(false)
@@ -83,8 +87,8 @@ export function WhereAnswers({
         <AnswerButton className="col-span-full" pressed={pressed === 'gps'} disabled={finding} onClick={() => void myPosition()}>
           {finding ? 'Looking for GPS' : `Here, my GPS position${fix?.accuracy != null ? ` (${formatAccuracy(fix.accuracy, altitude)})` : ''}`}
         </AnswerButton>
-        <AnswerButton pressed={pressed === 'map'} onClick={() => setLayer('chart')}>Tap the chart</AnswerButton>
-        <AnswerButton pressed={pressed === 'typed' || pressed === 'words'} onClick={() => setLayer('type')}>Type or paste it</AnswerButton>
+        <AnswerButton pressed={pressed === 'map'} onClick={() => open('chart')}>Tap the chart</AnswerButton>
+        <AnswerButton pressed={pressed === 'typed' || pressed === 'words'} onClick={() => open('type')}>Type or paste it</AnswerButton>
         {onNotKnown && (
           <AnswerButton dashed pressed={pressed === 'not_known'} className="col-span-2 [@media(max-height:760px)]:col-span-1" onClick={onNotKnown}>
             Not known yet

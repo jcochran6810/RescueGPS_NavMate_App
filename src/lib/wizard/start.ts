@@ -8,7 +8,7 @@
  * under it, and the search can start all the same.
  */
 import { startDetails, type By, type FactAnswer } from './answerStates.js'
-import { emptyAnswers, emptyPerson, withLifeJacket, withPlace } from './answers'
+import { emptyAnswers, emptyPerson, placeValue, withLifeJacket, withPlace } from './answers'
 import { WIZARD_SCHEMA as schema, wizardRowsFromAnswers, type Answers } from './rows'
 
 export type WhereWay = 'gps' | 'map' | 'typed' | 'words' | 'not_known'
@@ -50,10 +50,8 @@ export const pickKind = (d: StartDraft, type: string): StartDraft =>
 
 /* ---- Where -------------------------------------------------------------- */
 
-/** How far off a place can be said to be, nautical miles. 0 is "exact". A wider circle than 5 is more than command's drift takes. */
-export const RADII = schema.start.flatMap((q) => ('radiusChoicesNm' in q ? (q.radiusChoicesNm as number[]) : [])).filter((nm) => nm <= 5)
-
-const FIX_NOTE = 'Position from a phone. '
+/** How far off a place can be said to be, nautical miles. 0 is "exact". */
+export const RADII = schema.start.flatMap((q) => ('radiusChoicesNm' in q ? (q.radiusChoicesNm as number[]) : []))
 
 /** `accuracyNote`: how good a phone fix was, when it was not good (lib/sayFix). It must not reach command looking exact. */
 export function setPlace(
@@ -61,11 +59,10 @@ export function setPlace(
   p: { lat: number; lon: number },
   how: { way: 'gps' | 'map' | 'typed'; accuracyM?: number | null; accuracyNote?: string; words?: string },
 ): StartDraft {
-  const words = [how.words?.trim(), how.accuracyNote && FIX_NOTE + how.accuracyNote].filter(Boolean).join('\n')
   return {
     ...d,
     answers: {
-      ...withPlace(d.answers, { lat: p.lat, lng: p.lon, radiusNm: null, exact: false, words }),
+      ...withPlace(d.answers, placeValue({ ...p, ...how })),
       positionSource: how.way === 'gps' ? 'gps_device' : how.way === 'map' ? 'map_selection' : '',
     },
     where: how.way, accuracyM: how.accuracyM ?? null, land: null, sure: d.sure.filter((s) => s !== 'land'),

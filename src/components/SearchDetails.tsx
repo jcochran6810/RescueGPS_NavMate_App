@@ -12,7 +12,7 @@ import { foundOf, nothingKnown, personName } from '@/lib/victim'
 import {
   answersIn, countStates, fieldLabel, groupsFor, keyFactStates, nextQuestions, openProposals, type AnswerState, type OpenProposal, type Question,
 } from '@/lib/wizard/answerStates.js'
-import { isAboutPeople, type PlaceValue } from '@/lib/wizard/answers'
+import { isAboutPeople, placeValue, type PlaceValue } from '@/lib/wizard/answers'
 import { KEPT_AT_COMMAND } from '@/lib/wizard/incidentRow'
 import { capital, saidWords, stateWords, valueWords } from '@/lib/wizard/words'
 import { addPeople, isOurs, saveAnswer, undoAnswer, type Given, type SavedAnswer } from '@/store/saveAnswer'
@@ -164,14 +164,9 @@ function NextQuestion({ incident, about, saved, onSaved, onAsk, onGroup }: {
           <WhereAnswers
             title={question.question}
             start={null}
-            onPlace={(g) => {
-              const words = [g.words?.trim(), g.accuracyNote && `Position from a phone. ${g.accuracyNote}`].filter(Boolean).join('\n') || null
-              void answer({
-                ...about1,
-                value: { lat: g.lat, lng: g.lon, radiusNm: null, exact: false, words } satisfies PlaceValue,
-                positionSource: g.way === 'gps' ? 'gps_device' : g.way === 'map' ? 'map_selection' : '',
-              })
-            }}
+            onPlace={(g) =>
+              void answer({ ...about1, value: placeValue(g), positionSource: g.way === 'gps' ? 'gps_device' : g.way === 'map' ? 'map_selection' : '' })
+            }
             onWords={(words) => void answer({ ...about1, value: { lat: null, lng: null, radiusNm: null, exact: false, words } satisfies PlaceValue })}
             onNotKnown={() => void answer({ ...about1, value: null })}
           />

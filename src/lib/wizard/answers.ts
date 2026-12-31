@@ -81,19 +81,50 @@ export interface PlaceValue {
   words: string | null
 }
 
+/** A phone fix with an error over this many metres (0.1 nm) is a circle, not a point. The same in RescueGPS. */
+const ROUGH_FIX_M = 185
+export const fixRadiusNm = (accuracyM: number | null | undefined): number | null =>
+  accuracyM && accuracyM > ROUGH_FIX_M ? Math.ceil((accuracyM / 1852) * 10) / 10 : null
+
+/** What an answer to "where" is, from the buttons that ask for it. A phone fix says how far off it is itself. */
+export function placeValue(p: { lat: number; lon: number; accuracyM?: number | null; accuracyNote?: string; words?: string }): PlaceValue {
+  const words = [p.words?.trim(), p.accuracyNote && `Position from a phone. ${p.accuracyNote}`].filter(Boolean).join('\n')
+  return { lat: p.lat, lng: p.lon, radiusNm: fixRadiusNm(p.accuracyM), exact: false, words: words || null }
+}
+
 export function withPlace(a: Answers, p: PlaceValue | null): Answers {
   const at = p && p.lat !== null && p.lng !== null ? { lat: p.lat, lng: p.lng } : null
   return {
     ...a,
+    // The box and "how sure" were about the place before this one.
+    areaBounds: null,
+    ...(at ? { confidenceLevel: '' } : {}),
     lkpLat: at ? Number(at.lat.toFixed(6)) : '',
     lkpLng: at ? Number(at.lng.toFixed(6)) : '',
     positionRadiusNm: (at && p?.radiusNm) || null,
-    positionKnown: at && p?.exact && !p.radiusNm ? true : null,
+    positionKnown: at && p?.radiusNm ? false : at && p?.exact ? true : null,
     areaDescription: p?.words ?? '',
   }
 }
 
 /* ---- One answer --------------------------------------------------------- */
+
+/** What a number can be. The same in RescueGPS. */
+const NUMBER_LIMITS: Record<string, [number, number]> = {
+  age: [0, 120], weight: [1, 1000], watercraftLength: [1, 2000], peopleCount: [1, 10000], bearing: [0, 360], speed: [0, 100], fallHeight: [1, 1000],
+}
+/** Why a typed number cannot be right, or null. A text that is no number is not asked about here. */
+export function numberProblem(field: Field, value: unknown): string | null {
+  if (field.kind === 'height') {
+    const h = (value ?? {}) as { feet?: string; inches?: string }
+    const [ft, inch] = [Number(h.feet), Number(h.inches || 0)]
+    return !h.feet || (ft >= 1 && ft <= 8 && inch >= 0 && inch < 12) ? null : 'Type 1 to 8 feet and 0 to 11 inches.'
+  }
+  const limits = NUMBER_LIMITS[field.key]
+  if (!limits || !['number', 'age'].includes(field.kind) || !/^[\d.]+$/.test(String(value ?? ''))) return null
+  const n = Number(value)
+  return n >= limits[0] && n <= limits[1] ? null : `Type a number from ${limits[0]} to ${limits[1]}.`
+}
 
 const isNumber = (v: unknown) => /^\d+(\.\d+)?$/.test(String(v ?? '').trim())
 
@@ -103,8 +134,14 @@ export function withAnswer(a: Answers, field: Field, value: AnswerValue, about =
   switch (field.kind) {
     case 'place':
       return withPlace(a, value as PlaceValue | null)
-    case 'when':
-      return { ...a, lkpTime: value ?? '', lkpTimeEstimated: value ? about : null }
+    case 'when': {
+      // "They went in then" goes along with "then".
+      const then = a.incidentTime && minute(a.incidentTime) === minute(a.lkpTime)
+      return {
+        ...a, lkpTime: value ?? '', lkpTimeEstimated: value ? about : null,
+        ...(then ? { incidentTime: value ?? '', incidentTimeEstimate: value ? about : null } : {}),
+      }
+    }
     case 'position': {
       const p = value as { lat: number; lng: number } | null
       return { ...a, [field.lat!]: p?.lat ?? '', [field.lng!]: p?.lng ?? '' }
@@ -124,7 +161,10 @@ export function withAnswer(a: Answers, field: Field, value: AnswerValue, about =
         ...(a.upperClothing === 'wetsuit_top' ? { upperClothing: '' } : {}),
         ...(a.lowerClothing === 'wetsuit_bottom' ? { lowerClothing: '' } : {}),
       }
-      return { ...dry, ...optionsOf(field).find((o) => o.value === value)?.sets }
+      const sets = optionsOf(field).find((o) => o.value === value)?.sets
+      const next = { ...dry, ...sets }
+      // Clothes that say something else would win over this answer: taken out with it.
+      return clothingChoice(next) === (value ?? null) ? next : { ...next, upperClothing: '', lowerClothing: '', ...sets }
     }
     case 'yesno':
       return field.key === 'hasLifeJacket' ? withLifeJacket(a, value as boolean | null) : { ...a, [field.key]: value ?? null }
@@ -158,10 +198,12 @@ export function incidentPatch(before: Answers, after: Answers): Patch {
     for (const k of ['positionKnown', 'positionRadiusNm', 'areaBounds']) patch[DETAIL + k] = db[k] ?? null
   }
   // A time at the place nobody knew stays not known: the time it happened is another answer.
-  if (a.lkp_time === null && a.lkp_lat !== null && same(before.lkpTime, after.lkpTime)) {
-    delete patch.lkp_time
+  if (a.lkp_time === null && same(before.lkpTime, after.lkpTime)) {
+    if (a.lkp_lat !== null || !('incident_time' in patch)) delete patch.lkp_time
     delete patch[`${DETAIL}lkpTimeEstimated`]
   }
+  // Taken back: not known, not the time it happened instead.
+  if (after.lkpTime === '' && before.lkpTime && 'lkp_time' in patch) Object.assign(patch, { lkp_time: null, [`${DETAIL}lkpTimeEstimated`]: null })
   // "They went in then", on a search that has only the time at the place (an
   // older version): said that they were seen then, or that time would read as
   // a copy of this one from now on and be asked again.

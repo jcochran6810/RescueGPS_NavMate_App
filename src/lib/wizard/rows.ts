@@ -203,8 +203,10 @@ export function areaStillHolds(a: { lkpLat?: unknown; lkpLng?: unknown; areaBoun
   if (!b) return radius > 0
   let mid = (b.west + b.east) / 2
   if (crossesDateLine(b)) mid += mid > 0 ? -180 : 180
-  const near = (x: number, y: number, size: number) => Math.abs(x - y) <= Math.max(0.0005, size * 0.02)
-  return near(lat, (b.north + b.south) / 2, b.north - b.south) && near(lng, mid, (b.east - b.west + 360) % 360)
+  // 180 and -180 are the same line.
+  const turned = ((((lng - mid) % 360) + 540) % 360) - 180
+  const near = (off: number, size: number) => Math.abs(off) <= Math.max(0.0005, size * 0.02)
+  return near(lat - (b.north + b.south) / 2, b.north - b.south) && near(turned, (b.east - b.west + 360) % 360)
 }
 
 /** Where, from the answers: a point, a point with how far off it could be, an area, or words. */

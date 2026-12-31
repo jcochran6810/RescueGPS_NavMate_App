@@ -185,7 +185,7 @@ export function StartScreen({ draft }: { draft: StartDraft }) {
               ) : (
                 <div className="mt-1.5">
                   <p className="mb-1 text-xs text-slate-300">How far off could it be?</p>
-                  <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="How far off could it be?">
+                  <div className="grid grid-cols-5 gap-1.5" role="group" aria-label="How far off could it be?">
                     {RADII.map((nm) => (
                       <AnswerButton key={nm} pressed={radiusOf(draft) === nm} onClick={() => change((d) => setRadius(d, nm))}>
                         {nm === 0 ? 'Exact' : `${nm} nm`}
@@ -214,11 +214,11 @@ export function StartScreen({ draft }: { draft: StartDraft }) {
           title={startQuestion('when', type)}
           ring={ring('when', 'time')}
           answered={draft.when !== null && again !== 'when' ? (at === null ? 'Not known' : whenWords(at, draft.answers.lkpTimeEstimated === true, now)) : null}
-          detail={draft.when === 'not_known' && again !== 'when' ? 'No drift until there is a time.' : undefined}
+          detail={draft.when === 'not_known' && again !== 'when' ? 'The drift starts when you press Start, until you give a time.' : undefined}
           onChange={() => reopen('when')}
           below={
             odd && again !== 'when' ? (
-              <Ask text={odd.text}>
+              <Ask text={odd.kind === 'future' ? `${odd.text} Left like this, the time is saved as not known.` : odd.text}>
                 {odd.kind === 'old' ? (
                   <AnswerButton onClick={() => change((d) => standBy(d, 'old'))}>It is right</AnswerButton>
                 ) : odd.yesterdayMs !== null ? (
