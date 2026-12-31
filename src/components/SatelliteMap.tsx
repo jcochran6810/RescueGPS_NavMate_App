@@ -128,6 +128,7 @@ export function SatelliteMap({
   base = 'satellite',
   seamarks = false,
   onPick,
+  pickFromZoom = MIN_ZOOM,
   pickHint,
   rotationDeg = 0,
   rangeRings = false,
@@ -222,6 +223,11 @@ export function SatelliteMap({
    * as well as a display — the crew points at where they want to go.
    */
   onPick?: (p: { lat: number; lon: number }) => void
+  /**
+   * Further out than this a finger covers miles: a tap there comes closer to
+   * the place instead of picking it.
+   */
+  pickFromZoom?: number
   /** One line shown over the map while it is pickable. */
   pickHint?: string
   /**
@@ -756,7 +762,9 @@ export function SatelliteMap({
     }
 
     if (!onPick) return
-    onPick(unproject(x, y))
+    const p = unproject(x, y)
+    if (zoom < pickFromZoom) setView({ ...p, zoom: Math.min(zoom + 3, pickFromZoom), manual: true })
+    else onPick(p)
   }
 
   /* ------------------------------------------------------------------ tiles */

@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { BigButton, FullScreen } from '@/components/FullScreen'
 import { CoordInput } from '@/components/CoordInput'
 import { SatelliteMap } from '@/components/SatelliteMap'
 import { Input, Segmented } from '@/components/ui'
+import { SETTLE_MS } from '@/hooks/useSettled'
 import { formatPlace } from '@/lib/placeText'
 import { confirmFar } from '@/lib/positionCheck'
 import { localDateString } from '@/lib/wizard/answers'
 import { readPlace } from '@/lib/wizard/readPlace'
 import { whenWords } from '@/lib/wizard/start'
 import { useCoordFormat } from '@/store/useCoordFormat'
+import { useIncidents } from '@/store/useIncidents'
 import { useTracker } from '@/store/useTracker'
+import { useWaypoints } from '@/store/useWaypoints'
 
 /**
  * The three answers of a search that need more than one press: a place on the
@@ -20,6 +23,26 @@ import { useTracker } from '@/store/useTracker'
 type LatLon = { lat: number; lon: number }
 /** Degrees shown to each side of a place already chosen: about a mile. */
 const ROUND_IT = 0.015
+/** Further out than this a finger covers miles of water. */
+const TAP_FROM_ZOOM = 10
+
+const round = (key: string, p: LatLon) => ({ key, points: [-1, 1].map((s) => ({ lat: p.lat + s * ROUND_IT, lon: p.lon + s * ROUND_IT })) })
+
+/**
+ * Where the chart opens: the place already chosen, else where this phone is
+ * (null: the map follows it), else the last search or waypoint on it, else
+ * wide open. Never on a town somebody else chose.
+ */
+function opensAt(start: LatLon | null, hasFix: boolean) {
+  if (start) return round('start', start)
+  if (hasFix) return null
+  const newest = <T extends { created_at: string }>(list: T[], at: (x: T) => LatLon | null) =>
+    [...list].sort((a, b) => b.created_at.localeCompare(a.created_at)).map(at).find((p) => p !== null) ?? null
+  const last =
+    newest(useIncidents.getState().visible(), (i) => (i.lkp_lat !== null && i.lkp_lng !== null ? { lat: i.lkp_lat, lon: i.lkp_lng } : null)) ??
+    newest(useWaypoints.getState().visible(), (w) => ({ lat: w.lat, lon: w.lon }))
+  return last ? round('last', last) : { key: 'wide', points: [{ lat: 35, lon: -118 }, { lat: 35, lon: -72 }] }
+}
 
 /** The height left for the map between the title and the button. */
 function useRoom(less: number): number {
@@ -38,9 +61,9 @@ export function ChartPlace({ title, start, onUse, onClose }: { title: string; st
   const [at, setAt] = useState<LatLon | null>(start)
   const height = useRoom(300)
   // Looks at the place already chosen once, and is then moved by hand.
-  const [frame] = useState(() =>
-    start ? { key: 'start', points: [-1, 1].map((s) => ({ lat: start.lat + s * ROUND_IT, lon: start.lon + s * ROUND_IT })) } : null,
-  )
+  const [frame] = useState(() => opensAt(start, fix !== null))
+  // The second half of a double tap on "Tap the chart" lands on the chart.
+  const opened = useRef(Date.now())
   return (
     <FullScreen
       over
@@ -62,8 +85,11 @@ export function ChartPlace({ title, start, onUse, onClose }: { title: string; st
         frame={frame}
         longPress="pick"
         markers={at ? [{ id: 'picked', name: 'Place', lat: at.lat, lon: at.lon }] : []}
-        pickHint="Tap the place. Pinch or + to come closer first."
-        onPick={(p) => setAt({ lat: p.lat, lon: p.lon })}
+        pickFromZoom={TAP_FROM_ZOOM}
+        pickHint="Tap the place. From far out, a tap comes closer first."
+        onPick={(p) => {
+          if (Date.now() - opened.current > SETTLE_MS) setAt(p)
+        }}
       />
       <p className="tnum text-center text-sm font-semibold text-slate-100">{at ? formatPlace(at, format) : 'No place yet'}</p>
     </FullScreen>
