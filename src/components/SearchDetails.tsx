@@ -13,7 +13,7 @@ import {
   answersIn, countStates, fieldLabel, groupsFor, keyFactStates, nextQuestions, openProposals, type AnswerState, type OpenProposal, type Question,
 } from '@/lib/wizard/answerStates.js'
 import { isAboutPeople, placeValue, type PlaceValue } from '@/lib/wizard/answers'
-import { KEPT_AT_COMMAND } from '@/lib/wizard/incidentRow'
+import { areaReachNm, KEPT_AT_COMMAND } from '@/lib/wizard/incidentRow'
 import { capital, commandDoes, saidWords, stateWords, valueWords } from '@/lib/wizard/words'
 import { addPeople, isOurs, saveAnswer, undoAnswer, type Given, type SavedAnswer } from '@/store/saveAnswer'
 import { useAnswers } from '@/store/useAnswers'
@@ -225,13 +225,14 @@ function Line({ s, incident, about, sent, onAsk }: { s: AnswerState; incident: I
   const hidden = KEPT_AT_COMMAND.includes(s.key)
   const sends = !isAboutPeople(s) && !isOurs(incident)
   const last = hidden ? answersIn(about.entries).filter((a) => a.key === s.key && a.personId === s.personId).pop() : null
+  const reach = s.key === 'where' && s.state === 'known' ? areaReachNm(about.answers) : null
   const said = (a: { state: string; value: unknown; about?: boolean }) => (a.state === 'known' ? capital(valueWords(s.field, a.value, a.about, now, format)) : 'Not known')
   return (
     <li>
       <button type="button" onClick={() => onAsk({ key: s.key, personId: s.personId })} className="flex min-h-12! w-full items-center justify-between gap-2 py-1.5 text-left">
         <span className="min-w-0 text-sm leading-snug text-slate-100">
           {label}
-          {s.state === 'known' && !hidden ? <strong className="font-semibold text-slate-50">: {stateWords(s, now, format)}</strong> : null}
+          {s.state === 'known' && !hidden ? <strong className="font-semibold text-slate-50">: {stateWords(s, now, format)}{reach !== null && `, the middle of an area that reaches ${Math.ceil(reach * 10) / 10} nm from it`}</strong> : null}
           {s.state !== 'known' && !hidden ? <span className="ml-2 inline-block rounded-full bg-white/10 px-2 text-xs text-slate-200">{stateWords(s, now)}</span> : null}
           <span className="block text-xs text-slate-300">
             {hidden ? `${last ? `${saidWords(last, now, me)}. ` : ''}${NOT_ON_PHONES}` : s.state === 'not_asked' ? '' : s.state === 'not_known' && !s.at ? '' : saidWords(s, now, me, about.whoRead)}

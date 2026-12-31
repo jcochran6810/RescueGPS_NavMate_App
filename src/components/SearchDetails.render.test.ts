@@ -48,6 +48,13 @@ beforeEach(() => {
 })
 
 describe('the open search', () => {
+  it('a place that is the middle of an area says so', () => {
+    const areaBounds = { north: 29.383333, south: 29.316667, east: -94.711758, west: -94.788242 }
+    const text = shown(on(incident({ more: { lkp_is_exact: false, details: { areaBounds } } })))
+    expect(text).toMatch(/Last seen at : 29° 21\.000' N 94° 45\.000' W, the middle of an area that reaches 2\.9 nm from it/)
+    expect(shown(on(incident({ lkp_lat: 29.6, more: { details: { areaBounds } } })))).not.toContain('middle of an area')
+  })
+
   it('asks one question, says what it changes, and marks the rest as not asked', () => {
     const text = shown(on(incident(), [person()], [entry('1', 'incidentTime', null)]))
     expect(text).toMatch(/Is a life jacket on\?.*\d of \d/)

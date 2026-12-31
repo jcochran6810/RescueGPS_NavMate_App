@@ -2,11 +2,9 @@
  * Two people take the same call and open two searches. What this phone has,
  * in the form the shared rule compares (similarSearch.js).
  */
-import { haversineNM } from '@/lib/geo'
 import { canonicalIncidentType } from '@/lib/incident'
 import type { Incident } from '@/lib/types'
 import { moreOf, saidForDatum } from './incidentRow'
-import { areaStillHolds, wholeBox } from './rows'
 import { similarSearch, type ComparedSearch, type SimilarFound } from './similarSearch.js'
 import { placeOf, radiusOf, type StartDraft } from './start'
 
@@ -14,14 +12,7 @@ import { placeOf, radiusOf, type StartDraft } from './start'
 const isExercise = (i: Pick<Incident, 'incident_name'>) => /^\s*exercise\b/i.test(i.incident_name ?? '')
 
 /** How far from its position the thing can be: the circle, or from the middle of an area (an older search) to its corner. Null: nobody said, or it is about another position. */
-function reachNm(i: Incident): number | null {
-  const said = moreOf(i) ? i : { ...i, more: { details: i.around ?? {} } }
-  const circle = saidForDatum(said).errorNM
-  if (circle) return circle
-  const { areaBounds } = (moreOf(said)?.details ?? {}) as { areaBounds?: unknown }
-  const box = wholeBox(areaBounds)
-  return box && areaStillHolds({ lkpLat: i.lkp_lat, lkpLng: i.lkp_lng, areaBounds }) ? haversineNM(box.south, box.west, box.north, box.east) / 2 : null
-}
+const reachNm = (i: Incident): number | null => saidForDatum(moreOf(i) ? i : { ...i, more: { details: i.around ?? {} } }).errorNM ?? null
 
 export function asCompared(i: Incident): ComparedSearch {
   const placed = i.lkp_lat !== null && i.lkp_lng !== null

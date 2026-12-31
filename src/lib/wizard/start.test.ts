@@ -99,6 +99,18 @@ describe('nothing is made up', () => {
     expect(incidentAnswers({ ...i, ...i.more, lkp_lat: 29.5 }, []).positionRadiusNm).toBeNull()
   })
 
+  it('an area without a circle reaches from its middle to its corner: the datum never takes the middle for a GPS point', () => {
+    // An older search, or a circle whose size was not kept: only the box is left.
+    const i = saved(setRadius(seen(), 2))
+    const details = { ...(i.more!.details as object), positionRadiusNm: undefined }
+    const boxed = { ...i, more: { ...i.more, details } }
+    expect(saidForDatum(boxed).errorNM).toBeCloseTo(2.83, 1)
+    expect(searchLkp({ records: [], incident: boxed }).lkp).toMatchObject({ errorNM: saidForDatum(boxed).errorNM, errorAssumed: false })
+    // Across the 180 degree line, and not about a position given later.
+    expect(saidForDatum({ ...boxed, lkp_lat: 0, lkp_lng: 180, more: { details: { areaBounds: { north: 0.05, south: -0.05, east: -179.95, west: 179.95 } } } }).errorNM).toBeCloseTo(4.25, 1)
+    expect(saidForDatum({ ...boxed, lkp_lat: 29.5 })).toEqual({})
+  })
+
   it('10, 30 and 60 minutes ago are "about"; just now and a set time are not', () => {
     for (const way of Object.keys(MINUTES_AGO) as (keyof typeof MINUTES_AGO)[]) {
       const { incident } = rows(seen({ when: (d) => setWhen(d, way, NOW) }))

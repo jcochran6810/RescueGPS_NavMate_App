@@ -10,9 +10,10 @@
  * Read by name, each of them. The phone numbers of whoever reported it and
  * the join password are not on the list: they stay at command.
  */
+import { haversineNM } from '@/lib/geo'
 import type { Incident } from '@/lib/types'
 import { DETAIL, samePoint, type Patch } from './answers'
-import { areaStillHolds, INCIDENT_DETAIL_KEYS } from './rows'
+import { areaStillHolds, INCIDENT_DETAIL_KEYS, wholeBox } from './rows'
 
 type Row = Record<string, unknown>
 
@@ -116,14 +117,23 @@ const DRIFTS_AS: Record<string, string> = {
   kayak: 'kayak_sea', canoe: 'canoe', paddleboard: 'standup_paddleboard', sailboat: 'sailboat_monohull', life_raft: 'life_raft_deep', cooler: 'cooler_small',
 }
 
+/** From the middle of an area to its corner, in nm: how far off that position can be. Null: no area, or it is about another position. */
+export function areaReachNm(a: Row): number | null {
+  const box = wholeBox(a.areaBounds)
+  if (!box || !areaStillHolds(a)) return null
+  return Math.ceil(haversineNM(box.south, box.west, box.north, box.east) * 50) / 100 || null
+}
+
 /** What was answered about the place and the kind, for this phone's own datum. Left out: nobody said, or this app has no row for it. */
 export function saidForDatum(i: (AnsweredFields & Pick<Incident, 'lkp_lat' | 'lkp_lng'>) | null): { errorNM?: number; objectKey?: string } {
   const row = i && moreOf(i)
   if (!row) return {}
   const d = (row.details ?? {}) as Row
-  const radius = Number(d.positionRadiusNm)
-  const holds = areaStillHolds({ lkpLat: i.lkp_lat, lkpLng: i.lkp_lng, areaBounds: d.areaBounds, positionRadiusNm: d.positionRadiusNm })
+  const place = { lkpLat: i.lkp_lat, lkpLng: i.lkp_lng, areaBounds: d.areaBounds }
+  const radius = Number(d.positionRadiusNm) > 0 ? Number(d.positionRadiusNm) : null
+  // An area without a circle (an older search, or a command that kept only the box): never as good as a GPS point.
+  const errorNM = radius === null ? areaReachNm(place) : areaStillHolds({ ...place, positionRadiusNm: radius }) ? radius : null
   const kind = { missing_vessel: d.watercraftType ?? row.vessel_type, found_watercraft: d.foundVesselType, debris_found: d.debrisType }[i.incident_type as string]
   const objectKey = DRIFTS_AS[String(kind ?? '')]
-  return { ...(holds && radius > 0 ? { errorNM: radius } : {}), ...(objectKey ? { objectKey } : {}) }
+  return { ...(errorNM ? { errorNM } : {}), ...(objectKey ? { objectKey } : {}) }
 }
