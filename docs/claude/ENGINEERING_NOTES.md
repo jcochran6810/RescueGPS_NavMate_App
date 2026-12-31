@@ -217,6 +217,16 @@ The rules every session needs stayed in CLAUDE.md.
   clear the three when it is taken back. A place that is not known stays null.
   The status words are the command system's own (its `utils/subjects.js`).
   "Seen, not picked up yet" leaves the survival clock running.
+- **What was said about a place goes with that place.** The words for the area,
+  the circle and "exact" are about one position. Whatever else writes `lkp_lat`
+  spreads `forgetPlace` (`src/lib/wizard/incidentRow.ts`) into the same patch, or
+  "north jetty" stands beside a point three miles out. Another app may leave them
+  standing, so `wordsForPlace` checks them against the record on reading.
+- **"A similar search was just opened" is one rule in two apps.**
+  `similarSearch.js` and its cases in `src/lib/wizard/` are RescueGPS's files,
+  byte for byte: change them there. It compares only with the searches this phone
+  has (`useIncidents.visible()`); `useSimilarWatch` reads the same list more often
+  and never asks for more of it. It says so and stops nobody: no merging.
 - **Not known is a value for the time of the last known position.** `lkp_time`
   and `lkp_history.time` may be null, and the screens say "time not known". The
   time the row was changed is never shown in its place. `latestLkp` orders such
