@@ -5,7 +5,7 @@ import { WhenAnswers, WhereAnswers } from '@/components/PlaceAndTime'
 import { Field as TextField, Input } from '@/components/ui'
 import { useNow } from '@/hooks/useNow'
 import { fieldLabel, fieldOf, keyFactStates, optionsOf, sameAnswer, startQuestion, type AnswerState, type Field, type GivenAnswer, answersIn } from '@/lib/wizard/answerStates.js'
-import { localDateTimeString, numberProblem, optionsFor, placeValue, type PlaceValue } from '@/lib/wizard/answers'
+import { localDateTimeString, numberProblem, optionsFor, placeValue, savedValue, type PlaceValue } from '@/lib/wizard/answers'
 import { KEPT_AT_COMMAND } from '@/lib/wizard/incidentRow'
 import { RADII, stillToCome, TIME_KINDS, whenWords } from '@/lib/wizard/start'
 import { capital, saidWords, stateWords, valueWords } from '@/lib/wizard/words'
@@ -99,7 +99,7 @@ export function AnswerSheet({ incident, about, asked, onSaved, onClose }: {
         if (sent) onClose()
         return
       }
-      const saved = await saveAnswer(incident.id, { ...asked, value: chosen.value, about: chosen.about, saidBy, positionSource: chosen.positionSource })
+      const saved = await saveAnswer(incident.id, { ...asked, value: savedValue(field!, chosen.value), about: chosen.about, saidBy, positionSource: chosen.positionSource })
       if (!saved) {
         toast('Not saved. Sign in again first.', 'error')
         return

@@ -37,6 +37,10 @@ export function localDateString(d: Date = new Date()): string {
 export const localDateTimeString = (d: Date): string =>
   `${localDateString(d)}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`
 
+/** What goes on the record: a trip time as the moment it was, so a screen in another time zone shows the right clock. */
+export const savedValue = (field: Pick<Field, 'kind'>, value: unknown): unknown =>
+  field.kind === 'datetime' && typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? new Date(value).toISOString() : value
+
 /** A search nobody has said anything about yet. */
 export const emptyAnswers = (): Answers => ({
   incidentType: '', lkpLat: '', lkpLng: '', positionKnown: null, positionRadiusNm: null, areaDescription: '', positionSource: '',

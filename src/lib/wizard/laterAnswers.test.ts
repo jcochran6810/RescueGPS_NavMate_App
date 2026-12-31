@@ -7,8 +7,8 @@ import { describe, expect, it } from 'vitest'
 import { searchLkp } from '@/lib/searchDatum'
 import type { Incident } from '@/lib/types'
 import { driftsAs } from '@/lib/victim'
-import { fieldOf, optionsOf } from './answerStates.js'
-import { emptyAnswers, fixRadiusNm, incidentAnswers, incidentPatch, numberProblem, personPatch, placeValue, withAnswer } from './answers'
+import { fieldOf, optionsOf, sameAnswer } from './answerStates.js'
+import { emptyAnswers, fixRadiusNm, incidentAnswers, incidentPatch, numberProblem, personPatch, placeValue, savedValue, withAnswer } from './answers'
 import { areaStillHolds, boxAroundCircle, wizardRowsFromAnswers, type Answers } from './rows'
 import { emptyStart, pickKind, RADII, radiusOf, savedAnswers, setPlace, setRadius, setWhen, startRows } from './start'
 
@@ -33,6 +33,15 @@ describe('a place given later', () => {
   it('in words only: the position before it is gone too', () => {
     expect(change({ areaBounds: box, positionKnown: false }, 'where', { lat: null, lng: null, radiusNm: null, exact: false, words: 'near the ship channel' }))
       .toMatchObject({ lkp_lat: null, lkp_lng: null, 'details.areaBounds': null, 'details.areaDescription': 'near the ship channel' })
+  })
+})
+
+describe('when a boat left and is due', () => {
+  it('is kept as the moment, so another time zone reads the right clock; the time as it used to be kept still reads', () => {
+    const due = savedValue(fieldOf('expectedArrivalTime', 'missing_vessel')!, '2026-10-03T14:00')
+    expect(due).toBe(new Date(2026, 9, 3, 14, 0).toISOString())
+    expect(sameAnswer(due, '2026-10-03T14:00')).toBe(true)
+    expect(savedValue(fieldOf('watercraftName', 'missing_vessel')!, '2026-10-03')).toBe('2026-10-03')
   })
 })
 
