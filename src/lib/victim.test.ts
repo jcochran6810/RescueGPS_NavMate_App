@@ -16,6 +16,9 @@ import {
   readFound,
   statusLabel,
   victimChanges,
+  victimForHandoff,
+  nothingKnown,
+  VICTIM_COLUMNS,
 } from './victim'
 import { jacketColumns } from './survival'
 
@@ -179,6 +182,17 @@ describe('victimUpdatePatch (the row is shared with the command wizard)', () => 
 
   it('an untouched form changes nothing', () => {
     expect(victimUpdatePatch(EMPTY_VICTIM, 'inc-1')).toEqual({})
+  })
+})
+
+describe('awake or unconscious', () => {
+  it('is asked for, handed on, and counts as something known', () => {
+    // The survival time turns on it: unconscious without a life jacket is drowning in minutes.
+    expect(VICTIM_COLUMNS).toContain('consciousness')
+    expect(victimForHandoff({ consciousness: 'unconscious' }, 'inc').consciousness).toBe('unconscious')
+    expect(nothingKnown({ consciousness: 'unconscious' })).toBe(false)
+    // The answer "not known" is not something known.
+    expect(nothingKnown({ consciousness: 'unknown', sea_state: 'unknown' })).toBe(true)
   })
 })
 
