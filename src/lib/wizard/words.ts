@@ -3,7 +3,7 @@
  * incident's record, which command shows as it is.
  */
 import { formatPlace } from '@/lib/placeText'
-import { fieldLabel, optionsOf, type AnswerState, type Field, type GivenAnswer } from './answerStates.js'
+import { fieldLabel, optionsOf, type AnswerState, type Entry, type Field, type GivenAnswer } from './answerStates.js'
 import type { PlaceValue } from './answers'
 import { dayWords } from './start'
 
@@ -69,6 +69,17 @@ export function saidWords(a: Pick<GivenAnswer, 'by' | 'at' | 'saidBy'>, nowMs: n
   if (!a.at) return read ? 'Entered earlier' : 'Who and when has not reached this phone'
   const who = a.by?.id && a.by.id === me ? 'You' : (a.by?.label ?? 'Somebody')
   return [`${who}, ${momentWords(a.at, nowMs)}`, a.saidBy ? `said by ${a.saidBy}` : ''].filter(Boolean).join(', ')
+}
+
+/**
+ * What command does with what a crew sent about a search command runs. A
+ * number of missing people becomes that many on its list.
+ */
+export function commandDoes(type: unknown, sent: { id: string | null; key: string; value: unknown }, entries: Entry[], onList: number): string {
+  if (entries.some((e) => e.details?.kind === 'keep' && e.details.entryId === sent.id)) return 'Command kept its own answer.'
+  const many = sent.key === 'peopleCount' && type === 'missing_person_piw' ? Number(sent.value) : 0
+  if (!(many > 1)) return 'Command decides.'
+  return many > onList ? 'Command adds the people.' : 'They are on the list.'
 }
 
 /** The line on the record: "Life jacket on, Person 1: No (was Yes). Said by the wife." */

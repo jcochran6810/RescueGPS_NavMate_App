@@ -14,7 +14,7 @@ import {
 } from '@/lib/wizard/answerStates.js'
 import { isAboutPeople, placeValue, type PlaceValue } from '@/lib/wizard/answers'
 import { KEPT_AT_COMMAND } from '@/lib/wizard/incidentRow'
-import { capital, saidWords, stateWords, valueWords } from '@/lib/wizard/words'
+import { capital, commandDoes, saidWords, stateWords, valueWords } from '@/lib/wizard/words'
 import { addPeople, isOurs, saveAnswer, undoAnswer, type Given, type SavedAnswer } from '@/store/saveAnswer'
 import { useAnswers } from '@/store/useAnswers'
 import { useAuth } from '@/store/useAuth'
@@ -74,6 +74,9 @@ function useQuestion(incident: Incident, about: AboutSearch): Question | null {
   )
 }
 
+const onItsWay = (waiting: boolean) => (waiting ? 'Goes to command when there is signal.' : 'Sent.')
+const whatNow = (about: AboutSearch, sent: { id: string | null; key: string; value: unknown }) => commandDoes(about.answers.incidentType, sent, about.entries, about.people.length)
+
 function NextQuestion({ incident, about, saved, onSaved, onAsk, onGroup }: {
   incident: Incident
   about: AboutSearch
@@ -110,7 +113,7 @@ function NextQuestion({ incident, about, saved, onSaved, onAsk, onGroup }: {
     <div role="status" className="mt-2 flex items-center justify-between gap-2 rounded-xl bg-emerald-500/10 py-1 pr-1 pl-3 text-xs leading-snug text-emerald-100">
       <span className="min-w-0">
         <span className="block font-semibold">{saved.description}</span>
-        {saved.proposal ? (waiting ? 'Goes to command when there is signal. ' : 'Sent. ') + 'Command decides.' : waiting || !online ? 'Saved on this phone. Goes to command when there is signal.' : 'Saved.'}
+        {saved.proposal ? `${onItsWay(waiting)} ${whatNow(about, { id: saved.entryId, key: saved.key, value: saved.value })}` : waiting || !online ? 'Saved on this phone. Goes to command when there is signal.' : 'Saved.'}
       </span>
       {saved.undo && (
         <button
@@ -235,7 +238,7 @@ function Line({ s, incident, about, sent, onAsk }: { s: AnswerState; incident: I
           </span>
           {s.two && <span className="block text-xs text-amber-200">Two answers. The other: {said(s.two)}, {saidWords(s.two, now, me)}</span>}
           {s.differs && !hidden && <span className="block text-xs text-amber-200">Said since: {said(s.differs)}, {saidWords(s.differs, now, me)}</span>}
-          {sent && !hidden && <span className="block text-xs text-amber-200">Sent to command: {said(sent)}, {saidWords(sent, now, me)}. Command decides.</span>}
+          {sent && !hidden && <span className="block text-xs text-amber-200">Sent to command: {said(sent)}, {saidWords(sent, now, me)}. {whatNow(about, sent)}</span>}
         </span>
         <span aria-hidden className="shrink-0 rounded-lg border border-white/25 px-3 py-2 text-xs font-semibold text-slate-100">
           {hidden ? 'Add' : sends ? 'Send new' : s.state === 'not_asked' ? 'Answer' : 'Change'}
@@ -282,7 +285,14 @@ function WhatWeKnow({ incident, about, onAsk, onAll }: { incident: Incident; abo
   const main = keyFactStates(about.answers, about.states).map((q) => `${q.key} ${q.personId}`)
   const show = states.filter((s) => main.includes(`${s.key} ${s.personId}`) || s.state === 'known')
   const lines = (list: AnswerState[]) => <Lines states={list} incident={incident} about={about} onAsk={onAsk} />
-  const missing = about.answers.incidentType === 'missing_person_piw' ? Number(about.answers.peopleCount) - about.people.length : 0
+  // On a search command runs, what a crew counted counts as soon as it is sent: command adds the people.
+  const ours = isOurs(incident)
+  const sent = ours ? undefined : openProposals(about.states, about.entries).find((p) => p.key === 'peopleCount' && p.state === 'known')
+  const waiting = useAnswers((s) => s.pending.some((op) => op.row.id === sent?.id))
+  const now = useNow(30_000).getTime()
+  const me = useAuth((s) => s.user?.id ?? null)
+  const many = Number(sent ? sent.value : about.answers.peopleCount)
+  const missing = about.answers.incidentType === 'missing_person_piw' ? many - about.people.length : 0
   return (
     <Panel label="What we know">
       <div className="mb-1 flex items-center justify-between gap-2">
@@ -297,9 +307,14 @@ function WhatWeKnow({ incident, about, onAsk, onAll }: { incident: Incident; abo
           {lines(show.filter((s) => s.person === i))}
         </div>
       ))}
-      {missing > 0 && missing <= 30 && (
+      {missing > 0 && !ours && (
+        <p className="mt-2 rounded-xl bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
+          {many} people missing{sent ? ` (${saidWords(sent, now, me)})` : ''}, {about.people.length} on the list. {sent ? `${onItsWay(waiting)} ` : ''}Command adds the people.
+        </p>
+      )}
+      {missing > 0 && missing <= 30 && ours && (
         <div className="mt-2 flex items-center justify-between gap-2 rounded-xl bg-amber-500/10 py-1 pr-1 pl-3 text-xs text-amber-100">
-          {String(about.answers.peopleCount)} people missing, {about.people.length} on the list.
+          {many} people missing, {about.people.length} on the list.
           <AnswerButton onClick={() => void addPeople(incident.id, missing)}>Add {missing} more</AnswerButton>
         </div>
       )}

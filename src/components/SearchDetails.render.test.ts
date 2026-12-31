@@ -12,6 +12,7 @@ import { StartSearch } from '@/components/StartSearch'
 import { VictimCard } from '@/components/VictimCard'
 import { emptyStart, pickKind, placeNotKnown, setPlace, setRadius, setTime, timeNotKnown, type StartDraft } from '@/lib/wizard/start'
 import type { Incident } from '@/lib/types'
+import { commandDoes } from '@/lib/wizard/words'
 import { answersAbout } from '@/store/saveAnswer'
 import { entriesOf, useAnswers, type AnswerRow } from '@/store/useAnswers'
 import { useAuth } from '@/store/useAuth'
@@ -85,6 +86,53 @@ describe('the open search', () => {
     const text = shown(i)
     expect(text).toContain('Send new')
     expect(text).toMatch(/Sent to command: Not known, You, .*Command decides\./)
+  })
+
+  describe('how many people, on a search command runs', () => {
+    const mine = { proposal: true, by: { id: ME, label: 'Me' } }
+    const joined = (peopleCount?: string) => incident({ created_by: BOSS, more: { details: { ...(peopleCount ? { peopleCount } : {}) } } })
+    const people = (n: number) => Array.from({ length: n }, (_, i) => person(`p${i + 1}`))
+
+    it('says that command adds them, until they are there, and offers no second way', () => {
+      const sent = entry('1', 'peopleCount', '4', mine, 2)
+      const text = shown(on(joined(), people(1), [sent]))
+      expect(text).toMatch(/4 people missing \(You, [^)]*\), 1 on the list\. Sent\. Command adds the people\./)
+      expect(text).not.toContain('Add 3 more')
+      expect(text).not.toContain('How many people are missing?')
+      // Command used it and has added one so far.
+      const used = entry('2', 'peopleCount', '4', { proposalId: '1' }, 1)
+      expect(shown(on(joined('4'), people(2), [sent, used]))).toMatch(/4 people missing, 2 on the list\. Command adds the people\./)
+      expect(shown(on(joined('4'), people(4), [sent, used]))).not.toMatch(/on the list|adds the people/)
+    })
+
+    it('out of signal it has not been sent, and it does not say so', () => {
+      const i = on(joined(), people(1))
+      useAnswers.setState({ pending: [{ row: entry('1', 'peopleCount', '4', mine, 2) }] as never })
+      expect(shown(i)).toMatch(/4 people missing \(You, [^)]*\), 1 on the list\. Goes to command when there is signal\. Command adds the people\./)
+    })
+
+    it('command kept its own answer: nobody is added', () => {
+      const keep = { ...entry('2', 'x', null), details: { kind: 'keep', v: 1, entryId: '1' } }
+      expect(shown(on(joined('1'), people(1), [entry('1', 'peopleCount', '4', mine, 2), keep]))).not.toMatch(/adds the people|4 people/)
+    })
+
+    it('the crew adds them on a search of its own, as before', () => {
+      const text = shown(on(incident({ more: { details: { peopleCount: '4' } } }), people(1)))
+      expect(text).toMatch(/4 people missing, 1 on the list\. Add 3 more/)
+      expect(text).not.toContain('Command adds')
+    })
+
+    it('in words, for what was sent a moment ago', () => {
+      const does = (key: string, value: unknown, onList: number, entries: object[] = [], type = 'missing_person_piw') => commandDoes(type, { id: '1', key, value }, entries as never, onList)
+      expect(does('peopleCount', '4', 1)).toBe('Command adds the people.')
+      expect(does('peopleCount', '4', 4)).toBe('They are on the list.')
+      expect(does('peopleCount', '1', 1)).toBe('Command decides.')
+      expect(does('peopleCount', null, 1)).toBe('Command decides.')
+      expect(does('when', '2026-08-01T07:30:00Z', 1)).toBe('Command decides.')
+      // Four aboard a boat are not four people in the water.
+      expect(does('peopleCount', '4', 0, [], 'missing_vessel')).toBe('Command decides.')
+      expect(does('peopleCount', '4', 1, [{ details: { kind: 'keep', entryId: '1' } }])).toBe('Command kept its own answer.')
+    })
   })
 
   it('phone numbers and medical answers are not shown, and it says so', () => {
