@@ -152,14 +152,17 @@ ok('and the next back press is a real one', await onHome())
 
 // --- the search, as steps ----------------------------------------------------
 await page.getByRole('button', { name: /Start a search/ }).click(); await settle()
-ok('Start a search opens the Incident step', /Incident/.test(await heading()), await heading())
+ok('Start a search asks its three questions on one screen',
+   (await page.getByRole('dialog', { name: 'Start a search' }).count()) === 1)
+await page.getByRole('button', { name: 'Join one' }).click(); await settle()
+ok('Join one opens the Incident step', /Incident/.test(await heading()), await heading())
 const steps = page.getByRole('navigation', { name: 'Search steps' })
 ok('with the four steps across the top',
    (await steps.getByRole('button').count()) === 4)
 await page.getByRole('button', { name: /Next: set the search datum/ }).click(); await settle()
 ok('Next goes to the datum', /Search datum/.test(await heading()), await heading())
 ok('and the datum page no longer carries the incident cards',
-   (await page.getByText(/Start New Search Incident/i).count()) === 0)
+   (await page.getByText(/Search incident/i).count()) === 0)
 await steps.getByRole('button', { name: /Pattern/ }).click(); await settle()
 ok('the steps jump to the pattern', /Search pattern/.test(await heading()), await heading())
 await steps.getByRole('button', { name: /Clues/ }).click(); await settle()

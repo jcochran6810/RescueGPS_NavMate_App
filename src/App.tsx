@@ -47,6 +47,7 @@ import { SurvivalBanner } from '@/components/SurvivalBanner'
 import { Toast } from '@/components/Toast'
 import { Spinner } from '@/components/ui'
 import { HomeTab } from '@/tabs/HomeTab'
+import { StartSearch } from '@/components/StartSearch'
 import { DatumTab } from '@/tabs/DatumTab'
 import { SearchTab } from '@/tabs/SearchTab'
 import { AdminTab } from '@/tabs/AdminTab'
@@ -268,6 +269,8 @@ export default function App() {
       {/* One waypoint sheet for the whole app, opened by tapping a waypoint
           in any list or on any map. */}
       <WaypointSheet />
+      {/* Starting a search: opened from Home and from the Incident screen. */}
+      <StartSearch />
 
       {/* The bottom bar: the main sections either side of the stamp button.
           Stamping is the one action that can be urgent, so it sits on every

@@ -8,6 +8,7 @@ import type { CommandLkp } from '@/store/useSearchAreas'
 import type { EnvironmentPayload, Incident, LkpPayload, SarRecord } from './types'
 import { haversineNM } from './geo'
 import { readNumber } from './typedNumber'
+import { saidForDatum, type AnsweredFields } from './wizard/incidentRow'
 import {
   computeDatumFromHistory,
   LKP_ERROR_NM,
@@ -126,7 +127,7 @@ function fromRecord(r: SarRecord): SearchLkp {
   }
 }
 
-type IncidentLkpFields = Pick<Incident, 'lkp_lat' | 'lkp_lng' | 'lkp_time' | 'lkp_source' | 'incident_time'>
+type IncidentLkpFields = Pick<Incident, 'lkp_lat' | 'lkp_lng' | 'lkp_time' | 'lkp_source' | 'incident_time'> & AnsweredFields
 
 function fromIncident(
   incident: IncidentLkpFields | null,
@@ -141,16 +142,18 @@ function fromIncident(
   if (!at || !Number.isFinite(at.lat) || !Number.isFinite(at.lon)) return null
   const timeMs = ms(at.time)
   const source = sourceOf(at.source)
-  const objectKey = choice?.objectKey
-  const errorNM = choice?.errorNM
+  // What the crew chose here, else what was answered about the search.
+  const said = saidForDatum(incident)
+  const objectKey = choice?.objectKey ?? said.objectKey
+  const errorNM = choice?.errorNM ?? (onRow ? said.errorNM : undefined)
   return {
     lat: at.lat,
     lon: at.lon,
     timeMs,
     owner: joined ? 'command' : 'incident',
     source,
-    // The incident says neither what is being looked for nor how good the
-    // position is. The defaults for its source are used, and shown as assumed.
+    // Nobody said what is being looked for, or how good the position is: the
+    // defaults for its source are used, and shown as assumed.
     objectKey: searchObjectType(objectKey ?? 'person_in_water').key,
     errorNM: errorNM ?? LKP_ERROR_NM[source],
     objectAssumed: objectKey === undefined,

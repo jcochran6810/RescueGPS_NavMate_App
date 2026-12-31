@@ -8,6 +8,7 @@ import { useJoinRequests } from '@/store/useJoinRequests'
 import { useTracker } from '@/store/useTracker'
 import { toast } from '@/store/useToast'
 import { incidentTypeLabel } from '@/lib/incident'
+import { kindLabel } from '@/lib/wizard/answers'
 import { bearingDeg, compassPoint, haversineNM } from '@/lib/geo'
 import type { JoinableIncident, JoinResult } from '@/lib/types'
 
@@ -164,7 +165,7 @@ function JoinIncidentSheet({ onDismiss }: { onDismiss: () => void }) {
                 )}
               </div>
               <div className="text-xs text-slate-400">
-                {incidentTypeLabel(row.incident_type)}
+                {kindLabel(row.incident_type) ?? incidentTypeLabel(row.incident_type)}
                 {' · '}
                 {row.participants} on scene
                 {row.needs_password ? ' · password' : ''}

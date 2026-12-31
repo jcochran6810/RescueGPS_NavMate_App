@@ -13,6 +13,7 @@ import type { Incident, IncidentOutcome, SarRecord, CluePayload, DriftMarkerPayl
 import { driftStartsAt, notRecorded } from './sar'
 import { enteredAtMs, latestConditions, searchLkp, type SearchLkp } from './searchDatum'
 import { NM_TO_KM } from './geo'
+import { moreOf } from './wizard/incidentRow'
 
 /**
  * The incident types a field unit picks between — RescueGPS's own field
@@ -26,15 +27,17 @@ export const INCIDENT_TYPES: { value: string; label: string }[] = [
   { value: 'swimmer', label: 'Swimmer in trouble' },
   { value: 'kayak', label: 'Kayaker missing / overdue' },
   { value: 'jumper', label: 'Jumper / long fall' },
-  { value: 'missing_vessel', label: 'Missing / overdue vessel' },
+  { value: 'missing_vessel', label: 'Boat missing or overdue' },
   { value: 'capsized_vessel', label: 'Capsized vessel' },
   { value: 'vessel_in_distress', label: 'Vessel in distress' },
   { value: 'missing_person', label: 'Missing person' },
   { value: 'diver', label: 'Diver missing / overdue' },
   { value: 'life_raft', label: 'Life raft sighted' },
   { value: 'debris_field', label: 'Debris field found' },
+  { value: 'found_watercraft', label: 'Empty boat found' },
+  { value: 'debris_found', label: 'Debris or gear found' },
   { value: 'medical', label: 'Medical emergency' },
-  { value: 'other', label: 'Other' },
+  { value: 'other', label: 'Something else' },
 ]
 
 /**
@@ -71,6 +74,23 @@ export function incidentTypeLabel(value: string): string {
     RETIRED_TYPE_LABELS[v] ??
     v
   )
+}
+
+/**
+ * What the time on the card counts from. Never "running": a search opened an
+ * hour after somebody was last seen has not been going since then, and one
+ * nobody gave a time for counts only from when it was opened.
+ */
+export function countsFrom(i: Pick<Incident, 'incident_type' | 'incident_time' | 'lkp_time' | 'created_at'>): { atMs: number; since: string } {
+  const type = canonicalIncidentType(i.incident_type)
+  const ms = (iso: string | null) => (iso ? Date.parse(iso) : NaN)
+  const [there, happened] = [ms(i.lkp_time), ms(i.incident_time)]
+  const found = ['found_watercraft', 'debris_found', 'debris_field', 'life_raft'].includes(type)
+  if (Number.isFinite(there) && !(happened < there - 60_000)) {
+    return { atMs: there, since: found ? 'since found' : type === 'missing_vessel' ? 'since the last contact' : type === 'other' ? 'since then' : 'since last seen' }
+  }
+  if (Number.isFinite(happened)) return { atMs: happened, since: type === 'missing_person_piw' ? 'since they went in' : 'since it happened' }
+  return { atMs: Date.parse(i.created_at), since: 'since it was opened' }
 }
 
 /* -------------------------------------------------------------------------
@@ -308,6 +328,8 @@ export function lkpNoteForCommand(note: string, payload: LkpPayload): string {
 
 export interface HandoffInput {
   incident: Incident
+  /** Who answered what about the search, and when (store/useAnswers). */
+  entries?: { event_type: string; description: string; details: unknown; created_at: string }[]
   records: SarRecord[]
   /**
    * Who is being looked for, already in `victims` column names. Optional
@@ -331,6 +353,8 @@ export interface HandoffInput {
  */
 export function incidentHandoff(input: HandoffInput): string {
   const { incident, records } = input
+  const { details, ...columns } = moreOf(incident) ?? {}
+  const answers = { ...columns, ...(details ? { details } : {}) }
   const inIncident = records.filter((r) => r.incident_id === incident.id)
 
   const lkps = inIncident.filter((r) => r.kind === 'lkp')
@@ -372,7 +396,10 @@ export function incidentHandoff(input: HandoffInput): string {
         incident_time: incident.incident_time,
         time_last_alive: incident.time_last_alive,
         summary: incident.summary,
+        // The other answers: the boat, the trip, who told us.
+        ...answers,
       },
+      timeline_events: (input.entries ?? []).map(({ event_type, description, details, created_at }) => ({ event_type, description, details, created_at })),
       // Their table name, their column names — an insert, not a translation.
       victims: input.victims ?? [],
       lkp_history: lkps.map((r) => ({

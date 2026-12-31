@@ -19,7 +19,7 @@ import {
   SWIMMING_ABILITY,
   draftOf,
   foundOf,
-  hasNote,
+  nothingKnown,
   personName,
   statusLabel,
   typedOn,
@@ -123,7 +123,7 @@ export function VictimCard({ incidentId }: { incidentId: string }) {
               <li key={p.id} className="flex items-start justify-between gap-2">
                 <div className="min-w-0 text-sm text-slate-100">
                   {people.length > 1 && <span className="font-semibold">{i + 1} of {people.length}. </span>}
-                  {victimIsEmpty(v) && !hasNote(p, 'child_size') ? 'No description yet' : victimSummary(v, p)}
+                  {nothingKnown(p) ? `${people.length > 1 ? '' : 'Person 1, '}${people.length > 1 ? 'Nothing' : 'nothing'} known yet` : victimSummary(v, p)}
                   {found && (
                     <span className="block text-xs font-semibold text-emerald-300">
                       {statusLabel(p.status)}, {found.at ? clockOf(Date.parse(found.at)) : 'time not known'},{' '}

@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { useFormat } from '@/hooks/useFormat'
-import { useJoinRequests } from '@/store/useJoinRequests'
 import { JoinAccess, JoinWaiting } from '@/components/JoinRequests'
 import { useIncidents } from '@/store/useIncidents'
 import { useTeams } from '@/store/useTeams'
@@ -17,30 +16,30 @@ import { useSarRecords } from '@/store/useSarRecords'
 import { useOnline } from '@/hooks/useOnline'
 import { useNow } from '@/hooks/useNow'
 import { toast } from '@/store/useToast'
-import { adoptLkp, adoptOwn, untaggedFor } from '@/lib/adopt'
 import { saveFile } from '@/lib/saveFile'
 import {
   canUpdateIncident,
   incidentTypeLabel,
-  newIncidentNumber,
+  countsFrom,
   incidentStatusLabel,
   leaveQuestion,
   SUSPENDED_NOTICE,
   incidentHandoff,
 } from '@/lib/incident'
-import { currentLkp } from '@/lib/searchDatum'
 import { useSearchPicture } from '@/hooks/useSearchDatum'
 import { Button, Card, Label } from '@/components/ui'
 import { CloseIncident } from '@/components/CloseIncident'
 import { JoinIncidentButton } from '@/components/JoinIncident'
-import { IncidentWizard } from '@/components/IncidentWizard'
 import { NotAccepted } from '@/components/NotAccepted'
 import { NotReaching } from '@/components/NotReaching'
+import { SearchDetails } from '@/components/SearchDetails'
 import { SearchEnded } from '@/components/SearchEnded'
-import { initialAnswers } from '@/lib/wizard/answers'
-import { wizardRowsFromAnswers, type Answers } from '@/lib/wizard/rows'
+import { kindLabel } from '@/lib/wizard/answers'
+import { hasStarted } from '@/lib/wizard/start'
+import { entriesOf, kept, useAnswers } from '@/store/useAnswers'
+import { draftOfStart, useStartDraft } from '@/store/useStartDraft'
 import { peopleOf, useVictims } from '@/store/useVictims'
-import { draftOf, victimIsEmpty, victimRow } from '@/lib/victim'
+import { victimForHandoff } from '@/lib/victim'
 import { sendBeforeLeaving } from '@/lib/syncAll'
 
 /**
@@ -79,73 +78,9 @@ export function IncidentCard() {
   const picture = useSearchPicture()
   const fix = useTracker((s) => s.fix)
 
-  /*
-   * The new-incident wizard's answers — the same questions as command's
-   * wizard in RescueGPS. Held here, not in the sheet, so a stray tap that
-   * closes the sheet keeps everything typed so far.
-   */
-  const [draft, setDraft] = useState<Answers>(initialAnswers)
-  const [wizardOpen, setWizardOpen] = useState(false)
-  const [opening, setOpening] = useState(false)
+  const started = useStartDraft((s) => hasStarted(draftOfStart(s, me)))
   const [closing, setClosing] = useState(false)
   const [leaving, setLeaving] = useState(false)
-
-  async function open() {
-    setOpening(true)
-    try {
-      const id =
-        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-          ? crypto.randomUUID()
-          : undefined
-      const number = newIncidentNumber(new Date(), id)
-      // The rows command's own wizard would write for these answers.
-      const rows = wizardRowsFromAnswers(draft, { incidentNumber: number, clientId: id ?? null })
-      const created = await incidents.openIncident({
-        id,
-        incident_number: number,
-        incident_type: String(rows.incident.incident_type),
-        incident_name: String(rows.incident.incident_name ?? ''),
-        team_id: activeTeamId,
-        wizard_row: rows.incident,
-      })
-      if (!created) {
-        toast('Could not open the incident', 'error')
-        return
-      }
-
-      // What was logged before the incident existed (lib/adopt). Teammates'
-      // phones put theirs on it themselves; the position counts at once.
-      const orphans = untaggedFor(created, sar.visible())
-      const attached = await adoptOwn(created)
-      const lkp = currentLkp(orphans)
-      const patch = lkp && (await adoptLkp(created, lkp))
-      if (patch) await incidents.updateIncident(created.id, patch)
-
-      if (rows.victims.length > 0) {
-        await useVictims.getState().add(created.id, rows.victims, true)
-      }
-
-      const password = String(draft.incidentPassword ?? '').trim()
-      let passwordNote = ''
-      if (password) {
-        const r = await useJoinRequests.getState().setPassword(created.id, password)
-        if (r === 'waiting') passwordNote = '. The join password is set once there is signal'
-        if (r === 'not_allowed') passwordNote = '. The join password was refused: set it below'
-      }
-
-      setDraft(initialAnswers())
-      setWizardOpen(false)
-      toast(
-        `${created.incident_number} opened` +
-          (attached > 0 ? `, ${attached} record${attached === 1 ? '' : 's'} attached` : '') +
-          (online ? '' : ', sent when there is signal') +
-          passwordNote,
-        'success',
-      )
-    } finally {
-      setOpening(false)
-    }
-  }
 
   if (!incident) {
     const ended = incidents.searchEnded(activeTeamId)
@@ -163,30 +98,14 @@ export function IncidentCard() {
         <JoinWaiting />
         <Card>
           <Label>Search incident</Label>
-          <p className="mb-2 text-xs text-slate-400">
-            Open an incident and everything the team logs (LKP, conditions,
-            markers, clues) belongs to this search, ready to hand to command.
+          <p className="mb-2 text-xs text-slate-300">
+            Three questions, and it runs. Everything the team logs (LKP,
+            conditions, markers, clues) then belongs to this search. It works
+            without signal.
           </p>
-          <Button variant="primary" className="w-full" onClick={() => setWizardOpen(true)}>
-            {draft.incidentType ? 'Continue new search incident' : 'Start New Search Incident'}
+          <Button variant="primary" className="min-h-14 w-full text-base" onClick={() => useStartDraft.getState().open()}>
+            {started ? 'Continue the search you started' : 'Start a search'}
           </Button>
-          <p className="mt-1 text-[11px] text-slate-400">
-            The same questions as command's wizard. Answer what you know; command
-            completes the rest.
-          </p>
-          {wizardOpen && (
-            <IncidentWizard
-              answers={draft}
-              onChange={setDraft}
-              onSubmit={() => void open()}
-              onDismiss={() => setWizardOpen(false)}
-              onDiscard={() => {
-                setDraft(initialAnswers())
-                setWizardOpen(false)
-              }}
-              busy={opening}
-            />
-          )}
           {/* The other way onto a search: one that is already running. A second
               boat, or a unit arriving late, should not have to start a second
               container for the same search. */}
@@ -196,40 +115,31 @@ export function IncidentCard() {
     )
   }
 
-  const started = incident.incident_time ?? incident.lkp_time ?? incident.created_at
-  const hours = Math.max(0, (now.getTime() - new Date(started).getTime()) / 3_600_000)
+  const { atMs, since } = countsFrom(incident)
+  const hours = Math.max(0, (now.getTime() - atMs) / 3_600_000)
   const suspended = incident.status === 'suspended'
 
   return (
-    <Card>
-      <div className="flex items-start justify-between gap-2">
-        <Label>Search incident</Label>
-        <span
-          className={
-            'mb-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold ' +
-            (suspended
-              ? 'bg-amber-500/15 text-amber-300'
-              : 'bg-emerald-500/15 text-emerald-300')
-          }
-        >
-          {incidentStatusLabel(incident)}
-        </span>
-      </div>
-
-      <NotAccepted kind="incidents" />
-
-      <div className="text-sm">
-        <div className="font-semibold text-slate-50">
-          {incident.incident_number}
-          {incident.incident_name ? `, ${incident.incident_name}` : ''}
+    <>
+      <section aria-label="Search incident" className="rounded-2xl border border-white/15 bg-navy-900 px-3 py-2">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="min-w-0 text-base leading-snug font-semibold text-slate-50">{kindLabel(incident.incident_type) ?? incidentTypeLabel(incident.incident_type)}</h3>
+          <span
+            className={
+              'shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ' +
+              (suspended ? 'bg-amber-500/15 text-amber-300' : 'bg-emerald-500/15 text-emerald-300')
+            }
+          >
+            {incidentStatusLabel(incident)}
+          </span>
         </div>
-        <div className="text-xs text-slate-300">
-          {incidentTypeLabel(incident.incident_type)} · running{' '}
-          {formatDuration(hours)}
-          {incidents.pendingCount() > 0 && !online ? ' · offline, will sync' : ''}
-        </div>
-      </div>
-
+        <p className="tnum text-xs text-slate-300">
+          {incident.incident_number}. {formatDuration(hours)} {since}
+          {incidents.pendingCount() > 0 && !online ? '. Offline, will sync' : ''}
+        </p>
+        {incident.incident_name && !incident.incident_name.includes(incident.incident_number) ? (
+          <p className="text-xs text-slate-200">{incident.incident_name}</p>
+        ) : null}
       {suspended && (
         <div role="status" className="mt-2 rounded-xl bg-amber-500/10 px-3 py-2 text-sm text-amber-100">
           <strong className="block">{SUSPENDED_NOTICE.title}</strong>
@@ -238,7 +148,12 @@ export function IncidentCard() {
       )}
 
       <NotReaching incidentId={incident.id} />
+      <NotAccepted kind="incidents" />
+      </section>
 
+      <SearchDetails key={incident.id} incident={incident} />
+
+      <Card>
       {/* Who else is on it, and where. The point of joining a search is that
           everyone can see everyone — so it is said on the card, not only
           drawn on a map the crew may not be looking at. */}
@@ -281,11 +196,9 @@ export function IncidentCard() {
               const report = incidentHandoff({
                 incident,
                 records: sar.visible(),
+                entries: entriesOf(useAnswers.getState(), incident.id).map(kept),
                 lkp: picture.lkp,
-                victims: peopleOf(useVictims.getState(), incident.id)
-                  .map(draftOf)
-                  .filter((v) => !victimIsEmpty(v))
-                  .map((v) => victimRow(v, incident.id)),
+                victims: peopleOf(useVictims.getState(), incident.id).map((p) => victimForHandoff(p, incident.id)),
               })
               const stamp = new Date().toISOString().slice(0, 16).replace(':', '')
               void saveFile(
@@ -332,6 +245,7 @@ export function IncidentCard() {
       ) : (
         <CloseIncident incident={incident} onDone={() => setClosing(false)} />
       )}
-    </Card>
+      </Card>
+    </>
   )
 }

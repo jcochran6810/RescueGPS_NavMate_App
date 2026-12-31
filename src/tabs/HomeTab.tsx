@@ -12,6 +12,9 @@ import { usePlanCourse } from '@/store/usePlanCourse'
 import { useNavigation } from '@/store/useNavigation'
 import { useIncidents } from '@/store/useIncidents'
 import { useTeams } from '@/store/useTeams'
+import { useAuth } from '@/store/useAuth'
+import { draftOfStart, useStartDraft } from '@/store/useStartDraft'
+import { hasStarted } from '@/lib/wizard/start'
 import { useSection } from '@/store/useSection'
 import { section, shortLabel, type TabId } from '@/lib/sections'
 import { LifeBuoy, Navigation, Route, type LucideIcon } from 'lucide-react'
@@ -53,6 +56,8 @@ export function HomeTab({ onNavigate }: { onNavigate: (tab: TabId) => void }) {
   const activeTeamId = useTeams((s) => s.activeTeamId)
   const incident = useIncidents((s) => s.activeIncident(activeTeamId))
   const lastSearchStep = useSection((s) => s.lastSearchStep)
+  const me = useAuth((s) => s.user?.id ?? null)
+  const started = useStartDraft((s) => hasStarted(draftOfStart(s, me)))
   const lat = fix?.lat ?? null
   const lon = fix?.lon ?? null
 
@@ -156,10 +161,10 @@ export function HomeTab({ onNavigate }: { onNavigate: (tab: TabId) => void }) {
         ) : (
           <BigAction
             icon={LifeBuoy}
-            title="Start a search"
-            detail="Open or join an incident"
+            title={started ? 'Continue the search you started' : 'Start a search'}
+            detail={started ? 'Your answers are kept' : 'Three questions, or join one'}
             tone="search"
-            onClick={() => onNavigate('incident')}
+            onClick={() => useStartDraft.getState().open()}
           />
         )}
       </div>
