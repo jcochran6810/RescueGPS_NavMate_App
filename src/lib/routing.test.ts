@@ -1271,6 +1271,18 @@ describe('planRoute', () => {
     expect(plan.warnings.join(' ')).toMatch(/hit its limit/i)
   })
 
+  it('a berthing chart that did not load is said as what it is: only some ports have one', () => {
+    // An area saved before berthing charts were asked for, opened with no signal.
+    const said = (failedBands: string[]) =>
+      planRoute({
+        from, to, safeDepthM: 1.5, clearanceM: 0, speedKn: 20,
+        features: { ...sea(), coverage: 'partial' as const, failedBands },
+      }).warnings.join(' ')
+    expect(said(['berthing'])).toMatch(/^The berthing chart could not be loaded\. Only some ports have one/)
+    expect(said(['berthing'])).not.toMatch(/coarser|too crowded/)
+    expect(said(['berthing', 'harbour'])).toMatch(/berthing and harbour charts could not be loaded, so this route was planned on coarser charts/)
+  })
+
   it('warns when a chart band could not be loaded', () => {
     const features = { ...sea(), coverage: 'partial' as const, failedBands: ['harbour'] }
     const plan = planRoute({ from, to, safeDepthM: 1.5, clearanceM: 0, speedKn: 20, features })

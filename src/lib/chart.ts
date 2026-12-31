@@ -120,6 +120,12 @@ export interface EncBand {
   service: string
   /** Largest passage this band is the right scale for, NM. */
   maxSpanNM: number
+  /**
+   * Charts of this scale exist in a few ports only. Its depths are asked for
+   * first, and where there are none there is no such chart, so nothing else of
+   * it is asked for (three requests instead of about thirty-five).
+   */
+  scattered?: boolean
 }
 
 /**
@@ -127,8 +133,15 @@ export interface EncBand {
  * scale it is honest at: the harbour band knows about a dredged cut, the
  * overview band knows the coastline and nothing that would keep a small boat
  * off a bank.
+ *
+ * The berthing band is 63 port charts. For 22 of them there is no harbour or
+ * approach chart at all: Huron and Ashtabula, Ohio, had no depths and no
+ * bridges here until it was asked for (NOAA, read 2026-12-28). It is never the
+ * scale of a passage by itself, so its span is 0: it goes in front of the
+ * others.
  */
 export const ENC_BANDS: EncBand[] = [
+  { id: 'berthing', service: `${ENC_ROOT}/enc_berthing/MapServer`, maxSpanNM: 0, scattered: true },
   { id: 'harbour', service: `${ENC_ROOT}/enc_harbour/MapServer`, maxSpanNM: 4 },
   { id: 'approach', service: `${ENC_ROOT}/enc_approach/MapServer`, maxSpanNM: 15 },
   { id: 'coastal', service: `${ENC_ROOT}/enc_coastal/MapServer`, maxSpanNM: 60 },
@@ -144,8 +157,12 @@ export const ENC_BANDS: EncBand[] = [
  * above `maxSpanNM` on purpose: the padded box around even a short harbour
  * hop is ~4.5 NM across, which is already past the harbour band's
  * `maxSpanNM`, and harbour charts are what make those hops routable.
+ *
+ * Berthing can go as wide as approach: the whole country has 1,920 berthing
+ * depth areas (counted 2026-12-31), fewer than one harbour has at its own scale.
  */
 const MAX_FETCH_SPAN_NM: Record<string, number> = {
+  berthing: 100,
   harbour: 30,
   approach: 100,
   coastal: 400,
@@ -166,7 +183,9 @@ const MAX_FETCH_SPAN_NM: Record<string, number> = {
  * cell. The coarser band is the backstop between harbours.
  */
 export function bandsForSpan(spanNM: number): EncBand[] {
-  const primary = ENC_BANDS.indexOf(bandForSpan(spanNM))
+  // Counted from the harbour band at the finest: berthing charts come on top of
+  // the bands a passage needs, they do not take the place of the backstop.
+  const primary = Math.max(ENC_BANDS.indexOf(bandForSpan(spanNM)), ENC_BANDS.findIndex((b) => !b.scattered))
   return ENC_BANDS.filter(
     (b, i) => i <= primary + 1 && spanNM <= (MAX_FETCH_SPAN_NM[b.id] ?? Infinity),
   )
@@ -1239,12 +1258,18 @@ export async function fetchChartFeatures(
       ? layers.filter((l) => only.some((u) => u.layer === l.name))
       : layers
 
-  const results = await Promise.all(
-    asked.map(async (layer) => ({
-      layer,
-      ...(await queryLayer(band.service, layer.id, bounds, fetcher)),
-    })),
-  )
+  const read = (some: LayerRef[]) =>
+    Promise.all(
+      some.map(async (layer) => ({
+        layer,
+        ...(await queryLayer(band.service, layer.id, bounds, fetcher)),
+      })),
+    )
+  const first = band.scattered && asked === layers ? asked.filter((l) => DEPTH_ROLES.includes(l.role)) : asked
+  const results = await read(first)
+  if (first !== asked && results.some((r) => r.features.length > 0)) {
+    results.push(...(await read(asked.filter((l) => !first.includes(l)))))
+  }
 
   const sink: FeatureSink = { depthAreas: [], channels: [], land: [], hazards: [], lines: [], overhead: [] }
   // Layers with a piece that failed, whatever they hold. Only the depth
@@ -1309,7 +1334,7 @@ export async function fetchChartFeatures(
 export const DETAIL_HALF_NM = 2
 
 /** The bands fetched over the small boxes round each end, finest first. */
-export const DETAIL_BAND_IDS: readonly string[] = ['harbour', 'approach']
+export const DETAIL_BAND_IDS: readonly string[] = ['berthing', 'harbour', 'approach']
 
 /** A square box `halfNM` either side of a position. */
 export function detailBox(p: LatLon, halfNM = DETAIL_HALF_NM): ChartBounds {

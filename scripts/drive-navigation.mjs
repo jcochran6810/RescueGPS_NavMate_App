@@ -12,11 +12,13 @@
 const { chromium } = await import('playwright').catch(
   () => import('/opt/node22/lib/node_modules/playwright/index.mjs'),
 )
+import { DATABASE, keepLocal } from './keep-local.mjs'
 import { createServer } from 'node:http'
+import { fileURLToPath } from 'node:url'
 import { readFile, stat } from 'node:fs/promises'
 import { join, extname } from 'node:path'
 
-const DIST = '/home/user/RescueGPS_NavMate_App/dist'
+const DIST = fileURLToPath(new URL('../dist', import.meta.url))
 const TYPES = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css',
   '.json':'application/json', '.png':'image/png', '.svg':'image/svg+xml',
   '.webmanifest':'application/manifest+json' }
@@ -48,6 +50,7 @@ const context = await browser.newContext({
   permissions: ['geolocation'],
   geolocation: { latitude: 29.3, longitude: -94.82, accuracy: 5 },
 })
+await keepLocal(context)
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
   'base64')
@@ -55,7 +58,7 @@ for (const host of ['server.arcgisonline.com', 'gis.charttools.noaa.gov', 'tiles
   await context.route(`**://${host}/**`, (r) =>
     r.fulfill({ status: 200, contentType: 'image/png', body: PNG }))
 }
-await context.route('**://*.supabase.co/**', (r) =>
+await context.route(DATABASE, (r) =>
   r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }))
 
 const page = await context.newPage()
@@ -64,7 +67,7 @@ page.on('pageerror', (e) => errors.push(String(e)))
 await page.addInitScript(() => {
   if (location.protocol === 'about:') return
   const now = Math.floor(Date.now() / 1000)
-  localStorage.setItem('sb-ekhvfypxuxskjglwwoqh-auth-token', JSON.stringify({
+  for (const db of ['ekhvfypxuxskjglwwoqh', '127']) localStorage.setItem(`sb-${db}-auth-token`, JSON.stringify({
     access_token: 'stub', token_type: 'bearer', expires_in: 3600,
     expires_at: now + 3600, refresh_token: 'stub',
     user: { id: '11111111-1111-4111-8111-111111111111', email: 'drive@test', aud: 'authenticated' },

@@ -21,11 +21,13 @@
 const { chromium } = await import('playwright').catch(
   () => import('/opt/node22/lib/node_modules/playwright/index.mjs'),
 )
+import { DATABASE, keepLocal } from './keep-local.mjs'
 import { createServer } from 'node:http'
+import { fileURLToPath } from 'node:url'
 import { readFile, stat } from 'node:fs/promises'
 import { join, extname } from 'node:path'
 
-const DIST = '/home/user/RescueGPS_NavMate_App/dist'
+const DIST = fileURLToPath(new URL('../dist', import.meta.url))
 const TYPES = { '.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.svg':'image/svg+xml','.webmanifest':'application/manifest+json' }
 const server = createServer(async (req,res)=>{ let p=join(DIST,decodeURIComponent(req.url.split('?')[0]))
   try{ if((await stat(p)).isDirectory()) p=join(p,'index.html') }catch{ p=join(DIST,'index.html') }
@@ -50,12 +52,13 @@ const context = await browser.newContext({
   permissions:['geolocation'],
   geolocation:{latitude:HERE.lat,longitude:HERE.lon,accuracy:5},
 })
+await keepLocal(context)
 
 const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==','base64')
 for (const host of ['server.arcgisonline.com','gis.charttools.noaa.gov','tiles.openseamap.org'])
   await context.route(`**://${host}/**`, r=>r.fulfill({status:200,contentType:'image/png',body:PNG}))
 const written=[]
-await context.route('**://*.supabase.co/**', async r=>{
+await context.route(DATABASE, async r=>{
   const url=r.request().url(), method=r.request().method()
   const json=(o)=>r.fulfill({status:200,contentType:'application/json',body:JSON.stringify(o)})
   if (url.includes('/auth/v1/')) return json({})
@@ -83,7 +86,7 @@ page.on('console', m => {
   errors.push('console: '+m.text())
 })
 await page.addInitScript(()=>{ const now=Math.floor(Date.now()/1000)
-  localStorage.setItem('sb-ekhvfypxuxskjglwwoqh-auth-token', JSON.stringify({access_token:'stub',token_type:'bearer',expires_in:3600,expires_at:now+3600,refresh_token:'stub',user:{id:'11111111-1111-4111-8111-111111111111',email:'drive@test',aud:'authenticated'}})) })
+  for (const db of ['ekhvfypxuxskjglwwoqh', '127']) localStorage.setItem(`sb-${db}-auth-token`, JSON.stringify({access_token:'stub',token_type:'bearer',expires_in:3600,expires_at:now+3600,refresh_token:'stub',user:{id:'11111111-1111-4111-8111-111111111111',email:'drive@test',aud:'authenticated'}})) })
 
 /** Touch input as Chrome delivers it on a phone, not a mouse pretending. */
 const cdp = await context.newCDPSession(page)

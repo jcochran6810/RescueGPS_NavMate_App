@@ -11,7 +11,7 @@
  * a collected datum can be fed straight into a full Monte Carlo run when the
  * unit gets back into coverage.
  *
- * The worksheet itself is the IAMSAR single-unit method: total water movement
+ * The worksheet itself is the single-unit method of the manuals: total water movement
  * plus leeway, applied for the time adrift, with the search radius built from
  * the root-sum-square of the position errors and a 10 % safety factor. It is
  * a first-cut planning number, not a replacement for the drift engine — the
@@ -331,16 +331,33 @@ export function describeDriftLeg(
 export type LkpSource = 'gps' | 'witness' | 'estimated'
 
 /**
- * Initial position error by how the LKP was fixed, nautical miles. The GPS
- * figure is generous for a phone fix; the witness and estimate figures are
- * the working numbers used when nothing better is known. All are editable in
- * the UI — these are defaults, not doctrine.
+ * Initial position error by how the LKP was fixed, nautical miles. GPS is the
+ * figure of Table H-2 (COMDTINST 16130.2I) and generous for a phone fix. The
+ * witness and estimate figures are this app's own starting numbers, in no
+ * table, and the LKP card says so. All are editable there.
  */
 export const LKP_ERROR_NM: Record<LkpSource, number> = {
   gps: 0.1,
   witness: 1.0,
   estimated: 2.5,
 }
+
+/**
+ * A boat whose own position is vague, NM: "15 NM for boats", where nobody knows
+ * how it finds its position (COMDTINST 16130.2I, H.3.3.1(c)).
+ */
+export const VAGUE_BOAT_ERROR_NM = 15
+
+/**
+ * Drift error as a share of the way drifted. An older planning figure, reported
+ * from the joint manual of 1991 (JP 3-50.1) and not read there; the current
+ * Coast Guard text gives no percentage. It is at the cautious end: other
+ * manuals are reported to use an eighth to a third.
+ */
+export const DRIFT_ERROR_SHARE = 0.3
+
+/** The first search reaches this many total probable errors out (COMDTINST 16130.2I, H.5.6.5). */
+export const FIRST_SEARCH_FACTOR = 1.1
 
 /** Search-unit navigation error, NM. GPS-equipped: small and flat. */
 export const NAV_ERROR_NM = 0.1
@@ -451,8 +468,10 @@ export interface DatumResult {
  * How far apart the two leeway datums may be, in total probable errors (E),
  * and still be searched as one area centred halfway between them.
  *
- * COMDTINST 16130.2I (U.S. Coast Guard Addendum) Appendix H, H.3.7(d): "less
- * than four times the total probable error of position".
+ * IAMSAR Volume II, effort allocation worksheet, a separation ratio of 4: as
+ * reported, not checked against the book. COMDTINST 16130.2I, H.3.7(d), uses
+ * the same limit ("less than four times the total probable error of
+ * position") for something else, the starting error of the next drift update.
  */
 export const ONE_AREA_MAX_DIVERGENCE_E = 4
 
@@ -599,8 +618,8 @@ export function computeDatumFromHistory(input: DatumHistoryInput): DatumResult {
   const driftDistanceNM = vectorSpeed(mid)
   const spread: Vector = { n: right.n - left.n, e: right.e - left.e }
   const divergenceNM = vectorSpeed(spread)
-  const totalErrorNM = Math.hypot(input.lkpErrorNM, NAV_ERROR_NM, 0.3 * pathNM)
-  const sideRadiusNM = 1.1 * totalErrorNM
+  const totalErrorNM = Math.hypot(input.lkpErrorNM, NAV_ERROR_NM, DRIFT_ERROR_SHARE * pathNM)
+  const sideRadiusNM = FIRST_SEARCH_FACTOR * totalErrorNM
   const twoAreas = divergenceNM >= ONE_AREA_MAX_DIVERGENCE_E * totalErrorNM
 
   return {

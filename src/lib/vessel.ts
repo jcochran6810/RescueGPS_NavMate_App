@@ -93,6 +93,13 @@ export const VESSEL_DEFAULTS: NewVessel = {
   clearance_m: 30,
 }
 
+/**
+ * Is this the height older versions of the app filled in by themselves, 3.0 m?
+ * Saved again from the boat form it became 9.8 ft, 2.99 m. A boat that carries
+ * it may never have been measured, and bridges are checked against it.
+ */
+export const isOldHeight = (airDraftM: number): boolean => Math.abs(airDraftM - 3) < 0.02
+
 /** "Keep 100 ft from shallows" — the default, metres (routing.ts `DEFAULT_SHALLOW_MARGIN_M`). */
 export const DEFAULT_SHALLOW_MARGIN_M = 100 * 0.3048
 

@@ -17,6 +17,7 @@
 const { chromium } = await import('playwright').catch(
   () => import('/opt/node22/lib/node_modules/playwright/index.mjs'),
 )
+import { keepLocal } from './keep-local.mjs'
 import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { join, extname } from 'node:path'
@@ -39,12 +40,11 @@ const context = await browser.newContext({ viewport:{width:390,height:844}, serv
   permissions:['geolocation'], geolocation:{latitude:LAT,longitude:LON,accuracy:5} })
 // Offline-only: no PostgREST, so records stay in the local queue and cache.
 // Nothing leaves this machine: the database is refused and so is every other host.
-await context.route(u => u.hostname !== '127.0.0.1', r => r.abort())
-await context.routeWebSocket(/./, ws => ws.close())
+await keepLocal(context)
 const page = await context.newPage()
 const errors=[]; page.on('pageerror',e=>errors.push(String(e)))
 await page.addInitScript(()=>{ const now=Math.floor(Date.now()/1000)
-  localStorage.setItem('sb-ekhvfypxuxskjglwwoqh-auth-token', JSON.stringify({access_token:'stub',token_type:'bearer',expires_in:3600,expires_at:now+3600,refresh_token:'stub',user:{id:'11111111-1111-4111-8111-111111111111',email:'drive@test',aud:'authenticated'}})) })
+  for (const db of ['ekhvfypxuxskjglwwoqh', '127']) localStorage.setItem(`sb-${db}-auth-token`, JSON.stringify({access_token:'stub',token_type:'bearer',expires_in:3600,expires_at:now+3600,refresh_token:'stub',user:{id:'11111111-1111-4111-8111-111111111111',email:'drive@test',aud:'authenticated'}})) })
 await page.goto(BASE,{waitUntil:'networkidle'})
 
 const openTab = async (name) => {

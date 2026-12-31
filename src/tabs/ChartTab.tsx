@@ -25,6 +25,7 @@ import {
   fuelForHours,
   readVesselField,
   safeDepthM,
+  isOldHeight,
   shallowMarginOf,
   VESSEL_DEFAULTS,
   VESSEL_LIMITS,
@@ -465,6 +466,10 @@ export function ChartTab() {
           </Button>
         ) : null}
       </div>
+
+      {boat && !(editing && ourBoat) && (
+        <OldHeightQuestion key={boat.id} boat={boat} onChange={() => (ourBoat ? setEditing(true) : setAdding(true))} />
+      )}
 
       {scopeBoats.length > 1 && (
         <div className="mt-2 grid grid-cols-2 gap-1.5">
@@ -1237,6 +1242,42 @@ function RouteLegend() {
  * The boat
  * ---------------------------------------------------------------------- */
 
+const HEIGHT_KEY = 'navmate.heightConfirmed'
+const confirmedHeights = (): string[] => {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(HEIGHT_KEY) ?? '[]')
+    return Array.isArray(kept) ? kept.map(String) : []
+  } catch {
+    return []
+  }
+}
+
+/** Asked once per boat on this phone, for the height an older version filled in by itself. */
+function OldHeightQuestion({ boat, onChange }: { boat: Vessel; onChange: () => void }) {
+  const [asked, setAsked] = useState(() => confirmedHeights().includes(boat.id))
+  if (asked || !isOldHeight(boat.air_draft_m)) return null
+  const yes = () => {
+    try {
+      localStorage.setItem(HEIGHT_KEY, JSON.stringify([...confirmedHeights(), boat.id]))
+    } catch {
+      /* no storage: it is asked again next time */
+    }
+    setAsked(true)
+  }
+  return (
+    <div className="mt-2 rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
+      <p>
+        Is 9.8 ft (3.0 m) the real height of this boat above the water? An older version of NavMate filled that in by
+        itself. Routes are checked against bridges and cables with it.
+      </p>
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        <Button onClick={yes}>Yes, it is</Button>
+        <Button onClick={onChange}>No, change it</Button>
+      </div>
+    </div>
+  )
+}
+
 function VesselForm({
   vessel,
   teamId,
@@ -1246,7 +1287,7 @@ function VesselForm({
   teamId: string | null
   onDone: () => void
 }) {
-  const { addVessel, updateVessel, removeVessel } = useVessels()
+  const { addVessel, updateVessel, removeVessel, serverHasShallowMargin } = useVessels()
   const fmt = useFormat()
   const [form, setForm] = useState({
     name: vessel?.name ?? '',
@@ -1389,7 +1430,10 @@ function VesselForm({
       </div>
       <Field
         label="Keep this far from shallows (ft)"
-        hint="Routes keep at least this far from water too shallow for the boat, and to the middle of a marked channel. Legs where no route can are flagged."
+        hint={
+          'Routes keep at least this far from water too shallow for the boat, and to the middle of a marked channel. Legs where no route can are flagged.' +
+          (serverHasShallowMargin ? '' : ' Saved on this phone only: set it on the crew’s other phones too.')
+        }
         inputMode="decimal"
         placeholder={(DEFAULT_SHALLOW_MARGIN_M * 3.280839895).toFixed(0)}
         value={form.shallowFt}

@@ -459,3 +459,35 @@ describe('the tide on the route card', () => {
     expect(text).not.toContain('9.0 ft')
   })
 })
+
+describe('the boat’s height and what is kept on this phone', () => {
+  const height = (air_draft_m: number) =>
+    useVessels.setState((s) => ({ cache: s.cache.map((v) => ({ ...v, air_draft_m })) }) as never)
+  const QUESTION = 'Is 9.8 ft (3.0 m) the real height of this boat'
+
+  it('asks once about the height an older version filled in by itself', () => {
+    height(3)
+    expect(render('idle', null).tab).toContain(QUESTION)
+    // Saved again from the boat form it reads 9.8 ft.
+    height(9.8 * 0.3048)
+    expect(render('idle', null).tab).toContain(QUESTION)
+    localStorage.setItem('navmate.heightConfirmed', '["v1"]')
+    expect(render('idle', null).tab).not.toContain(QUESTION)
+    localStorage.removeItem('navmate.heightConfirmed')
+  })
+
+  it('does not ask about a height somebody typed, or none', () => {
+    for (const m of [0, 3.048, 2.4, 4]) {
+      height(m)
+      expect(render('idle', null).tab).not.toContain(QUESTION)
+    }
+  })
+
+  it('says that the distance from shallows is kept on this phone only, until the server can hold it', () => {
+    useVessels.setState({ cache: [], serverHasShallowMargin: false } as never)
+    expect(render('idle', null).tab).toContain('Saved on this phone only')
+    useVessels.setState({ serverHasShallowMargin: true } as never)
+    expect(render('idle', null).tab).not.toContain('Saved on this phone only')
+    useVessels.setState({ serverHasShallowMargin: false } as never)
+  })
+})

@@ -124,6 +124,9 @@ describe('chart tile sources', () => {
  * Usage bands
  * ---------------------------------------------------------------------- */
 
+/** The bands by name: berthing charts were put in front of the harbour ones. */
+const band = (id: string) => ENC_BANDS.find((b) => b.id === id)!
+
 describe('bandForSpan', () => {
   it('uses the harbour chart for a passage across a harbour', () => {
     expect(bandForSpan(2).id).toBe('harbour')
@@ -148,11 +151,15 @@ describe('bandsForSpan', () => {
   it('asks the harbour band about a short hop, even though its padded box is past 4 NM', () => {
     // A 1 NM hop's padded box is ~5 NM across, so `bandForSpan` alone picked
     // approach and never harbour — and Galveston has no approach chart at all.
-    expect(bandsForSpan(5).map((b) => b.id)).toEqual(['harbour', 'approach', 'coastal'])
+    expect(bandsForSpan(5).map((b) => b.id)).toEqual(['berthing', 'harbour', 'approach', 'coastal'])
   })
 
   it('backs the span band with one coarser band and every finer one', () => {
-    expect(bandsForSpan(40).map((b) => b.id)).toEqual(['approach', 'coastal', 'general'])
+    expect(bandsForSpan(40).map((b) => b.id)).toEqual(['berthing', 'approach', 'coastal', 'general'])
+  })
+
+  it('asks for berthing charts on top of the others: the approach chart stays, however short the hop', () => {
+    for (const nm of [0, 0.2, 0.9, 3]) expect(bandsForSpan(nm).map((b) => b.id)).toEqual(['berthing', 'harbour', 'approach'])
   })
 
   it('never asks the harbour band about an ocean passage', () => {
@@ -712,7 +719,7 @@ describe('fetchChartArea', () => {
     // areas, zero approach-band features of any kind. One band per span
     // meant an empty sea and a straight line over Pelican Island.
     const f = await fetchChartArea(BOX, {
-      bands: [ENC_BANDS[0], ENC_BANDS[1]],
+      bands: [band('harbour'), band('approach')],
       fetcher: async (url) => {
         if (url.includes('/layers?f=json')) return LAYER_PAYLOAD
         if (url.includes('enc_harbour') && url.includes('/40/query')) return depth(9.1)
@@ -727,7 +734,7 @@ describe('fetchChartArea', () => {
 
   it('tags each band so the finer chart outranks the coarser one', async () => {
     const f = await fetchChartArea(BOX, {
-      bands: [ENC_BANDS[0], ENC_BANDS[2]],
+      bands: [band('harbour'), band('coastal')],
       fetcher: async (url) => {
         if (url.includes('/layers?f=json')) return LAYER_PAYLOAD
         if (url.includes('/40/query')) return depth(url.includes('enc_harbour') ? 9.1 : 0.5)
@@ -748,7 +755,7 @@ describe('fetchChartArea', () => {
     // what was checked, like a transfer-limit overflow, and gets the same
     // word — plus the band's name, so the route can say which.
     const f = await fetchChartArea(BOX, {
-      bands: [ENC_BANDS[0], ENC_BANDS[1]],
+      bands: [band('harbour'), band('approach')],
       fetcher: async (url) => {
         if (url.includes('enc_harbour')) throw new Error('Chart service returned 502')
         if (url.includes('/layers?f=json')) return LAYER_PAYLOAD
@@ -764,7 +771,7 @@ describe('fetchChartArea', () => {
   it('still reports a failure, not an empty sea, when nothing produced a depth', async () => {
     await expect(
       fetchChartArea(BOX, {
-        bands: [ENC_BANDS[0], ENC_BANDS[1]],
+        bands: [band('harbour'), band('approach')],
         fetcher: async (url) => {
           if (url.includes('enc_harbour')) throw new Error('Failed to fetch')
           if (url.includes('/layers?f=json')) return LAYER_PAYLOAD
@@ -776,7 +783,7 @@ describe('fetchChartArea', () => {
 
   it('calls genuinely uncharted water empty when every band answered', async () => {
     const f = await fetchChartArea(BOX, {
-      bands: [ENC_BANDS[0], ENC_BANDS[1]],
+      bands: [band('harbour'), band('approach')],
       fetcher: async (url) => (url.includes('/layers?f=json') ? LAYER_PAYLOAD : { features: [] }),
     })
     expect(f.coverage).toBe('none')
@@ -1478,12 +1485,12 @@ describe('planChartRegions', () => {
     const regions = planChartRegions(LONG_BOX, { detailAround: [START, END] })
     expect(regions[0].detail).toBe(false)
     expect(regions[0].bounds).toEqual(LONG_BOX)
-    expect(regions[0].bands.map((b) => b.id)).toEqual(['approach', 'coastal', 'general'])
+    expect(regions[0].bands.map((b) => b.id)).toEqual(['berthing', 'approach', 'coastal', 'general'])
     const detail = regions.slice(1)
     expect(detail).toHaveLength(2)
     for (const r of detail) {
       expect(r.detail).toBe(true)
-      // Approach is already asked about the whole box, so only harbour.
+      // Berthing and approach are already asked about the whole box, so only harbour.
       expect(r.bands.map((b) => b.id)).toEqual(['harbour'])
     }
     expect(inside(START, detail[0].bounds)).toBe(true)
@@ -1494,7 +1501,7 @@ describe('planChartRegions', () => {
     const ocean: ChartBounds = { minLat: 28, minLon: -96, maxLat: 30, maxLon: -94 }
     const regions = planChartRegions(ocean, { detailAround: [START] })
     expect(regions[0].bands.map((b) => b.id)).not.toContain('approach')
-    expect(regions[1].bands.map((b) => b.id)).toEqual(['harbour', 'approach'])
+    expect(regions[1].bands.map((b) => b.id)).toEqual(['berthing', 'harbour', 'approach'])
   })
 
   it('adds nothing for a short hop that already asks the harbour band about everything', () => {
@@ -1505,7 +1512,7 @@ describe('planChartRegions', () => {
       ],
     })
     expect(regions).toHaveLength(1)
-    expect(regions[0].bands[0].id).toBe('harbour')
+    expect(regions[0].bands.map((b) => b.id)).toContain('harbour')
   })
 
   it('still asks for detail round a position outside the box, rather than ignoring it', () => {
@@ -1514,7 +1521,7 @@ describe('planChartRegions', () => {
     const regions = planChartRegions(BOX, { detailAround: [END] })
     expect(regions).toHaveLength(2)
     expect(inside(END, regions[1].bounds)).toBe(true)
-    expect(regions[1].bands.map((b) => b.id)).toEqual(['harbour', 'approach'])
+    expect(regions[1].bands.map((b) => b.id)).toEqual(['berthing', 'harbour', 'approach'])
   })
 
   it('cuts each detail box to the planning area', () => {
@@ -1549,13 +1556,13 @@ describe('chartNeeds and regionsSatisfy', () => {
     // The old `covers()` was containment alone: a short route after a long
     // one planned on coastal data, which in Galveston is 0 m almost
     // everywhere, so the hop failed or crossed what the harbour chart knows.
-    const loaded = [{ bounds: LONG_BOX, bands: ['approach', 'coastal', 'general'] }]
+    const loaded = [{ bounds: LONG_BOX, bands: ['berthing', 'approach', 'coastal', 'general'] }]
     expect(regionsSatisfy(loaded, chartNeeds(HOP))).toBe(false)
   })
 
   it('lets a harbour detail box round the old start stand in for a hop inside it', () => {
     const loaded = [
-      { bounds: LONG_BOX, bands: ['approach', 'coastal', 'general'] },
+      { bounds: LONG_BOX, bands: ['berthing', 'approach', 'coastal', 'general'] },
       { bounds: detailBox(START), bands: ['harbour'] },
     ]
     expect(regionsSatisfy(loaded, chartNeeds(HOP))).toBe(true)
@@ -1566,7 +1573,7 @@ describe('chartNeeds and regionsSatisfy', () => {
     expect(needs).toHaveLength(3)
     expect(needs[1].bands).toEqual(['harbour'])
     const withoutEnd = [
-      { bounds: LONG_BOX, bands: ['approach', 'coastal', 'general'] },
+      { bounds: LONG_BOX, bands: ['berthing', 'approach', 'coastal', 'general'] },
       { bounds: detailBox(START), bands: ['harbour'] },
     ]
     expect(regionsSatisfy(withoutEnd, needs)).toBe(false)
@@ -1657,7 +1664,7 @@ describe('fetchChartArea — detail round the ends', () => {
   it('says what it read, box by box, so the store can tell what a later request can reuse', async () => {
     const f = await fetchChartArea(LONG_BOX, { fetcher: galveston([]), detailAround: [START, END] })
     expect(f.regions).toHaveLength(3)
-    expect(f.regions[0]).toEqual({ bounds: LONG_BOX, bands: ['approach', 'coastal', 'general'] })
+    expect(f.regions[0]).toEqual({ bounds: LONG_BOX, bands: ['berthing', 'approach', 'coastal', 'general'] })
     expect(f.regions[1].bands).toEqual(['harbour'])
     expect(inside(START, f.regions[1].bounds)).toBe(true)
   })
@@ -1750,7 +1757,7 @@ describe('fetchChartArea — detail round the ends', () => {
     const a = [[-94.8, 29.3], [-94.79, 29.3], [-94.79, 29.31], [-94.8, 29.31], [-94.8, 29.3]]
     const b = [[-94.8, 29.3], [-94.78, 29.3], [-94.79, 29.31], [-94.8, 29.31], [-94.8, 29.3]]
     const f = await fetchChartArea(BOX, {
-      bands: [ENC_BANDS[0]],
+      bands: [band('harbour')],
       fetcher: async (url) => {
         if (url.includes('/layers?f=json')) return LAYER_PAYLOAD
         if (url.includes('/40/query')) return depth9()
@@ -1770,7 +1777,7 @@ describe('fetchChartArea — detail round the ends', () => {
 
   it('tags line hazards with their band level, like land', async () => {
     const f = await fetchChartArea(BOX, {
-      bands: [ENC_BANDS[0], ENC_BANDS[2]],
+      bands: [band('harbour'), band('coastal')],
       fetcher: async (url) => {
         if (url.includes('/layers?f=json')) return LAYER_PAYLOAD
         if (url.includes('/40/query')) return depth9()
@@ -1785,7 +1792,8 @@ describe('fetchChartArea — detail round the ends', () => {
       },
     })
     expect(f.lines).toHaveLength(1)
-    expect(f.lines[0].level).toBe(ENC_BANDS.length)
+    // Harbour: one below the finest.
+    expect(f.lines[0].level).toBe(ENC_BANDS.length - 1)
   })
 
   it('behaves exactly as before when no detail is asked for', async () => {

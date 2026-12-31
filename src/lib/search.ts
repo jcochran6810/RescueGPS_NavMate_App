@@ -171,8 +171,35 @@ export function sectorSearch(
   return { code: 'VS', csp: datum, points, legs, totalNM, spacingNM: radiusNM }
 }
 
-/** IAMSAR sector-search radius bounds for a vessel, NM. */
-export const SECTOR_RADIUS_NM = { min: 2, max: 5, default: 2 }
+/**
+ * The longest legs of a sector search by a boat, NM: "marine craft use a
+ * maximum radius of 5 miles" (COMDTINST 16130.2I, H.7.3.5).
+ */
+export const SECTOR_RADIUS_MAX_NM = 5
+
+/**
+ * The leg length to suggest for a sector search, NM: "the search radius should
+ * be about twice the sweep width" for a first search by a boat (the same book,
+ * 3.4.2.1(c)), and out to the edge of the area when that is further. The IMO's
+ * usual 2 to 5 NM is for larger searches: with 2 NM legs one pass finds a
+ * person about 35 % of the time, with twice the sweep width about 76 %. For a
+ * raft or a boat twice the width is longer than 2 NM, which would thin the
+ * search out and take most of a day, so 2 NM stays the most it asks for there.
+ */
+export function suggestedSectorRadiusNM(areaRadiusNM: number, sweepNM: number): number {
+  const nm = Math.max(areaRadiusNM, Math.min(2, 2 * sweepNM))
+  return Math.min(SECTOR_RADIUS_MAX_NM, Math.round(nm * 100) / 100)
+}
+
+/**
+ * Average coverage of a sector search of nine legs of length R: track miles
+ * times width over the area of the circle, 9 R W / (pi R squared), which the
+ * same book prints as 2.86 W / R (3.4.2.6 and page 3-76). Its page H-121 has
+ * 2 W / R, a third less; a count along the nine legs agrees with 2.86.
+ */
+export function sectorCoverage(sweepNM: number, radiusNM: number): number {
+  return coverageFactor(2.86 * sweepNM, radiusNM)
+}
 
 /**
  * Parallel track (PS): serpentine legs of `legLengthNM` along
@@ -221,10 +248,6 @@ export function parallelSweep(
  * datum: the first leg lies up-drift of it and the pattern creeps down-drift
  * across it. (It used to start AT the datum, which left the up-drift half of
  * the search circle out.)
- *
- * This is a true creeping line, not a relabelled parallel sweep — the
- * command side's own generator currently takes that shortcut and records it
- * as a known simplification.
  */
 export function creepingLine(
   datum: LatLon,
@@ -263,31 +286,10 @@ export type ObjectVisibility = 'high' | 'medium' | 'low'
 export type SeaClass = 'calm' | 'moderate' | 'rough'
 
 export const SEA_CLASSES: { id: SeaClass; label: string }[] = [
-  { id: 'calm', label: 'Calm (≤ 3 ft)' },
-  { id: 'moderate', label: 'Moderate (3–6 ft)' },
-  { id: 'rough', label: 'Rough (> 6 ft)' },
+  { id: 'calm', label: 'Calm (up to 3 ft)' },
+  { id: 'moderate', label: 'Moderate (over 3 to 5 ft)' },
+  { id: 'rough', label: 'Rough (over 5 ft)' },
 ]
-
-/**
- * Visual sweep widths in NM for a surface vessel, by how visible the object
- * is and the sea running — the RescueGPS ontology's `pod_tables` for the
- * `visual_day` and `visual_night` sensors, columns calm/moderate/rough.
- */
-const SWEEP_WIDTH_NM: Record<
-  'day' | 'night',
-  Record<ObjectVisibility, Record<SeaClass, number>>
-> = {
-  day: {
-    high: { calm: 3.0, moderate: 2.0, rough: 1.0 },
-    medium: { calm: 1.5, moderate: 1.0, rough: 0.5 },
-    low: { calm: 0.4, moderate: 0.2, rough: 0.1 },
-  },
-  night: {
-    high: { calm: 1.0, moderate: 0.7, rough: 0.3 },
-    medium: { calm: 0.3, moderate: 0.2, rough: 0.1 },
-    low: { calm: 0.05, moderate: 0.02, rough: 0.01 },
-  },
-}
 
 /** What a lookout may be looking for, as rows of the published table. */
 export type PublishedRow = 'person_in_water' | 'raft_1' | 'power_boat_15' | 'power_boat_20' | 'sail_boat_15'
@@ -312,6 +314,30 @@ export const PUBLISHED_ROWS: Record<PublishedRow, readonly [number, number, numb
 
 /** Table H-10 of the same book, for a person, a raft or a boat under 30 ft. */
 const PUBLISHED_SEA_FACTOR: Record<SeaClass, number> = { calm: 1, moderate: 0.5, rough: 0.25 }
+
+/**
+ * The same table's rows by wind: up to 15 kn nothing, over 15 to 25 kn half,
+ * over 25 kn a quarter. A wind nobody read takes nothing off, and 1 says so.
+ */
+export function windFactor(windKts: number | null | undefined): number {
+  if (windKts == null || !Number.isFinite(windKts) || windKts <= 15) return 1
+  return windKts <= 25 ? 0.5 : 0.25
+}
+
+/** Wind and sea are one correction, the larger of the two (H.3.5.3(d)). */
+const weatherFactor = (sea: SeaClass, windKts: number | null | undefined) =>
+  Math.min(PUBLISHED_SEA_FACTOR[sea], windFactor(windKts))
+
+/** The wind takes more off the width than the sea the crew picked does. */
+export const windNarrowsIt = (sea: SeaClass, windKts: number | null | undefined): boolean =>
+  windFactor(windKts) < PUBLISHED_SEA_FACTOR[sea]
+
+/**
+ * What is left of the daylight width at night for a lookout without goggles,
+ * at the most: "no more than ten (10) percent of their daylight values", the
+ * same book, H.4.2.3(a)(4). For an object with no light on it.
+ */
+export const NIGHT_SHARE = 0.1
 
 /** Clear enough that how far you can see does not narrow the strip, NM. */
 export const CLEAR_VISIBILITY_NM = 10
@@ -340,24 +366,61 @@ function publishedWidthNM(row: PublishedRow, visibilityNM: number): number {
 }
 
 /**
- * Sweep width for an unaided visual search from a small vessel.
- *
- * In less than clear weather it is never more than the published width for
- * how far you can see, with the sea taken off it. The published table is for
- * daylight, so at night the same share is taken off the night width.
+ * Sweep width for an unaided visual search from a small vessel: the published
+ * width for what is looked for and how far you can see, with the weather taken
+ * off it, and a tenth of that at night. Nobody said how far you can see: the
+ * width for clear weather, and the screen says that it is.
  */
 export function sweepWidthNM(
   visibility: ObjectVisibility,
-  opts: { night?: boolean; sea?: SeaClass; visibilityNM?: number | null; seenAs?: PublishedRow } = {},
+  opts: {
+    night?: boolean
+    sea?: SeaClass
+    windKts?: number | null
+    visibilityNM?: number | null
+    seenAs?: PublishedRow
+  } = {},
 ): number {
-  const sea = opts.sea ?? 'calm'
-  const w = SWEEP_WIDTH_NM[opts.night ? 'night' : 'day'][visibility][sea]
-  const vis = opts.visibilityNM
-  if (vis == null || !Number.isFinite(vis) || vis <= 0 || vis >= CLEAR_VISIBILITY_NM) return w
-  const byDay = SWEEP_WIDTH_NM.day[visibility][sea]
-  const most = publishedWidthNM(opts.seenAs ?? ROW_FOR[visibility], vis) * PUBLISHED_SEA_FACTOR[sea]
-  if (most >= byDay) return w
-  return opts.night ? (w * most) / byDay : most
+  const said = opts.visibilityNM
+  const seeing = said == null || !Number.isFinite(said) || said <= 0 ? CLEAR_VISIBILITY_NM : said
+  const byDay =
+    publishedWidthNM(opts.seenAs ?? ROW_FOR[visibility], seeing) * weatherFactor(opts.sea ?? 'calm', opts.windKts)
+  return opts.night ? byDay * NIGHT_SHARE : byDay
+}
+
+/**
+ * The closest lanes a boat can steer by hand, NM: "a track spacing of 0.1 NM
+ * is the lower practical limit for accurate surface navigation", the same
+ * book, H.5.4.4.
+ */
+export const MIN_SPACING_NM = 0.1
+
+/** Which rule a suggested spacing follows; the screen says which. */
+export type SpacingRule = 'first_search_person' | 'sweep_width' | 'closest_lanes'
+
+/**
+ * The track spacing to suggest.
+ *
+ * The book has two rules, and for a person they differ. Lanes one sweep width
+ * apart find about 63 % in one pass. For a person in the water, and a boat
+ * that has no plan from command, it recommends 0.1 NM (H.5.4.4, Table 3-1):
+ * three times as close, so it finds more. "Increased proportionally" where the
+ * probable error of the position is over 0.5 NM is read here as 0.2 x E, and
+ * never wider than the sweep width. The limit of what can be steered is applied
+ * last: at night or in a rough sea it is wider than the strip a lookout covers.
+ */
+export function suggestedSpacing(o: {
+  sweepNM: number
+  /** A person in the water is what is looked for, not a raft, a boat or a thing. */
+  person: boolean
+  /** Total probable error of the position (E), NM; null where nothing gives it. */
+  errorNM: number | null
+}): { spacingNM: number; rule: SpacingRule } {
+  const first = o.errorNM !== null && o.errorNM > 0.5 ? 0.2 * o.errorNM : MIN_SPACING_NM
+  const wanted = o.person ? Math.min(first, o.sweepNM) : o.sweepNM
+  const spacingNM = Math.max(MIN_SPACING_NM, Math.round(wanted * 100) / 100)
+  const rule = o.sweepNM < MIN_SPACING_NM ? 'closest_lanes' : o.person && first < o.sweepNM ? 'first_search_person' : 'sweep_width'
+  return { spacingNM, rule }
 }
 
 /** Coverage factor C = W / S — the ontology's convention, kept that way up. */

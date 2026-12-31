@@ -4,7 +4,7 @@ import { useFormat } from '@/hooks/useFormat'
 import { useNow } from '@/hooks/useNow'
 import { answerLifeJacket, useSurvival } from '@/hooks/useSurvival'
 import { formatDuration } from '@/lib/geo'
-import { formatSurvivalRange, jacketCounts, pfdOf, type PfdStatus } from '@/lib/survival'
+import { formatSurvivalRange, handsFailSoon, jacketCounts, ONLY_WHILE, pfdOf, SURVIVAL_SOURCE, type PfdStatus } from '@/lib/survival'
 import { readNumber } from '@/lib/typedNumber'
 import { TEMP_SUFFIX, tempToCelsius } from '@/lib/units'
 import { useSarRecords } from '@/store/useSarRecords'
@@ -59,16 +59,23 @@ export function SurvivalCard() {
           </div>
           <div className="mt-2 grid grid-cols-2 gap-2">
             <Stat
-              label="Can help themselves"
+              label="Exhausted or unconscious"
               value={formatSurvivalRange(est.functionalMin, est.functionalMax)}
-              hint="swim, hold on, wave"
+              hint={handsFailSoon(est.waterTempF) ? 'arms and hands can fail in 10 to 20 minutes' : 'from going in'}
             />
             <Stat
               label="Survival window"
-              value={formatSurvivalRange(est.survivalMin, est.survivalMax)}
+              value={(est.waterTempF <= 32.5 ? 'under ' : '') + formatSurvivalRange(est.survivalMin, est.survivalMax)}
               hint="from going in"
             />
           </div>
+          <p className="mt-2 text-xs text-slate-300">
+            These times hold only {ONLY_WHILE}. Without that, drowning takes minutes.
+            {pfd === 'no' ? ' With no life jacket they can drown long before the cold kills.' : ''}
+            {est.waterTempF > 68
+              ? ' In water over 20 °C (68 °F) searching for longer than 24 hours should be considered (IMO MSC.1/Circ.1594).'
+              : ''}
+          </p>
         </>
       ) : (
         <EmptyState>
@@ -136,10 +143,10 @@ export function SurvivalCard() {
 
       <p className="mt-2 text-xs text-slate-400">
         {est?.primaryThreat === 'drowning' ? 'Drowning is the danger now, before the cold. ' : ''}
-        Coast Guard table for the water temperature
-        {jacketCounts(s.jacket) ? ', changed for the life jacket answer' : ', with nothing added or taken off for a life jacket'}
-        . A planning figure, not a reason to stop. Command also counts clothing,
-        age and build where it knows them, so its figure can differ.
+        {SURVIVAL_SOURCE}
+        {jacketCounts(s.jacket) ? ', changed for the life jacket answer by our own estimate' : ', with nothing added or taken off for a life jacket'}
+        . General guidance for most adults, never a reason to stop. Command also
+        counts clothing, age and build where it knows them, so its figure can differ.
       </p>
     </Card>
   )

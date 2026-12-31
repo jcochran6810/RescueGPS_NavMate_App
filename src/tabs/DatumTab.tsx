@@ -45,6 +45,7 @@ import {
   observedDrift,
   datumReport,
   LKP_ERROR_NM,
+  VAGUE_BOAT_ERROR_NM,
   DRIFT_SAMPLE_SECONDS,
   lastMarkerPoint,
   describeDriftLeg,
@@ -462,6 +463,12 @@ const SOURCES: { id: LkpSource; label: string }[] = [
   { id: 'estimated', label: 'Estimated' },
 ]
 
+/** What the card offers: the three, and a boat that does not know where it is. */
+const POSITION_CHOICES: { id: LkpSource; label: string; errorNM: number }[] = [
+  ...SOURCES.map((s) => ({ ...s, errorNM: LKP_ERROR_NM[s.id] })),
+  { id: 'estimated', label: 'Boat, position not known well', errorNM: VAGUE_BOAT_ERROR_NM },
+]
+
 /** "Command LKP, last seen 14:05". */
 const describeLkp = (l: SearchLkp) =>
   `${lkpName(l)}, ${l.timeMs === null ? 'time not known' : `last seen ${clockOf(l.timeMs)}`}`
@@ -738,25 +745,37 @@ function LkpCard({
             </div>
           </div>
 
-          <div className="mt-2 flex gap-1">
-            {SOURCES.map((s) => (
-              <button
-                key={s.id}
-                onClick={() => {
-                  setSource(s.id)
-                  setErrorNM(String(LKP_ERROR_NM[s.id]))
-                }}
-                className={
-                  'flex-1 rounded-lg border px-2 py-1.5 text-xs font-semibold ' +
-                  (source === s.id
-                    ? 'border-sky-400/60 bg-sky-500/15 text-sky-300'
-                    : 'border-white/10 text-slate-300 hover:bg-white/5')
-                }
-              >
-                {s.label}
-              </button>
-            ))}
+          <div className="mt-2 grid grid-cols-2 gap-1">
+            {POSITION_CHOICES.map((s) => {
+              const vague = readNumber(errorNM) === VAGUE_BOAT_ERROR_NM
+              const on = source === s.id && (s.id !== 'estimated' || (s.errorNM === VAGUE_BOAT_ERROR_NM) === vague)
+              return (
+                <button
+                  key={s.label}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => {
+                    setSource(s.id)
+                    setErrorNM(String(s.errorNM))
+                  }}
+                  className={
+                    'min-h-11 rounded-lg border px-2 py-1.5 text-xs font-semibold ' +
+                    (on
+                      ? 'border-sky-400/60 bg-sky-500/15 text-sky-300'
+                      : 'border-white/10 text-slate-300 hover:bg-white/5')
+                  }
+                >
+                  {s.label}
+                </button>
+              )
+            })}
           </div>
+          <p className="mt-1 text-[11px] text-slate-400">
+            {LKP_ERROR_NM.witness.toFixed(1)} NM for a witness and {LKP_ERROR_NM.estimated} NM for an estimate are
+            this app's own starting figures, not published ones: change the error if you know better. The Coast
+            Guard counts {VAGUE_BOAT_ERROR_NM} NM for a boat when nobody knows how it finds its position (COMDTINST
+            16130.2I, February 2026, H.3.3.1).
+          </p>
 
           <div className="mt-2 grid grid-cols-2 gap-2">
             <div>
@@ -841,6 +860,8 @@ function IncidentLkpDetails({
         <p className="text-xs text-amber-300">
           The incident does not say {[lkp.objectAssumed && 'what to look for', lkp.errorAssumed && 'how good this position is'].filter(Boolean).join(' or ')}.
           Assumed here. Change it if you know.
+          {lkp.errorAssumed && lkp.source !== 'gps' &&
+            ` The error is this app's own starting figure; the Coast Guard counts ${VAGUE_BOAT_ERROR_NM} NM for a boat when nobody knows how it finds its position.`}
         </p>
       )}
       <div className="mt-1 grid grid-cols-2 gap-2">

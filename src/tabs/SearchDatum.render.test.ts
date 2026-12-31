@@ -50,7 +50,7 @@ import { useCommandConditions } from '@/store/useCommandConditions'
 import { useIncidents } from '@/store/useIncidents'
 import { useSarRecords } from '@/store/useSarRecords'
 import { useSearchAreas } from '@/store/useSearchAreas'
-import { useSearchPlan } from '@/store/useSearchPlan'
+import { useSearchPlan, type PatternChoices } from '@/store/useSearchPlan'
 import { useSection } from '@/store/useSection'
 import { useTracker } from '@/store/useTracker'
 import { useVictims } from '@/store/useVictims'
@@ -139,6 +139,23 @@ describe('which last known position the search works from', () => {
   })
 })
 
+describe('how good the last known position is', () => {
+  it('says which figures are our own, and offers 15 NM for a boat that does not know where it is', () => {
+    const form = datumScreen()
+    expect(form).toContain('Boat, position not known well')
+    expect(form).toMatch(/1.0 NM for a witness and 2.5 NM for an estimate are this app&#x27;s own starting figures, not published ones/)
+    expect(form).toMatch(/Coast Guard counts 15 NM for a boat when nobody knows how it finds its position/)
+    // Nobody has chosen yet: a witness, as before.
+    expect(form).toMatch(/aria-pressed="true"[^>]*>Witness</)
+  })
+  it('an incident that does not say how good its position is: the same words', () => {
+    put([], incident({ lkp_lat: 29.5, lkp_lng: -94.8, lkp_time: iso(NOW - H) }))
+    expect(datumScreen()).toMatch(/The error is this app&#x27;s own starting figure; the Coast Guard counts 15 NM/)
+    put([], incident({ lkp_lat: 29.5, lkp_lng: -94.8, lkp_time: iso(NOW - H), lkp_source: 'gps_device' }))
+    expect(datumScreen()).not.toContain('own starting figure')
+  })
+})
+
 describe('a drift marker that was picked up', () => {
   const T = NOW - H
   const north = (metres: number) => 29.5 + metres / 1852 / 60
@@ -180,25 +197,28 @@ describe('a drift marker that was picked up', () => {
   })
 })
 
-describe('fog', () => {
+describe('how wide a strip a lookout covers', () => {
   const W = { lat: 29.5, lon: -94.8 }
-  const seen = (visibilityNM: number | null) => {
-    put([lkp(W.lat, W.lon, NOW - H, NOW - H), conditions(NOW - H, { current_toward_deg: 90, current_kts: 0.5, wind_from_deg: 180, wind_kts: 5 })])
-    useSearchPlan.getState().setPattern(null, { sea: 'calm', night: false, code: 'PS', visibilityNM })
+  const seen = (visibilityNM: number | null, over: Partial<PatternChoices> = {}, windKts = 5, objectType = 'person_in_water') => {
+    put([
+      lkp(W.lat, W.lon, NOW - H, NOW - H, { object_type: objectType }),
+      conditions(NOW - H, { current_toward_deg: 90, current_kts: 0.5, wind_from_deg: 180, wind_kts: windKts }),
+    ])
+    useSearchPlan.getState().setPattern(null, { sea: 'calm', night: false, code: 'PS', visibilityNM, ...over })
     return patternScreen()
   }
   const pod = (html: string) => Number(/POD (\d+) %/.exec(html)![1])
 
   it('narrows the strip, tightens the spacing, and says what the figure is', () => {
     const clear = seen(null)
-    expect(clear).toContain('Sweep width, the strip a lookout covers: 0.40 NM')
+    // Table H-19, a person from a small boat: 0.3 NM. It said 0.4.
+    expect(clear).toContain('Sweep width, the strip a lookout covers: 0.30 NM')
     expect(clear).toContain('How far you can see is not entered, so this is for clear weather')
-    expect(clear).toContain('placeholder="0.4"')
+    expect(clear).toMatch(/Coast Guard tables for a small boat \(COMDTINST 16130.2I, February 2026, Tables H-19 and H-10\)/)
 
     const mist = seen(3)
     expect(mist).toContain('Sweep width, the strip a lookout covers: 0.20 NM')
-    expect(mist).toMatch(/seeing 3 NM.*Coast Guard Addendum, Table H-19/)
-    expect(mist).toContain('placeholder="0.2"')
+    expect(mist).toMatch(/seeing 3 NM.*Tables H-19 and H-10/)
 
     const fog = seen(0.5)
     expect(fog).toContain('Sweep width, the strip a lookout covers: 0.10 NM')
@@ -207,10 +227,81 @@ describe('fog', () => {
 
   it('lowers the chance of finding them when the spacing stays as it was', () => {
     useSearchPlan.getState().setPattern(null, { spacing: '0.4' })
-    // C = 1, 0.5 and 0.25: 63, 39 and 22 %.
-    expect(pod(seen(null))).toBe(63)
+    // C = 0.3, 0.2 and 0.1 over 0.4: 53, 39 and 22 %.
+    expect(pod(seen(null))).toBe(53)
     expect(pod(seen(3))).toBe(39)
     expect(pod(seen(0.5))).toBe(22)
+  })
+
+  it('lanes 0.1 NM apart for a person, and says which of the two rules that is', () => {
+    const person = seen(null)
+    expect(person).toContain('placeholder="0.1"')
+    expect(person).toMatch(/Suggested: 0.1 NM, the Coast Guard&#x27;s first-search rule for a person in the water, when command has given no plan/)
+    expect(person).toContain('one sweep width apart, gives 0.3 NM')
+    // C = 0.3 / 0.1 = 3: 95 %.
+    expect(pod(person)).toBe(95)
+    const raft = seen(null, {}, 5, 'life_raft_shallow')
+    expect(raft).toContain('placeholder="2.3"')
+    expect(raft).toContain('general rule: lanes one sweep width apart')
+  })
+
+  it('wider in proportion where the position is less sure', () => {
+    put([
+      lkp(W.lat, W.lon, NOW - H, NOW - H, { source: 'witness', position_error_nm: 1 }),
+      conditions(NOW - H, { current_toward_deg: 90, current_kts: 0.5, wind_from_deg: 180, wind_kts: 5 }),
+    ])
+    useSearchPlan.getState().setPattern(null, { sea: 'calm', night: false, code: 'PS', visibilityNM: null })
+    // Leeway 0.011 x 5 + 0.07 = 0.125 kn north, current 0.5 east: 0.515 NM in the
+    // hour. E = root of 1 + 0.01 + (0.3 x 0.515) squared = 1.017, and 0.2 x E = 0.2.
+    expect(patternScreen()).toMatch(/Suggested: 0.2 NM, the Coast Guard&#x27;s first-search rule[^.]*, wider here because the position is less sure/)
+  })
+
+  it('a wind that was read takes its half off, and says so', () => {
+    const windy = seen(null, {}, 20)
+    expect(windy).toContain('Sweep width, the strip a lookout covers: 0.15 NM')
+    expect(windy).toMatch(/The wind, 20 kn read at [^,]+, has taken half of it off/)
+    // Already off for the sea: once, not twice.
+    const both = seen(null, { sea: 'moderate' }, 20)
+    expect(both).toContain('Sweep width, the strip a lookout covers: 0.15 NM')
+    expect(both).not.toContain('The wind, 20 kn')
+  })
+
+  it('at night: a tenth, gaps between the closest lanes there are, and the lower chance', () => {
+    const dark = seen(null, { night: true })
+    // 0.03 NM x 2025.4 yards.
+    expect(dark).toContain('Sweep width, the strip a lookout covers: 61 yards (0.03 NM)')
+    expect(dark).toContain('at most a tenth of the daylight width')
+    expect(dark).toMatch(/Suggested: 0.1 NM, the closest a boat can steer. A lookout covers only 61 yards here/)
+    // C = 0.03 / 0.1: 26 %.
+    expect(pod(dark)).toBe(26)
+    // Half of that in 20 kn of wind. It read "0.01 NM (30 yards)"; 0.01 NM is 20 yards.
+    expect(seen(null, { night: true }, 20)).toContain('covers: 30 yards (0.015 NM)')
+  })
+
+  it('no drift to size the area from: the lanes follow how far out the crew says to search', () => {
+    // The radius searched is 1.1 x the probable error, so 3 NM is an error of
+    // 2.7 and 1 NM one of 0.9. The 0.1 NM rule is for an error up to 0.5 NM: with
+    // it a 3 NM circle took 244 NM of track and a third of it was left out.
+    const around = (radius: string) => {
+      put([lkp(W.lat, W.lon, NOW - H, NOW - H)])
+      useSearchPlan.getState().setPattern(null, { sea: 'calm', night: false, code: 'PS', visibilityNM: null, radius })
+      return patternScreen()
+    }
+    expect(around('0.5')).toContain('placeholder="0.1"')
+    expect(around('1')).toContain('placeholder="0.18"')
+    const wide = around('3')
+    expect(wide).toContain('placeholder="0.3"')
+    expect(wide).toContain('Covers the whole area')
+    expect(wide).not.toContain('The rest is not searched')
+  })
+
+  it('a sector search gives its chance, with legs of twice the sweep width', () => {
+    const vs = seen(null, { code: 'VS' })
+    expect(vs).toContain('placeholder="0.6"')
+    expect(vs).toContain('twice the sweep width (2 NM at the most) where that is further')
+    // 1 - e^(-2.86 x 0.3 / 0.6) = 76 %; with the 2 NM legs it used to ask for, 35 %.
+    expect(pod(vs)).toBe(76)
+    expect(pod(seen(null, { code: 'VS', sectorRadius: '2' }))).toBe(35)
   })
 })
 
@@ -456,10 +547,13 @@ describe('one survival clock', () => {
     expect(patternScreen()).toContain('Up to 4 h left')
     expect(strip()).toContain('life jacket not known')
     useVictims.setState({ people: { inc: [{ id: 'v', incident_id: 'inc', created_at: iso(NOW), has_life_jacket: false, life_jacket_type: 'none', status: 'missing' }] } } as never)
-    // Confirmed none: half the window, 3 h, so one is left.
-    expect(strip()).toContain('up to 1 h left')
+    // Confirmed none: the published 6 h stay (it used to say 1 h left, by our
+    // own figure), and drowning is what is said to come first.
+    expect(strip()).toContain('up to 4 h left')
     expect(strip()).toContain('no life jacket')
-    expect(patternScreen()).toContain('Up to 1 h left')
+    expect(strip()).toContain('They can drown long before the cold kills')
+    expect(patternScreen()).toContain('30 min to 6 h')
+    expect(patternScreen()).toContain('With no life jacket they can drown long before the cold kills')
   })
 
   it('says that an immersion suit is not counted, on the strip and on the card', () => {
@@ -477,8 +571,8 @@ describe('one survival clock', () => {
   it('an answer given on the card reaches the strip', () => {
     put(warm())
     useSearchPlan.getState().setJacket(null, 'no')
-    expect(strip()).toContain('up to 1 h left')
-    expect(patternScreen()).toContain('Up to 1 h left')
+    expect(strip()).toContain('They can drown long before the cold kills')
+    expect(patternScreen()).toContain('30 min to 6 h')
   })
 
   it('without a water temperature of their own it runs on command\'s, and says so', () => {
@@ -548,8 +642,27 @@ describe('one survival clock', () => {
 
   it('75 °F water is "3 h or more", not a countdown from 72 hours', () => {
     put([lkp(L.lat, L.lon, NOW - 4 * H, NOW - 4 * H), conditions(NOW - H, { water_temp_c: 23.8889 })])
-    expect(strip()).toContain('no set limit')
+    expect(strip()).toContain('no set limit while they are awake and their face is out of the water')
     expect(patternScreen()).toContain('3 h or more')
+    expect(patternScreen()).toContain('2 h to 12 h')
+    expect(patternScreen()).toMatch(/searching for longer than 24 hours should be considered \(IMO MSC.1\/Circ.1594\)/)
+  })
+
+  it('names its table, says what the times rest on, and past the table says to keep searching', () => {
+    put(warm())
+    const card = patternScreen()
+    expect(card).toContain('How hypothermia affects most adults')
+    expect(card).toContain('General guidance for most adults, never a reason to stop')
+    expect(card).toContain('These times hold only while they are awake and their face is out of the water')
+    expect(card).toContain('Exhausted or unconscious')
+    expect(card).not.toContain('Can help themselves')
+    // 55 °F is over 12 °C: nothing is said about hands and arms. 50 °F is not.
+    expect(card).not.toContain('arms and hands can fail')
+    put([lkp(L.lat, L.lon, NOW - 2 * H, NOW - 2 * H), conditions(NOW - H, { water_temp_c: 10 })])
+    expect(patternScreen()).toContain('arms and hands can fail in 10 to 20 minutes')
+    put([lkp(L.lat, L.lon, NOW - 9 * H, NOW - 9 * H), conditions(NOW - H, { water_temp_c: 12.7778 })])
+    expect(strip()).toContain('Past the published table. People have lived longer: keep searching')
+    expect(patternScreen()).toContain('Its end is not the end of a search')
   })
 })
 

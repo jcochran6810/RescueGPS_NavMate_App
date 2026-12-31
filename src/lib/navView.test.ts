@@ -171,7 +171,7 @@ describe('legRows', () => {
     ]).map((r) => r.note)
     expect(notes).toEqual([
       'Bridge: no height on the chart. Check that you fit',
-      'Overhead cable 19 ft (6.0 m). Your boat’s height is not set · Narrow — keep to the middle',
+      'Overhead cable or pipe 19 ft (6.0 m). Your boat’s height is not set · Narrow — keep to the middle',
       'Bridge too low for your boat: 9 ft (3.0 m)',
     ])
   })

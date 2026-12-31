@@ -57,7 +57,8 @@ cannot overwrite each other.
   retrieve, and the measured set and drift), and clues found. A worksheet
   keeps the datum current — LKP carried by current and leeway for the time
   adrift, with left/right divergence positions and a first search radius from
-  the IAMSAR error method. The datum saves as a waypoint so ETA, Compass and
+  the root-sum-square error method with a drift error of 30 % of the distance
+  (an older planning figure). The datum saves as a waypoint so ETA, Compass and
   Track can steer to it, and the whole picture exports as a JSON report in
   RescueGPS's own field names, ready for its drift engine. All of it works
   offline and syncs later.
@@ -280,8 +281,8 @@ overlay.
 
 The depths and hazards the route planner runs on come from **NOAA ENC Direct
 to GIS** (`encdirect.noaa.gov`), queried by bounding box per usage band —
-harbour, approach, coastal, general, overview, chosen by how long the passage
-is. Layer ids are **discovered at runtime** from the service's own layer list
+berthing, harbour, approach, coastal, general, overview, chosen by how long the
+passage is. Layer ids are **discovered at runtime** from the service's own layer list
 and matched by name, never hardcoded: NOAA republishes weekly and renumbers,
 and a hardcoded id that silently came back as something else would route a boat
 through a shoal. A query that hits its transfer limit is split into quadrants

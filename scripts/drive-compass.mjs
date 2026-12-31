@@ -18,11 +18,13 @@
 const { chromium } = await import('playwright').catch(
   () => import('/opt/node22/lib/node_modules/playwright/index.mjs'),
 )
+import { DATABASE, keepLocal } from './keep-local.mjs'
 import { createServer } from 'node:http'
+import { fileURLToPath } from 'node:url'
 import { readFile, stat } from 'node:fs/promises'
 import { join, extname } from 'node:path'
 
-const DIST = '/home/user/RescueGPS_NavMate_App/dist'
+const DIST = fileURLToPath(new URL('../dist', import.meta.url))
 const TYPES = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css',
   '.json':'application/json', '.png':'image/png', '.svg':'image/svg+xml',
   '.webmanifest':'application/manifest+json' }
@@ -57,9 +59,10 @@ const browser = await chromium.launch({ args: ['--no-sandbox'] })
 const context = await browser.newContext({
   viewport: { width: 390, height: 844 },
   serviceWorkers: 'block',
-  permissions: ['geolocation'],
+  permissions: ['geolocation', 'accelerometer', 'gyroscope', 'magnetometer'],
   geolocation: { latitude: HERE.lat, longitude: HERE.lon, accuracy: 5 },
 })
+await keepLocal(context)
 
 /*
  * Two saved waypoints, so the waypoint pointer and the turn instruction are
@@ -77,7 +80,7 @@ const wp = (id, name, lat, lon) => ({
   updated_at: '2026-09-13T00:00:00Z',
 })
 const WAYPOINTS = [wp('w1', 'Datum', 42.372, -71.012), wp('w2', 'Boat ramp', 42.34, -71.05)]
-await context.route('**://*.supabase.co/**', (r) => {
+await context.route(DATABASE, (r) => {
   const url = r.request().url()
   const body = /\/rest\/v1\/waypoints/.test(url) && r.request().method() === 'GET'
     ? JSON.stringify(WAYPOINTS)
@@ -91,7 +94,7 @@ page.on('pageerror', (e) => errors.push(String(e)))
 
 await page.addInitScript(() => {
   const now = Math.floor(Date.now() / 1000)
-  localStorage.setItem('sb-ekhvfypxuxskjglwwoqh-auth-token', JSON.stringify({
+  for (const db of ['ekhvfypxuxskjglwwoqh', '127']) localStorage.setItem(`sb-${db}-auth-token`, JSON.stringify({
     access_token: 'stub', token_type: 'bearer', expires_in: 3600,
     expires_at: now + 3600, refresh_token: 'stub',
     user: { id: '11111111-1111-4111-8111-111111111111', email: 'drive@test', aud: 'authenticated' },

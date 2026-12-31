@@ -377,6 +377,31 @@ await part(async () => {
   await context.close()
 })
 
+// A time that has not come yet: asked about, on the start screen and in every later answer.
+await part(async () => {
+  const { page, context, picture } = await open({ width: 390, height: 844 }, { more: (db) => { db.incidents = [] } })
+  await page.getByRole('button', { name: /Start a search/ }).first().click()
+  const start = page.getByRole('dialog', { name: 'Start a search' })
+  await start.getByRole('button', { name: 'Person in the water', exact: true }).click()
+  await start.getByRole('button', { name: 'Not known yet' }).click()
+  await start.getByRole('button', { name: 'Set a time' }).click()
+  const ahead = new Date(Date.now() + 40 * 60_000)
+  const clock = page.getByRole('dialog').last()
+  await clock.getByLabel('Time', { exact: true }).fill(ahead.toTimeString().slice(0, 5))
+  // Close to midnight that is tomorrow, and the box holds a time long past today.
+  const late = ahead.getDate() !== new Date().getDate()
+  if (late) { await clock.getByRole('radio', { name: 'Another day' }).click(); await clock.getByLabel('Date').fill(`${ahead.getFullYear()}-${String(ahead.getMonth() + 1).padStart(2, '0')}-${String(ahead.getDate()).padStart(2, '0')}`) }
+  await clock.getByRole('button', { name: 'Use this time' }).click()
+  const asked = start.getByText(/Did you mean yesterday\?/)
+  ok('a time still to come is asked about', (await asked.count()) === 1)
+  await page.waitForTimeout(400)
+  await picture('future-time')
+  await start.getByRole('button', { name: 'Yesterday', exact: true }).click()
+  ok('one press puts the day right', (await asked.count()) === 0 && (await start.getByText(/2[23] h.* ago/).count()) === 1)
+  ok('and the search can start', await start.getByRole('button', { name: 'Start search', exact: true }).isEnabled())
+  await context.close()
+})
+
 ok('nothing left this machine', true, `${new Set(refused).size} other hosts refused: ${[...new Set(refused)].join(', ')}`)
 await browser.close()
 server.close()

@@ -1,7 +1,6 @@
 /**
- * Cold-water survival clock: the field cut of RescueGPS's USCG/NOAA-aligned
- * survivability model (v3.0, three clocks: airway, functional capability,
- * hypothermia).
+ * Cold-water survival clock: the field cut of RescueGPS's survivability model
+ * (v3.0, three clocks: airway, exhaustion, hypothermia).
  *
  * Simplified on purpose to the three things a coxswain actually knows:
  * water temperature, how long the person has been in, and whether they had a
@@ -36,12 +35,21 @@ export type JacketCode =
   | 'type_iv'
   | 'unknown'
 
+/** The table's name on screen. It is general boating guidance, not a planning table. */
+export const SURVIVAL_SOURCE =
+  'Coast Guard table "How hypothermia affects most adults" (PFD Selection, Use, Wear & Care)'
+
 /**
- * USCG baseline exhaustion/survival windows by water temperature, minutes.
- * Rows are upper bounds in °F, matched first-fit. RescueGPS's SURVIVAL_TABLE,
- * carried unchanged. Infinity is the table's "indefinite": 70 to 80 °F reads
- * "exhaustion 3 to 12 hours, survival 3 hours to indefinite", and above that
- * both are indefinite.
+ * Time to exhaustion or unconsciousness, and expected survival, by water
+ * temperature, minutes: the table named above. Rows are upper bounds in °F,
+ * matched first-fit; RescueGPS's SURVIVAL_TABLE is the same. The figures were
+ * read as search text of the page and in life jacket manuals that print it, not
+ * on the page itself. Infinity is the table's "indefinite": the cold sets no
+ * limit, which is not the same as safe.
+ *
+ * 70 to 80 °F: the page prints 2 to 12 hours to exhaustion. NOAA's Coast Pilot
+ * and the old chart of 33 CFR 181.705 print 3 to 12; the lower, current figure
+ * is used. The first row's low end is printed "under 15 minutes".
  */
 const NO_LIMIT = Number.POSITIVE_INFINITY
 const BASELINE: {
@@ -56,14 +64,14 @@ const BASELINE: {
   { maxTempF: 50, exhaustionMin: 30, exhaustionMax: 60, survivalMin: 60, survivalMax: 180 },
   { maxTempF: 60, exhaustionMin: 60, exhaustionMax: 120, survivalMin: 60, survivalMax: 360 },
   { maxTempF: 70, exhaustionMin: 120, exhaustionMax: 420, survivalMin: 120, survivalMax: 2400 },
-  { maxTempF: 80, exhaustionMin: 180, exhaustionMax: 720, survivalMin: 180, survivalMax: NO_LIMIT },
+  { maxTempF: 80, exhaustionMin: 120, exhaustionMax: 720, survivalMin: 180, survivalMax: NO_LIMIT },
   { maxTempF: NO_LIMIT, exhaustionMin: NO_LIMIT, exhaustionMax: NO_LIMIT, survivalMin: NO_LIMIT, survivalMax: NO_LIMIT },
 ]
 
 /**
  * What a life jacket does to the window, from the same model: a confirmed one
- * of a known type stretches it, confirmed none halves it and cuts the time
- * they can help themselves to 0.55. These are RescueGPS estimates, not
+ * of a known type stretches it, confirmed none halves its short end and cuts
+ * the time to exhaustion to 0.55. These are RescueGPS estimates, not
  * published figures. Everything else stays at 1: a jacket whose type is not
  * known has no figure of its own, and "nobody has said" is neither a yes nor
  * a no.
@@ -134,7 +142,10 @@ export interface SurvivalEstimate {
   phaseLabel: string
   /** What kills first right now. */
   primaryThreat: 'drowning' | 'hypothermia' | 'exposure'
-  /** Time until the person can no longer help themselves, minutes. */
+  /**
+   * Time to exhaustion or unconsciousness, minutes. Not how long they can swim
+   * or hold on: in cold water that is over much sooner (`handsFailSoon`).
+   */
   functionalMin: number
   functionalMax: number
   survivalMin: number
@@ -165,8 +176,21 @@ const PHASE_LABELS: Record<ImmersionPhase, string> = {
   cold_shock: 'Cold shock (first 3 minutes): gasping and panic. The risk of drowning is highest now.',
   swim_failure: 'Swim failure (3 to 30 minutes): arms and legs give out long before the body cools.',
   hypothermia: 'After 30 minutes: the body itself is cooling.',
-  beyond_estimate: 'Past the window. People have lived far longer: keep searching.',
+  beyond_estimate: 'The table is general guidance for most adults. Its end is not the end of a search.',
 }
+
+/** Longer in the water than the table gives, in command's words. Never a reason to stop. */
+export const PAST_TABLE = 'Past the published table. People have lived longer: keep searching'
+
+/**
+ * Water of 12 °C (54 °F) or colder: swimming fails after about 10 minutes at
+ * 5 °C and 20 at 12 °C (Tipton 2024, Medico-Legal Journal,
+ * doi 10.1177/00258172231182601).
+ */
+export const handsFailSoon = (waterTempF: number): boolean => waterTempF <= 53.6
+
+/** What any time here rests on: the table is about cold, not about breathing. */
+export const ONLY_WHILE = 'while they are awake and their face is out of the water'
 
 /**
  * Celsius to Fahrenheit, and back.
@@ -206,7 +230,9 @@ export function survivalEstimate(input: {
   const functionalMin = Math.round(row.exhaustionMin * mult.functional)
   const functionalMax = Math.round(row.exhaustionMax * mult.functional)
   const survivalMin = Math.round(row.survivalMin * mult.survival)
-  const survivalMax = Math.round(row.survivalMax * mult.survival)
+  // Our own estimate may move the long end later, never earlier: a published
+  // time must not run out sooner because of a figure nobody published.
+  const survivalMax = Math.max(row.survivalMax, Math.round(row.survivalMax * mult.survival))
 
   const elapsed = Math.max(0, input.elapsedMinutes)
   const window: SurvivalWindow =
@@ -246,7 +272,7 @@ export function survivalEstimate(input: {
     phase,
     phaseLabel:
       phase === 'hypothermia' && !coldWater
-        ? 'Warm water: tiredness and thirst come before cold.'
+        ? 'Cold does not set the limit in water this warm. Drowning, tiredness and thirst do.'
         : PHASE_LABELS[phase],
     primaryThreat,
     functionalMin,
@@ -262,10 +288,10 @@ export function survivalEstimate(input: {
 export function timeLeftText(est: SurvivalEstimate, elapsedMinutes: number): string {
   switch (est.window) {
     case 'past':
-      return 'Past the window'
+      return PAST_TABLE
     case 'no_limit':
     case 'open_ended':
-      return 'No set limit'
+      return `No set limit ${ONLY_WHILE}`
     default:
       return Number.isFinite(est.remainingMinutes)
         ? `Up to ${formatSurvivalMinutes(est.remainingMinutes)} left`
@@ -273,17 +299,17 @@ export function timeLeftText(est: SurvivalEstimate, elapsedMinutes: number): str
   }
 }
 
-/** "1 h to 6 h", "3 h or more", "no practical limit". */
+/** "1 h to 6 h", "3 h or more", "not set by the cold". */
 export function formatSurvivalRange(min: number, max: number): string {
-  if (!Number.isFinite(min)) return 'no practical limit'
+  if (!Number.isFinite(min)) return 'not set by the cold'
   return Number.isFinite(max)
     ? `${formatSurvivalMinutes(min)} to ${formatSurvivalMinutes(max)}`
     : `${formatSurvivalMinutes(min)} or more`
 }
 
-/** Minutes as "about 2 h", "45 min", "no practical limit". */
+/** Minutes as "about 2 h", "45 min", "not set by the cold". */
 export function formatSurvivalMinutes(min: number): string {
-  if (!Number.isFinite(min)) return 'no practical limit'
+  if (!Number.isFinite(min)) return 'not set by the cold'
   if (Math.round(min) < 60) return `${Math.max(0, Math.round(min))} min`
   const h = min / 60
   // Tenths only where they mean something, and never "1.0 h".

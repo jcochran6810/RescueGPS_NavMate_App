@@ -5,6 +5,20 @@ This repository is public: never write passwords, keys, email addresses or names
 
 ## Session log
 
+### 2026-12-31 — claude/confident-ride-684ez2 (accuracy)
+Accuracy findings of the audit, built on one branch and then checked by somebody who had built none of it. 13 commits; the notes behind them are in `ENGINEERING_NOTES.md`.
+- **Lookout strip.** Sweep widths follow the Coast Guard tables in every visibility, wind, sea and at night (2,400 combinations compared, none differ). At night and in rough water they are much narrower than before. Under 0.1 NM they are given in yards.
+- **Lanes.** They widen when the position is less sure, also when the crew types a larger radius, so that the plan covers the whole area. The screen says when lanes leave gaps and how long the search takes.
+- **Position.** The card says which errors are this app's own figures and offers 15 NM for a boat when nobody knows how it finds its position.
+- **Survival.** Says where the times come from, that they hold only while the person is awake with their face out of the water, and past the table to keep searching. Without a life jacket: they can drown long before the cold kills. Same shared file as command.
+- **Charts.** Berthing charts are read too: ports with no other chart (Huron and Ashtabula, Ohio) get depths, low bridges and a route. Checked against NOAA's live charts.
+- **Time.** A time that has not come yet asks "Did you mean yesterday?" and must be put right first.
+- **Boat height.** A height of 3.0 m from an old version is asked about once.
+- 2,633 tests, type check, lint, build. Browser drives against a local stand-in build: datum 15/15, search 28/28, screens, map menu 35/35, navigation 42/42, mobile 11/11, compass 64/64.
+- **Changed for crews:** closer lanes for a person in the water (0.1 NM when the position is good to half a mile): more is found in one pass, and it takes longer. The quicker spacing is offered beside it.
+- **Not checked:** a real phone; the survival table's own page (it refuses automated visitors, the figures come from quoted text).
+- **Carry-over:** `drive-chart.mjs` and `drive-waypoint-add.mjs` look for buttons removed in September and need rewriting; a chart area saved before this version says the berthing chart could not be loaded until it is loaded once with signal; the figures are from the February 2026 edition of the Addendum, replaced in October 2026.
+
 ### 2026-12-28 (later) — claude/confident-ride-684ez2 (search reports, and the smaller findings of the audit)
 The remaining 72 medium and low findings of the audit, the follow-ups of the first reviewers, and search reports from the crew. Then a second reviewer who had built none of it tested the whole and fixed what they found. 70 commits; the notes behind them are in `ENGINEERING_NOTES.md`.
 - **Search reports.** After a task the crew says how much was searched, how fast, how well they could see and what was found. Nothing is filled in for them. Kept out of signal and sent once.
