@@ -137,7 +137,7 @@ export function initialAnswers(): Answers {
     reportingSource: '', reporterContact: '',
     victims: [emptyVictim()],
     fallFromHeight: null, fallHeight: '', fallHeightEstimated: false, fallSource: '',
-    impactPosition: '', waterType: 'salt', depthCalculation: null,
+    impactPosition: '', waterType: '', depthCalculation: null,
     activity: '', activityDescription: '',
     piwPossibility: null, piwDetails: '',
     incidentDate: today, incidentTimeHour: '', incidentTimeMinute: '', incidentTimeEstimate: false,

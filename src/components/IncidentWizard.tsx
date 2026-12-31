@@ -8,6 +8,8 @@ import { formatAccuracy } from '@/lib/units'
 import { confirmFar } from '@/lib/positionCheck'
 import { describeFix, sayFixLoaded } from '@/lib/sayFix'
 import { toast } from '@/store/useToast'
+import { useNow } from '@/hooks/useNow'
+import { futureTimes, type FutureTime } from '@/lib/wizard/checks'
 import type { Answers } from '@/lib/wizard/rows'
 import {
   INCIDENT_TYPE_CHOICES,
@@ -39,8 +41,9 @@ import {
  *
  * Nothing missing blocks. A crew is often told half the story at the moment
  * the search starts, so each step shows what is still missing and carries on;
- * the summary lists it all before the incident opens. The one thing that does
- * is a position left half typed: moving on would drop it without a word.
+ * the summary lists it all before the incident opens. Two things do: a
+ * position left half typed (moving on would drop it without a word), and a time
+ * that has not come yet (the survival clock and the drift would stand still).
  *
  * The answers live with the caller, so dismissing the sheet (a stray tap on
  * the backdrop) keeps them for when it is opened again.
@@ -67,6 +70,10 @@ export function IncidentWizard({
   const missing = useMemo(() => missingAnswers(answers), [answers])
   const missingHere = missing.filter((m) => m.step === step.id)
   const last = at === steps.length - 1 && !!answers.incidentType
+  const nowMs = useNow(30_000).getTime()
+  const ahead = useMemo(() => futureTimes(answers, nowMs), [answers, nowMs])
+  // On the page it was typed on, and all of them on the last two.
+  const aheadHere = step.id === 'summary' || last ? ahead : ahead.filter((t) => t.step === step.id)
 
   const set = (patch: Answers) => onChange({ ...answers, ...patch })
 
@@ -77,11 +84,13 @@ export function IncidentWizard({
   const stuck = fieldsFor(step.id).some(
     (f) => f.kind === 'position' && unfinished.includes(f.lat!) && fieldShown(answers, f),
   )
+  const sayAhead = () => toast('A time is in the future. Put it right first, or clear it.', 'error')
   const go = (to: number) => {
     if (stuck) {
       toast('Finish the position, or press Clear this position.', 'error')
       return
     }
+    if (to > at && aheadHere.length > 0) return sayAhead()
     const here = useTracker.getState().fix
     const places = fieldsFor(step.id).filter((f) => f.kind === 'position' && fieldShown(answers, f))
     if (to > at && !places.every((f) => confirmFar(typedPosition(answers, f), here))) return
@@ -126,6 +135,8 @@ export function IncidentWizard({
         )}
       </div>
 
+      <FutureNotice times={aheadHere} onFix={set} />
+
       {missingHere.length > 0 && step.id !== 'summary' && (
         <p className="mb-2 rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
           Not filled in yet: {missingHere.map((m) => m.label).join(', ')}. You can carry on — command can
@@ -140,7 +151,7 @@ export function IncidentWizard({
           <Button variant="ghost" onClick={onDiscard} disabled={busy}>Discard</Button>
         )}
         {last ? (
-          <Button variant="primary" className="flex-1" onClick={onSubmit} disabled={busy}>
+          <Button variant="primary" className="flex-1" onClick={() => (ahead.length > 0 ? sayAhead() : onSubmit())} disabled={busy}>
             {busy ? 'Opening…' : 'Start search incident'}
           </Button>
         ) : (
@@ -156,6 +167,20 @@ export function IncidentWizard({
       </div>
     </Sheet>
   )
+}
+
+/** The times typed that have not come yet, each with the day it was most likely meant for. */
+export function FutureNotice({ times, onFix }: { times: FutureTime[]; onFix: (patch: Answers) => void }) {
+  return times.map((t) => (
+    <div key={t.key} role="alert" className="mb-2 rounded-lg border border-red-400/40 bg-red-500/10 px-3 py-2 text-xs text-red-100">
+      <p>
+        {t.label}: that time is in the future. Did you mean {t.day}?
+      </p>
+      <Button className="mt-2 w-full" onClick={() => onFix(t.fix)}>
+        Yes, {t.day}
+      </Button>
+    </div>
+  ))
 }
 
 function TypeStep({ value, onPick }: { value: string; onPick: (id: string) => void }) {

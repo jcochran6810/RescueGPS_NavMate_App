@@ -224,7 +224,8 @@ export function wizardIncidentFromAnswers(
     fallHeightEstimated: or(fd.fallHeightEstimated, false),
     fallSource: or(fd.fallSource, null),
     impactPosition: or(fd.impactPosition, null),
-    waterType: or(fd.waterType, 'salt'),
+    // Not 'salt' by itself: nobody was asked, and lakes and rivers are not.
+    waterType: or(fd.waterType, null),
     depthCalculation: or(fd.depthCalculation, null),
     activityDescription: or(fd.activityDescription, ''),
     eyewitnessName: or(fd.eyewitnessName, ''),
