@@ -12,6 +12,7 @@ import { useHazards, visibleHazards } from '@/store/useHazards'
 import { useSearchAreas, withPendingMarks } from '@/store/useSearchAreas'
 import { useCatchPoints, visibleCatchPoints } from '@/store/useCatchPoints'
 import { useVictims } from '@/store/useVictims'
+import { useAnswers } from '@/store/useAnswers'
 import type { CatchPoint, FieldAssignment, FieldMessage, IncidentHazard, SearchArea } from '@/lib/command'
 import type { CommandLkp } from '@/store/useSearchAreas'
 
@@ -117,6 +118,7 @@ export function useIncidentFeeds(): void {
       void useCatchPoints.getState().load(incidentId)
       // On every screen: the survival clock runs for these people.
       void useVictims.getState().load(incidentId)
+      void useAnswers.getState().load(incidentId)
     }
     loadAll()
     // A teammate on the team's search is put on it first (everything command
@@ -136,6 +138,7 @@ export function useIncidentFeeds(): void {
       useHazards.getState().subscribe(incidentId),
       useSearchAreas.getState().subscribe(incidentId),
       useCatchPoints.getState().subscribe(incidentId),
+      useAnswers.getState().subscribe(incidentId),
       // Other crews' SOS on this search.
       useSos.getState().subscribeOthers(incidentId),
       // Closed, suspended, a new IC or a moved LKP, from command.

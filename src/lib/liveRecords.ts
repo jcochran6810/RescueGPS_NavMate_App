@@ -18,6 +18,7 @@ import { useCommandConditions } from '@/store/useCommandConditions'
 import { useCommandDrift } from '@/store/useCommandDrift'
 import { DRIFT_AREAS_KEY } from '@/lib/driftAreas'
 import { useVictims } from '@/store/useVictims'
+import { useAnswers } from '@/store/useAnswers'
 import type { SarRecord, Waypoint } from '@/lib/types'
 
 interface Change<T> {
@@ -39,6 +40,7 @@ function readAgain(incidentId: string): void {
   void useWaypoints.getState().load()
   void useSarRecords.getState().load()
   void useVictims.getState().load(incidentId)
+  void useAnswers.getState().load(incidentId)
   readFromCommand(incidentId)
 }
 

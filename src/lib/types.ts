@@ -249,7 +249,8 @@ export interface Incident {
   incident_number: string
   incident_type: string
   incident_name: string
-  urgency_level: UrgencyLevel
+  /** Null: nobody said. */
+  urgency_level: UrgencyLevel | null
   status: IncidentStatus
   lkp_lat: number | null
   lkp_lng: number | null
@@ -279,10 +280,14 @@ export interface Incident {
    * read back (the cache keeps the columns above).
    */
   wizard_row?: Record<string, unknown> | null
+  /** Every other answer about the search (lib/wizard/incidentRow). Not there: this phone has not read them. */
+  more?: Record<string, unknown>
 }
 
 /** Fields the client supplies when opening an incident. */
 export type NewIncident = Pick<Incident, 'incident_type' | 'incident_name'> & {
+  /** False: do not wait to see whether it goes. It is saved either way. */
+  wait?: boolean
   team_id?: string | null
   /** The wizard's incidents row (lib/wizard/rows.ts wizardRowsFromAnswers). */
   wizard_row?: Record<string, unknown> | null

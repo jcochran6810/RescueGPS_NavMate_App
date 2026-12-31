@@ -7,6 +7,7 @@ import { onPhotosChange, photosWaiting } from '@/lib/photoStash'
 import { KIND_LABEL } from '@/lib/otherCrews'
 import { wasNoAnswer } from '@/lib/retry'
 import { personName } from '@/lib/victim'
+import { useAnswers } from '@/store/useAnswers'
 import { useAssignments } from '@/store/useAssignments'
 import { useAuth } from '@/store/useAuth'
 import { useCatchPoints } from '@/store/useCatchPoints'
@@ -81,6 +82,13 @@ const KINDS: Record<string, Kind> = {
     },
     retry: (which) => useVictims.getState().retryFailed(which),
     discard: () => useVictims.getState().discardFailed(),
+  },
+  answers: {
+    store: useAnswers,
+    waiting: () => useAnswers.getState().pending.length,
+    refused: () => useAnswers.getState().failed.map(({ op, reason }) => ({ what: `Answer: ${quoted(op.row.description)}`, reason })),
+    retry: (which) => useAnswers.getState().retryFailed(which),
+    discard: () => useAnswers.getState().discardFailed(),
   },
   waypoints: {
     store: useWaypoints,

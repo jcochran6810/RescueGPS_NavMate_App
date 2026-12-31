@@ -28,6 +28,7 @@ import { useMessages } from '@/store/useMessages'
 import { useHazards } from '@/store/useHazards'
 import { useCatchPoints } from '@/store/useCatchPoints'
 import { useVictims } from '@/store/useVictims'
+import { useAnswers } from '@/store/useAnswers'
 import { useIncidentShare } from '@/store/useIncidentShare'
 import { useSearchReports } from '@/store/useSearchReports'
 import { useSos } from '@/store/useSos'
@@ -96,7 +97,8 @@ function flushQueues(): Promise<void> {
       quietly(() => useMessages.getState().flush()),
       quietly(() => useHazards.getState().flush()),
       quietly(() => useCatchPoints.getState().flush()),
-      quietly(() => useVictims.getState().flush()),
+      // The people first, then what was answered about them.
+      quietly(() => useVictims.getState().flush()).then(() => quietly(() => useAnswers.getState().flush())),
       quietly(() => useIncidentShare.getState().flush()),
       // The searches first, then the marks on the river segments they belong to.
       quietly(() => useSearchReports.getState().flush()),

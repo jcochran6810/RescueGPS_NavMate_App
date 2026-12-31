@@ -18,6 +18,8 @@ import {
   normalizeIncident,
   type CloseChoice,
 } from '@/lib/incident'
+import { ANSWER_COLUMNS, mergeDetails, splitPatch, withMore, withPatch } from '@/lib/wizard/incidentRow'
+import type { Patch } from '@/lib/wizard/answers'
 import type {
   Incident,
   IncidentStatus,
@@ -58,7 +60,8 @@ import type {
 
 type PendingOp = (
   | { kind: 'create'; incident: Incident }
-  | { kind: 'update'; id: string; patch: Partial<Incident> }
+  /** Columns, and answers in `details` as `details.key` (lib/wizard/incidentRow). */
+  | { kind: 'update'; id: string; patch: Partial<Incident> & Patch }
 ) & { attempts?: number }
 
 type FailedOp = QueuedFailure<PendingOp>
@@ -121,7 +124,7 @@ interface IncidentState {
   load: () => Promise<void>
   flush: () => Promise<void>
   openIncident: (input: NewIncident) => Promise<Incident | null>
-  updateIncident: (id: string, patch: Partial<Incident>) => Promise<void>
+  updateIncident: (id: string, patch: Partial<Incident> & Patch) => Promise<void>
   /** Close with an outcome (status closed) or cancel (status cancelled). */
   closeIncident: (id: string, choice: CloseChoice) => Promise<void>
   /** `which` picks by reason; without it, all of them. */
@@ -170,7 +173,7 @@ function applyOps(cache: Incident[], ops: PendingOp[]): Incident[] {
     if (op.kind === 'create') byId.set(op.incident.id, op.incident)
     else {
       const existing = byId.get(op.id)
-      if (existing) byId.set(op.id, { ...existing, ...op.patch })
+      if (existing) byId.set(op.id, withPatch(existing, op.patch))
     }
   }
   return [...byId.values()].sort((a, b) =>
@@ -246,6 +249,9 @@ const onSearch = new Map<string, Promise<boolean>>()
 const INCIDENT_COLUMNS =
   'id, client_id, team_id, incident_number, incident_type, incident_name, urgency_level, status, lkp_lat, lkp_lng, lkp_time, lkp_source, incident_time, time_last_alive, summary, outcome, outcome_time, ended_at, created_by, current_ic_id, created_at, updated_at' as const
 
+/** One search, with everything that was answered about it (lib/wizard/incidentRow). */
+const ONE_INCIDENT = `${INCIDENT_COLUMNS}, ${ANSWER_COLUMNS}`
+
 /**
  * Columns the new-incident wizard may add to a create (the command system's
  * wizard columns, lib/wizard/rows.ts). Anything else in a wizard row is
@@ -284,21 +290,45 @@ const rowOf = (op: PendingOp) => (op.kind === 'create' ? op.incident.id : op.id)
 
 const NOT_YOURS = 'Command runs this search, so this phone cannot change it. The change is on this phone only.'
 
+/**
+ * The answers in `details` are one column, shared with command: read, changed
+ * and written back in one go, and again when somebody else wrote in between.
+ * Nothing read here is kept: it has the phone numbers in it too.
+ */
+async function sendDetails(id: string, columns: Record<string, unknown>, change: Record<string, unknown>) {
+  for (let attempt = 0; ; attempt++) {
+    const now = await supabase.from('incidents').select('details, updated_at').eq('id', id).maybeSingle()
+    if (now.error) return { error: now.error, status: now.status }
+    const row = now.data as { details: Record<string, unknown> | null; updated_at: string } | null
+    if (!row) return { error: new Refused(NOT_YOURS), status: 200 }
+    const answer = await supabase
+      .from('incidents')
+      .update({ ...columns, details: mergeDetails(row.details ?? {}, change) })
+      .eq('id', id)
+      .eq('updated_at', row.updated_at)
+      .select('id')
+    const nothing = changedNothing(answer, NOT_YOURS)
+    if (!nothing || attempt >= 2) return { error: nothing ?? answer.error, status: answer.status }
+  }
+}
+
 async function send(op: PendingOp) {
   // A retry whose first answer was lost must not write over the incident:
   // command may have moved the position or closed it since.
   if (op.kind === 'create') return supabase.from('incidents').upsert(toRow(op.incident), { onConflict: 'id', ignoreDuplicates: true })
-  const answer = await supabase.from('incidents').update(op.patch).eq('id', op.id).select('id')
+  const { columns, details } = splitPatch(op.patch)
+  if (details) return sendDetails(op.id, columns, details)
+  const answer = await supabase.from('incidents').update(columns).eq('id', op.id).select('id')
   return { error: changedNothing(answer, NOT_YOURS) ?? answer.error, status: answer.status }
 }
 
 async function readBack(id: string): Promise<void> {
   const seqBefore = flushSeq
-  const { data, error } = await supabase.from('incidents').select(INCIDENT_COLUMNS).eq('id', id).maybeSingle()
+  const { data, error } = await supabase.from('incidents').select(ONE_INCIDENT).eq('id', id).maybeSingle()
   if (error || !data) return
   // A change landed while this was on its way: what came back is older.
   if (flushSeq !== seqBefore) return readBack(id)
-  const row = normalizeIncident(data as Incident)
+  const row = normalizeIncident(withMore(data as unknown as Record<string, unknown>))
   const { cache } = useIncidents.getState()
   if (cache.some((r) => r.id === id)) useIncidents.setState({ cache: cache.map((r) => (r.id === id ? row : r)) })
 }
@@ -553,7 +583,9 @@ export const useIncidents = create<IncidentState>()(
                 rows = [...get().cache.filter((i) => i.id === current), ...rows]
               }
             }
-            set({ cache: rows })
+            // The list does not carry the answers: those read before stay.
+            const before = new Map(get().cache.map((r) => [r.id, r.more]))
+            set({ cache: rows.map((r) => (r.more || !before.get(r.id) ? r : { ...r, more: before.get(r.id) })) })
             if (flushSeq === seqBefore) break
           }
         } catch (e) {
@@ -602,9 +634,8 @@ export const useIncidents = create<IncidentState>()(
           incident_number: input.incident_number ?? newIncidentNumber(new Date(), id),
           incident_type: input.incident_type,
           incident_name: input.incident_name.trim(),
-          // The command wizard's level for a new incident (RescueGPS
-          // toDbIncident); the quick start keeps its own.
-          urgency_level: w ? ((str('urgency_level') as Incident['urgency_level']) ?? 'medium') : 'high',
+          // Null: nobody said, and it is sent, because the column starts at 'medium'.
+          urgency_level: str('urgency_level') as Incident['urgency_level'],
           status: 'active',
           lkp_lat: num('lkp_lat'),
           lkp_lng: num('lkp_lng'),
@@ -629,7 +660,8 @@ export const useIncidents = create<IncidentState>()(
           currentIncidentId: id,
           pending: [...get().pending, { kind: 'create', incident }],
         })
-        await briefly(get().flush())
+        if (input.wait === false) void get().flush()
+        else await briefly(get().flush())
         return incident
       },
 
@@ -783,7 +815,7 @@ export const useIncidents = create<IncidentState>()(
         if (!uid) return
         const { data, error } = await supabase
           .from('incidents')
-          .select(INCIDENT_COLUMNS)
+          .select(ONE_INCIDENT)
           .eq('id', id)
           .maybeSingle()
         if (error) return
@@ -791,7 +823,7 @@ export const useIncidents = create<IncidentState>()(
           tellGone(id)
           return
         }
-        const row = normalizeIncident(data as Incident)
+        const row = normalizeIncident(withMore(data as unknown as Record<string, unknown>))
         // A search that is over says so itself.
         if (get().currentIncidentId === id && OPEN.includes(row.status) && (await isTakenOff(row, uid))) {
           if (get().currentIncidentId === id) tellGone(id, true)
@@ -807,6 +839,7 @@ export const useIncidents = create<IncidentState>()(
         }
         const prev = cache[i]
         if (
+          prev.more &&
           prev.updated_at === row.updated_at &&
           prev.status === row.status &&
           prev.current_ic_id === row.current_ic_id

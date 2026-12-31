@@ -52,6 +52,7 @@ const PER_SEARCH: Record<string, string[]> = {
   'navmate.commanddrift.v1': ['byIncident'],
   'navmate.ownunit.v1': ['units'],
   'navmate.victims.v1': ['people'],
+  'navmate.answers.v1': ['byIncident'],
 }
 /** Every list the server has too. Never `pending`, `outbox`, `failed`, `queue`, `receipts` or the like. */
 const COPIES = ['cache', 'byIncident', 'lkpByIncident', 'people', 'units', 'stations']

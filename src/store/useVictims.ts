@@ -8,6 +8,9 @@ import { newId } from '@/lib/newId'
 import { briefly, drain, putBack, thrownAway, type FailedOp as Failed } from '@/lib/opQueue'
 import { changedNothing, Refused } from '@/lib/retry'
 import {
+  ADD_CONDITIONS,
+  ADD_MEDICAL_NOTE,
+  conditionsWith,
   VICTIM_COLUMNS,
   draftOf,
   EMPTY_VICTIM,
@@ -53,7 +56,8 @@ interface VictimState {
   /** Keep what is on a form, or with nothing in it let go of it. */
   keepTyped: (key: string, typed: Partial<VictimDraft>) => void
   /**
-   * False when nobody is signed in and nothing was kept. `firstOnIt`: this
+   * A row may bring its own id. False when nobody is signed in and nothing
+   * was kept. `firstOnIt`: this
    * phone just opened the incident, so nobody else is on the list.
    */
   add: (incidentId: string, rows: Record<string, unknown>[], firstOnIt?: boolean) => Promise<boolean>
@@ -125,6 +129,13 @@ async function readNotes(incidentId: string): Promise<(row: VictimRow) => Victim
 
 /** Entered here, and it turned out command already had them under this id. */
 const became = new Map<string, string>()
+/** The id this person has now: somebody entered here may have been on command's list already. */
+export const personIdNow = (id: string): string => became.get(id) ?? id
+/** Entered here, and not on the server yet. */
+export const isUnsentPerson = (id: string): boolean => {
+  const { pending, failed } = useVictims.getState()
+  return [...pending, ...failed.map((f) => f.op)].some((op) => op.kind === 'create' && op.row.id === id)
+}
 /** Everybody on the server's list who was entered on this phone, or corrected instead. */
 const entered = new Set<string>()
 
@@ -135,10 +146,37 @@ const FROM_BEFORE = 'from-before'
 
 const NOT_YOURS = 'You are not on this search any more, or command removed the person.'
 
+/** What is said among the medical conditions is not a column. */
+const BESIDE_COLUMNS = [...NOTES, ADD_CONDITIONS, ADD_MEDICAL_NOTE] as string[]
+
 async function update(id: string, patch: Record<string, unknown>) {
   if (Object.keys(patch).length === 0) return { error: null }
-  const answer = await supabase.from('victims').update(patch).eq('id', id).select('id')
-  return { error: changedNothing(answer, NOT_YOURS) ?? answer.error, status: answer.status }
+  const columns = Object.fromEntries(Object.entries(patch).filter(([k]) => !BESIDE_COLUMNS.includes(k)))
+  if (conditionsWith([], patch) === null) {
+    const answer = await supabase.from('victims').update(columns).eq('id', id).select('id')
+    return { error: changedNothing(answer, NOT_YOURS) ?? answer.error, status: answer.status }
+  }
+  // The list is read for the moment it takes to write it back, and not kept.
+  // Written again when somebody else wrote in between.
+  for (let attempt = 0; ; attempt++) {
+    const now = await supabase.from('victims').select('medical_conditions, medical_condition_codes, updated_at').eq('id', id).maybeSingle()
+    if (now.error) return { error: now.error, status: now.status }
+    const row = now.data as { medical_conditions: string[] | null; medical_condition_codes: string[] | null; updated_at: string } | null
+    if (!row) return { error: new Refused(NOT_YOURS), status: 200 }
+    const codes = patch[ADD_CONDITIONS] as string[] | undefined
+    const answer = await supabase
+      .from('victims')
+      .update({
+        ...columns,
+        medical_conditions: conditionsWith(row.medical_conditions ?? [], patch),
+        ...(codes ? { medical_condition_codes: [...new Set([...(row.medical_condition_codes ?? []), ...codes])] } : {}),
+      })
+      .eq('id', id)
+      .eq('updated_at', row.updated_at)
+      .select('id')
+    const nothing = changedNothing(answer, NOT_YOURS)
+    if (!nothing || attempt >= 2) return { error: nothing ?? answer.error, status: answer.status }
+  }
 }
 
 async function send(op: PendingOp) {
@@ -215,11 +253,13 @@ export const useVictims = create<VictimState>()(
             ...rows.map((r, i): PendingOp => ({
               kind: 'create',
               ...(blind ? { blind } : {}),
-              row: { ...r, id: newId(), incident_id: incidentId, created_at: new Date(base + i).toISOString() },
+              row: { ...r, id: typeof r.id === 'string' ? r.id : newId(), incident_id: incidentId, created_at: new Date(base + i).toISOString() },
             })),
           ],
         })
-        await briefly(get().flush())
+        // Just started: nothing to wait for, the search itself goes first.
+        if (firstOnIt) void get().flush()
+        else await briefly(get().flush())
         return true
       },
 
