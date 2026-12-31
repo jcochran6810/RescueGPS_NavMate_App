@@ -3907,7 +3907,13 @@ function chartWarnings(f: ChartFeatures): string[] {
     )
   }
   const failed = (f.failedBands ?? []).filter((b) => typeof b === 'string' && b.length > 0)
-  if (failed.length > 0) {
+  if (failed.join() === 'berthing') {
+    // Most places have none, so this is not "planned on coarser charts".
+    out.push(
+      'The berthing chart could not be loaded. Only some ports have one; where there is one, it shows docks and ' +
+        'low bridges the other charts leave out. Load the chart again when you have a signal.',
+    )
+  } else if (failed.length > 0) {
     const names = failed.join(' and ')
     out.push(
       `The ${names} chart${failed.length > 1 ? 's' : ''} could not be loaded, so this route was ` +
