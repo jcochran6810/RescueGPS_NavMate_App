@@ -681,6 +681,18 @@ describe('one survival clock', () => {
     expect(patternScreen()).toMatch(/searching for longer than 24 hours should be considered \(IMO MSC.1\/Circ.1594\)/)
   })
 
+  it('says "from going in" beside a time, and beside nothing else', () => {
+    // 86 °F: no time to tire in the table, and no limit by the cold.
+    put([lkp(L.lat, L.lon, NOW - 2 * H, NOW - 2 * H), conditions(NOW - H, { water_temp_c: 30 })])
+    useSearchPlan.getState().setJacket(null, 'yes')
+    const card = html(SurvivalCard as never)
+    expect(card).toContain('When they tire')
+    expect(card).toContain('not set by the cold')
+    expect(card).not.toContain('from going in')
+    put(warm())
+    expect(html(SurvivalCard as never)).toContain('from going in')
+  })
+
   it('names its table, says what the times rest on, and past the table says to keep searching', () => {
     put(warm())
     const card = patternScreen()

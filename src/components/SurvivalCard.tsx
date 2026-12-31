@@ -79,7 +79,7 @@ export function SurvivalCard() {
                     ? formatSurvivalRange(est.functionalMin, est.functionalMax)
                     : 'When they tire'
               }
-              hint={est.functionalMax === 0 ? undefined : handsFailSoon(est.waterTempF) ? 'arms and hands can fail in 10 to 20 minutes' : 'from going in'}
+              hint={est.functionalMax === 0 || !Number.isFinite(est.functionalMin) ? undefined : handsFailSoon(est.waterTempF) ? 'arms and hands can fail in 10 to 20 minutes' : 'from going in'}
             />
             {est.window === 'airway' ? (
               <Stat label="Survival window" value="No time given" />
@@ -87,7 +87,7 @@ export function SurvivalCard() {
               <Stat
                 label={est.primaryThreat === 'drowning' ? 'The cold alone' : 'Survival window'}
                 value={(est.waterTempF <= 32.5 ? 'under ' : '') + formatSurvivalRange(est.survivalMin, est.survivalMax)}
-                hint="from going in"
+                hint={Number.isFinite(est.survivalMin) ? 'from going in' : undefined}
               />
             )}
           </div>
