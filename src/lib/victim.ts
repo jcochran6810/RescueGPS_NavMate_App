@@ -152,21 +152,51 @@ export const EMPTY_VICTIM: VictimDraft = {
  * detail this app has no screen for, and what is read stays on a phone that
  * may be handed round a boat.
  */
+/** Answered about a person, and not on the description form. */
+const IN_THE_WATER = ['victim_state', 'water_activity', 'sea_state', 'fatigue_level', 'fitness_status', 'hypothermia_risk'] as const
 export const VICTIM_COLUMNS = [
   'id', 'incident_id', 'created_at', ...Object.keys(EMPTY_VICTIM), 'height_cm', 'weight_kg', 'located_at', 'located_lat', 'located_lng',
+  ...IN_THE_WATER,
 ] as const
 
 /**
- * Two answers without a column of their own. Both apps keep them as an entry
+ * Answers without a column of their own. Both apps keep them as an entry
  * among the medical conditions, where a crew must not read them as one: they
  * are said with the age and the size. Only whether the entry is there is
  * asked for, never the list, which is medical.
  */
-export const SIDE_NOTES = { age_estimated: 'age is an estimate', child_size: 'body size: child' } as const
+export const SIDE_NOTES = {
+  age_estimated: 'age is an estimate',
+  child_size: 'body size: child',
+  age_child: 'age group: child',
+  age_adult: 'age group: adult',
+  age_over_65: 'age group: over 65',
+} as const
 export type SideNote = keyof typeof SIDE_NOTES
 
 export const hasNote = (row: Record<string, unknown>, note: SideNote): boolean =>
-  row[note] === true || (Array.isArray(row.medical_conditions) && row.medical_conditions.includes(SIDE_NOTES[note]))
+  typeof row[note] === 'boolean' ? row[note] : Array.isArray(row.medical_conditions) && row.medical_conditions.includes(SIDE_NOTES[note])
+
+/** Added to a person's medical conditions. What is there already is not on this phone, and stays. */
+export const ADD_CONDITIONS = 'add_conditions'
+export const ADD_MEDICAL_NOTE = 'add_medical_note'
+
+/** The list with this change of a person's row in it, or null when the change is not about it. */
+export function conditionsWith(now: readonly string[], patch: Record<string, unknown>): string[] | null {
+  const notes = (Object.keys(SIDE_NOTES) as SideNote[]).filter((n) => typeof patch[n] === 'boolean')
+  const codes = (patch[ADD_CONDITIONS] ?? []) as string[]
+  const said = patch[ADD_MEDICAL_NOTE] as string | undefined
+  if (notes.length === 0 && codes.length === 0 && !said) return null
+  const isNote = (x: string) => x.startsWith('notes: ')
+  const list = now.filter((x) => !notes.some((n) => SIDE_NOTES[n] === x))
+  const noted = [...list.filter(isNote).map((x) => x.slice(7)), ...(said ? [said] : [])]
+  return [
+    ...codes.filter((c) => !list.includes(c)),
+    ...list.filter((x) => !said || !isNote(x)),
+    ...(said ? [`notes: ${[...new Set(noted)].join('; ')}`] : []),
+    ...notes.filter((n) => patch[n] === true).map((n) => SIDE_NOTES[n]),
+  ]
+}
 
 /** One person as the database has them. */
 export interface VictimRow {
@@ -308,6 +338,10 @@ export function victimIsEmpty(v: VictimDraft): boolean {
   )
 }
 
+/** Nobody has said anything about this person yet. */
+export const nothingKnown = (row: Record<string, unknown>): boolean =>
+  victimIsEmpty(draftOf(row)) && !IN_THE_WATER.some((c) => row[c]) && !(Object.keys(SIDE_NOTES) as SideNote[]).some((n) => hasNote(row, n))
+
 function num(text: string): number | null {
   const t = text.trim()
   if (t === '') return null
@@ -365,6 +399,17 @@ export function victimRow(
   }
 }
 
+/** A person as a new row at command: every answer this phone has, and the entries that are not on a column. */
+export function victimForHandoff(row: Record<string, unknown>, incidentId: string): Record<string, unknown> {
+  const more = [...IN_THE_WATER, 'located_at', 'located_lat', 'located_lng']
+  const notes = (Object.keys(SIDE_NOTES) as SideNote[]).filter((n) => hasNote(row, n)).map((n) => SIDE_NOTES[n])
+  return {
+    ...victimRow(draftOf(row), incidentId),
+    ...Object.fromEntries(more.filter((c) => row[c] != null).map((c) => [c, row[c]])),
+    ...(notes.length > 0 ? { medical_conditions: notes } : {}),
+  }
+}
+
 /**
  * What a field save changes on a victim row that already exists.
  *
@@ -407,6 +452,7 @@ export function victimSummary(v: VictimDraft, row: Record<string, unknown> = {})
   const age = v.age.trim()
   const who = [age && hasNote(row, 'age_estimated') ? `about ${age}` : age, v.gender].filter(Boolean)
   if (who.length > 0) bits.push(who.join(' '))
+  if (!age) bits.push(...(['age_child', 'age_adult', 'age_over_65'] as const).filter((n) => hasNote(row, n)).map((n) => SIDE_NOTES[n].slice(11)))
   if (hasNote(row, 'child_size')) bits.push('child size')
   if (v.height_ft.trim()) {
     bits.push(`${v.height_ft.trim()}'${v.height_in.trim() || '0'}"`)

@@ -1,12 +1,14 @@
 /**
- * The new-incident wizard's answers → the database rows they become.
+ * The answers about a search and the database rows they become.
  *
  * This is NavMate's copy of RescueGPS's
  * `frontend/src/features/incident/wizardContract/wizardRows.js` (answers →
  * rows half). Both apps ask the same questions (wizardSchema.json) and must
- * save them identically, so an incident started on a boat opens in command
- * with every answer where command's own wizard puts it, and command can
- * reopen its wizard on it to fill in what is missing.
+ * save them identically, so a search started on a boat opens in command with
+ * every answer where command itself puts it.
+ *
+ * A question nobody answered is null in its column and left out of details:
+ * never a usual value, and never 'unknown' (that is somebody's answer).
  *
  * It is held to the RescueGPS original by `wizardContract.fixtures.json`
  * (written by RescueGPS from its real code, copied here by its
@@ -163,19 +165,58 @@ export function assembleWizardDateTime(date: unknown, hour: unknown, minute: unk
 
 const typeLabel = (id: unknown) => schema.incidentTypes.find((t) => t.id === id)?.label || null
 
-/** The incident object RescueGPS's wizard saves (IncidentWizard.handleSubmit). */
-export function wizardIncidentFromAnswers(
-  fd: Answers,
-  { incidentNumber = null, clientId = null }: { incidentNumber?: string | null; clientId?: string | null } = {},
-): Answers {
-  const nameFromNumber = fd.incidentName ? null : typeLabel(fd.incidentType) || 'Incident'
-  const incidentName = fd.incidentName || `${nameFromNumber} ${incidentNumber}`
+const finite = (v: unknown): number | null => {
+  if (v === null || v === undefined || v === '') return null
+  const n = Number(v)
+  return Number.isFinite(n) ? n : null
+}
+const round6 = (v: number) => Math.round(v * 1e6) / 1e6
+const wrapLng = (v: number) => (v > 180 ? v - 360 : v < -180 ? v + 360 : v)
+const saidOrNull = (v: unknown) => (typeof v === 'boolean' ? v : null)
+const orNull = (v: unknown) => (v === undefined || v === '' ? null : v)
+
+/** The box around a circle of `radiusNm` (1 nm is 1/60 of a degree of latitude). */
+export function boxAroundCircle(lat: number, lng: number, radiusNm: number) {
+  const dLat = radiusNm / 60
+  const dLng = dLat / Math.max(0.01, Math.cos((lat * Math.PI) / 180))
+  return {
+    north: round6(Math.min(90, lat + dLat)), south: round6(Math.max(-90, lat - dLat)),
+    east: round6(wrapLng(lng + dLng)), west: round6(wrapLng(lng - dLng)),
+  }
+}
+
+type Box = { north: number; south: number; east: number; west: number }
+export const wholeBox = (v: unknown): Box | null => {
+  const b = v as Box | null | undefined
+  return b && [b.north, b.south, b.east, b.west].every(Number.isFinite) ? { north: b.north, south: b.south, east: b.east, west: b.west } : null
+}
+
+/**
+ * Is the position still the middle of the area saved with it? When it was
+ * moved since (command's Update LKP, a crew's new position), the old circle
+ * or box says nothing about it any more.
+ */
+export function areaStillHolds(a: { lkpLat?: unknown; lkpLng?: unknown; areaBounds?: unknown; positionRadiusNm?: unknown }): boolean {
+  const b = wholeBox(a.areaBounds)
+  const [lat, lng, radius] = [finite(a.lkpLat), finite(a.lkpLng), finite(a.positionRadiusNm) ?? 0]
+  if (lat === null || lng === null) return !!b && !(radius > 0)
+  if (!b) return radius > 0
+  let mid = (b.west + b.east) / 2
+  if (crossesDateLine(b)) mid += mid > 0 ? -180 : 180
+  const near = (x: number, y: number, size: number) => Math.abs(x - y) <= Math.max(0.0005, size * 0.02)
+  return near(lat, (b.north + b.south) / 2, b.north - b.south) && near(lng, mid, (b.east - b.west + 360) % 360)
+}
+
+/** Where, from the answers: a point, a point with how far off it could be, an area, or words. */
+function placeFromAnswers(fd: Answers): Answers {
   let { lat, lng } = getCoordinatesFromFormData(fd)
-  const bounds = areaBoundsFromFormData(fd)
-  if ((lat == null || lng == null) && bounds) {
-    lat = (bounds.north + bounds.south) / 2
-    lng = (bounds.east + bounds.west) / 2
-    if (crossesDateLine(bounds)) lng += lng > 0 ? -180 : 180
+  // An area given only by its sides: its middle is the point the drift and
+  // search tools use, and it is never called exact.
+  const typed = areaBoundsFromFormData(fd) || wholeBox(fd.areaBounds)
+  if ((lat == null || lng == null) && typed) {
+    lat = (typed.north + typed.south) / 2
+    lng = (typed.east + typed.west) / 2
+    if (crossesDateLine(typed)) lng += lng > 0 ? -180 : 180
   }
   // A number no place on earth has is not sent: the incident would be refused
   // whole, or filed in the wrong place.
@@ -183,96 +224,144 @@ export function wizardIncidentFromAnswers(
     lat = null
     lng = null
   }
+  const at = lat != null && lng != null ? { lat, lng } : null
+  const asked = finite(fd.positionRadiusNm)
+  const radiusNm = at && asked !== null && asked > 0 ? asked : null
+  const words = s(fd.areaDescription).trim()
+  let positionKnown = saidOrNull(fd.positionKnown)
+  if (radiusNm || typed || (!at && words)) positionKnown = false
+  return {
+    lkpLat: lat, lkpLng: lng, positionKnown, positionRadiusNm: radiusNm,
+    areaBounds: at && radiusNm ? boxAroundCircle(at.lat, at.lng, radiusNm) : typed, areaDescription: words,
+  }
+}
+
+/** Types where "when" is also the last time anybody saw or heard the missing. */
+const SEEN_TYPES: unknown[] = ['missing_person_piw', 'missing_vessel']
+/** Types where somebody else's boat or gear was found: "last seen" is another place and time. */
+const FOUND_TYPES: unknown[] = ['found_watercraft', 'debris_found']
+
+/** The people in the answers. A missing person is one person, also when nothing about them is known. */
+export function peopleFromAnswers(fd: Answers): Answers[] {
+  const given = (fd.victims || []).filter(victimHasData)
+  const people = given.length || fd.incidentType !== 'missing_person_piw' ? given : [(fd.victims || [])[0] || {}]
+  return people.map((v) => ({ ...v, isPerson: true, status: v.status || 'missing' }))
+}
+
+/** The incident object to save, from the answers (RescueGPS wizardIncidentFromAnswers). null: nobody answered. */
+export function wizardIncidentFromAnswers(
+  fd: Answers,
+  { incidentNumber = null, clientId = null }: { incidentNumber?: string | null; clientId?: string | null } = {},
+): Answers {
+  const nameFromNumber = fd.incidentName ? null : typeLabel(fd.incidentType) || 'Incident'
+  const type = fd.incidentType
   const incidentTime = assembleWizardDateTime(fd.incidentDate, fd.incidentTimeHour, fd.incidentTimeMinute) || validIsoOrNull(fd.incidentTime)
-  const lastSeenTime = assembleWizardDateTime(fd.lastSeenDate, fd.lastSeenTimeHour, fd.lastSeenTimeMinute) || validIsoOrNull(fd.lastSeenTime)
+  const typedSeen = assembleWizardDateTime(fd.lastSeenDate, fd.lastSeenTimeHour, fd.lastSeenTimeMinute) || validIsoOrNull(fd.lastSeenTime)
   const reportedTime = assembleWizardDateTime(fd.reportedDate, fd.reportedTimeHour, fd.reportedTimeMinute) || validIsoOrNull(fd.reportedTime)
-  const or = (v: unknown, d: unknown) => v || d
+  const when = validIsoOrNull(fd.lkpTime)
+  // The time at the place. For something found, "last seen" is not that.
+  const lkpTime = when || (FOUND_TYPES.includes(type) ? null : typedSeen) || incidentTime
+  const lastSeenTime = typedSeen || (SEEN_TYPES.includes(type) ? when : null)
+  const fell = saidOrNull(fd.fallFromHeight)
   return {
     incidentNumber,
     clientId,
     nameFromNumber,
-    name: incidentName,
-    incidentType: fd.incidentType,
+    name: fd.incidentName || `${nameFromNumber} ${incidentNumber}`,
+    incidentType: type,
     status: 'active',
-    lkpLat: lat,
-    lkpLng: lng,
-    positionKnown: fd.positionKnown,
-    positionSource: fd.positionSource,
-    confidenceLevel: fd.confidenceLevel,
-    areaDescription: fd.areaDescription,
-    victims: fd.victims || [],
+    urgencyLevel: orNull(fd.urgencyLevel),
+
+    ...placeFromAnswers(fd),
+    positionSource: orNull(fd.positionSource),
+    confidenceLevel: orNull(fd.confidenceLevel),
+
+    victims: peopleFromAnswers(fd),
+    peopleCount: orNull(fd.peopleCount),
+
+    lkpTime,
+    lkpTimeEstimated: !lkpTime ? null : when ? fd.lkpTimeEstimated === true
+      : lkpTime === typedSeen ? fd.lastSeenTimeEstimate === true : fd.incidentTimeEstimate === true,
     incidentTime,
     lastSeenTime,
     reportedTime,
-    incidentTimeEstimated: or(fd.incidentTimeEstimate, false),
-    lastSeenTimeEstimated: or(fd.lastSeenTimeEstimate, false),
-    watercraftType: fd.watercraftType,
-    watercraftName: fd.watercraftName,
-    watercraftColor: fd.watercraftColor,
-    watercraftLength: fd.watercraftLength,
-    watercraftRegistration: fd.registrationNumber,
-    vesselName: fd.watercraftName,
-    vesselType: fd.watercraftType,
-    vesselColor: fd.watercraftColor,
-    vesselLength: fd.watercraftLength,
-    vesselRegistration: fd.registrationNumber,
-    activityAtIncident: fd.activityAtIncident || fd.activity,
-    possiblyInjured: fd.possiblyInjured,
-    // Nobody asked is not "no": left out of what is saved.
-    fallFromHeight: fd.fallFromHeight ?? undefined,
-    fallHeight: or(fd.fallHeight, null),
-    fallHeightEstimated: or(fd.fallHeightEstimated, false),
-    fallSource: or(fd.fallSource, null),
-    impactPosition: or(fd.impactPosition, null),
-    waterType: or(fd.waterType, 'salt'),
-    depthCalculation: or(fd.depthCalculation, null),
-    activityDescription: or(fd.activityDescription, ''),
-    eyewitnessName: or(fd.eyewitnessName, ''),
-    eyewitnessContact: or(fd.eyewitnessContact, ''),
-    areaBounds: bounds,
-    watercraftDescription: or(fd.watercraftDescription, ''),
-    departureLocation: or(fd.departureLocation, ''),
-    departureLat: fd.departureLat === '' ? undefined : fd.departureLat,
-    departureLng: fd.departureLng === '' ? undefined : fd.departureLng,
-    departureTime: or(fd.departureTime, ''),
-    bearing: or(fd.bearing, ''),
-    speed: or(fd.speed, ''),
-    expectedArrivalTime: or(fd.expectedArrivalTime, ''),
-    destinationKnown: fd.destinationKnown,
-    destinationLat: fd.destinationLat === '' ? undefined : fd.destinationLat,
-    destinationLng: fd.destinationLng === '' ? undefined : fd.destinationLng,
-    destinationDescription: or(fd.destinationDescription, ''),
-    destinationAreaDescription: or(fd.destinationAreaDescription, ''),
-    foundVesselType: or(fd.foundWatercraftType, ''),
-    foundCondition: or(fd.foundCondition, ''),
-    debrisType: or(fd.debrisType, ''),
-    datumTypes: fd.debrisType ? [fd.debrisType] : [],
-    debrisDescription: or(fd.debrisDescription, ''),
-    debrisQuantity: or(fd.debrisQuantity, ''),
-    debrisSpread: or(fd.debrisSpread, ''),
-    reportingSource: or(fd.reportingSource, ''),
-    reporterContact: or(fd.reporterContact, ''),
-    searchPriority: or(fd.searchPriority, ''),
-    searchPattern: or(fd.searchPattern, ''),
-    searchNotes: or(fd.searchNotes, ''),
-    description: or(fd.description, ''),
-    piwPossibility: fd.piwPossibility,
-    piwDetails: fd.piwDetails,
+    incidentTimeEstimated: incidentTime ? fd.incidentTimeEstimate === true : null,
+    lastSeenTimeEstimated: !lastSeenTime ? null : typedSeen ? fd.lastSeenTimeEstimate === true : fd.lkpTimeEstimated === true,
+
+    watercraftType: orNull(fd.watercraftType),
+    watercraftName: orNull(fd.watercraftName),
+    watercraftColor: orNull(fd.watercraftColor),
+    watercraftLength: orNull(fd.watercraftLength),
+    watercraftRegistration: orNull(fd.registrationNumber),
+    vesselName: orNull(fd.watercraftName),
+    vesselType: orNull(fd.watercraftType),
+    vesselColor: orNull(fd.watercraftColor),
+    vesselLength: orNull(fd.watercraftLength),
+    vesselRegistration: orNull(fd.registrationNumber),
+    watercraftDescription: orNull(fd.watercraftDescription),
+    foundVesselType: orNull(fd.foundWatercraftType),
+    foundCondition: orNull(fd.foundCondition),
+
+    activityAtIncident: orNull(fd.activityAtIncident || fd.activity),
+    activityDescription: orNull(fd.activityDescription),
+    possiblyInjured: saidOrNull(fd.possiblyInjured),
+
+    fallFromHeight: fell,
+    fallHeight: orNull(fd.fallHeight),
+    fallHeightEstimated: orNull(fd.fallHeight) ? fd.fallHeightEstimated === true : null,
+    fallSource: orNull(fd.fallSource),
+    impactPosition: orNull(fd.impactPosition),
+    waterType: orNull(fd.waterType),
+    // Worked out from the four answers above, or not at all.
+    depthCalculation: (fell && fd.fallHeight && fd.impactPosition && fd.waterType && fd.depthCalculation) || null,
+
+    eyewitnessName: orNull(fd.eyewitnessName),
+    eyewitnessContact: orNull(fd.eyewitnessContact),
+    departureLocation: orNull(fd.departureLocation),
+    departureLat: finite(fd.departureLat),
+    departureLng: finite(fd.departureLng),
+    departureTime: orNull(fd.departureTime),
+    bearing: orNull(fd.bearing),
+    speed: orNull(fd.speed),
+    expectedArrivalTime: orNull(fd.expectedArrivalTime),
+    destinationKnown: saidOrNull(fd.destinationKnown),
+    destinationLat: finite(fd.destinationLat),
+    destinationLng: finite(fd.destinationLng),
+    destinationDescription: orNull(fd.destinationDescription),
+    destinationAreaDescription: orNull(fd.destinationAreaDescription),
+    debrisType: orNull(fd.debrisType),
+    datumTypes: fd.debrisType ? [fd.debrisType] : null,
+    debrisDescription: orNull(fd.debrisDescription),
+    debrisQuantity: orNull(fd.debrisQuantity),
+    debrisSpread: orNull(fd.debrisSpread),
+    debrisRelated: orNull(fd.debrisRelated),
+    // Who found the debris is who reported it: also in the reporter's columns.
+    reportingSource: orNull(fd.reportingSource),
+    reporterContact: orNull(fd.reporterContact),
+    reporterName: orNull(fd.reporterName) || orNull(fd.reportingSource),
+    reporterPhone: orNull(fd.reporterPhone) || orNull(fd.reporterContact),
+    reporterRelation: orNull(fd.reporterRelation),
+    searchPriority: orNull(fd.searchPriority),
+    searchPattern: orNull(fd.searchPattern),
+    searchNotes: orNull(fd.searchNotes),
+    description: orNull(fd.description),
+    piwPossibility: saidOrNull(fd.piwPossibility),
+    piwDetails: orNull(fd.piwDetails),
   }
 }
 
 /** Answers with no column of their own, kept in incidents.details (RescueGPS INCIDENT_DETAIL_KEYS). */
 export const INCIDENT_DETAIL_KEYS = [
   'positionKnown', 'positionSource', 'confidenceLevel', 'eyewitnessName', 'eyewitnessContact',
-  'areaDescription', 'areaBounds',
-  'reportedTime', 'lastSeenTime', 'lastSeenTimeEstimated', 'incidentTimeEstimated',
+  'areaDescription', 'areaBounds', 'positionRadiusNm', 'peopleCount',
+  'reportedTime', 'lastSeenTime', 'lastSeenTimeEstimated', 'incidentTimeEstimated', 'lkpTimeEstimated',
   'activityAtIncident', 'activityDescription', 'possiblyInjured',
   'fallFromHeight', 'fallHeight', 'fallHeightEstimated', 'fallSource', 'impactPosition', 'waterType', 'depthCalculation',
   'piwPossibility', 'piwDetails',
   'watercraftType', 'watercraftName', 'watercraftDescription', 'watercraftColor', 'watercraftLength', 'watercraftRegistration',
   'departureLocation', 'departureLat', 'departureLng', 'departureTime', 'bearing', 'speed', 'expectedArrivalTime',
   'destinationKnown', 'destinationLat', 'destinationLng', 'destinationDescription', 'destinationAreaDescription',
-  'foundVesselType', 'foundCondition', 'datumTypes', 'debrisType', 'debrisDescription', 'debrisQuantity', 'debrisSpread',
+  'foundVesselType', 'foundCondition', 'datumTypes', 'debrisType', 'debrisDescription', 'debrisQuantity', 'debrisSpread', 'debrisRelated',
   'reportingSource', 'reporterContact', 'searchPriority', 'searchPattern', 'searchNotes', 'description',
   'channelSpeed',
   'submerged',
@@ -282,7 +371,7 @@ export function incidentDetails(incident: Answers): Row {
   const out: Row = {}
   for (const key of INCIDENT_DETAIL_KEYS) {
     const v = incident[key]
-    if (v === undefined || v === '' || (typeof v === 'number' && !Number.isFinite(v))) continue
+    if (v === undefined || v === null || v === '' || (typeof v === 'number' && !Number.isFinite(v))) continue
     out[key] = v
   }
   return out
@@ -300,7 +389,8 @@ export function toDbIncident(incident: Answers): Row {
     incident_type: normalizeIncidentType(incident.incidentType),
     incident_sub_type: incident.incidentSubType || incident.foundVesselType || null,
     incident_name: incident.incidentName || incident.name || null,
-    urgency_level: incident.urgencyLevel || 'medium',
+    // Always sent: the column's default is 'medium', which nobody said.
+    urgency_level: incident.urgencyLevel || null,
     status: incident.status || 'active',
     lkp_lat: finiteOrNull(incident.lkpLat),
     lkp_lng: finiteOrNull(incident.lkpLng),
@@ -328,9 +418,13 @@ export function toDbIncident(incident: Answers): Row {
   }
 }
 
-const VICTIM_DATA_KEYS = ['name', 'age', 'gender', 'weight', 'heightFeet', 'upperClothing', 'lowerClothing', 'lifeJacketType', 'hasLifeJacket', 'medicalConditions']
+const VICTIM_DATA_KEYS = [
+  'isPerson', 'name', 'age', 'ageGroup', 'gender', 'weight', 'heightFeet', 'upperClothing', 'lowerClothing', 'clothingType',
+  'lifeJacketType', 'hasLifeJacket', 'medicalConditions', 'medicalConditionCodes', 'medicalNotes', 'victimState', 'waterActivity',
+  'swimmingAbility', 'injuries', 'fatigue', 'fitnessStatus', 'hypothermiaRisk',
+]
 
-/** A person counts as entered when anything about them was filled in. */
+/** A person counts as entered when anybody said anything about them, or that there is such a person (`isPerson`). */
 export function victimHasData(v: Answers = {}): boolean {
   return VICTIM_DATA_KEYS.some((k) => {
     const x = v[k]
@@ -339,7 +433,22 @@ export function victimHasData(v: Answers = {}): boolean {
 }
 
 /** What a list of conditions says besides them: a note of either app, not a condition. */
-const AGE_ESTIMATED = 'age is an estimate'
+export const AGE_ESTIMATED = 'age is an estimate'
+/** An age in words, for somebody who can't say a number. */
+export const AGE_GROUPS: Record<string, string> = { child: 'child', adult: 'adult', over_65: 'over 65' }
+
+/** What they wear in one line, from the items unless somebody wrote it themselves. */
+function clothingWords(victim: Answers): string | null {
+  const own = s(victim.clothingDescription)
+  if (own && !(/^(Upper|Lower): /.test(own) && (victim.upperClothing || victim.lowerClothing))) return own
+  const said = (v: unknown) => (v && v !== 'unknown' ? s(v) : null)
+  const part = (name: string, item: unknown, color: unknown) =>
+    said(item) ? `${name}: ${s(item)}${said(color) ? ` (${s(color)})` : ''}` : null
+  return [
+    part('Upper', victim.upperClothing, victim.upperClothingColor),
+    part('Lower', victim.lowerClothing, victim.lowerClothingColor),
+  ].filter(Boolean).join('; ') || null
+}
 
 /** The medical text besides the picked codes: it holds their names or codes next to whatever was typed. */
 function medicalTextBesidesCodes(text: unknown, codes: unknown[]): string {
@@ -382,13 +491,13 @@ export function toDbVictim(victim: Answers): Row {
   return {
     name: victim.name || null,
     age: victim.age ? parseInt(s(victim.age)) : null,
-    gender: dbValue('gender', victim.gender) || 'unknown',
+    // Nobody asked is null; 'unknown' is the answer "not known".
+    gender: dbValue('gender', victim.gender),
     height_cm: heightCm,
     weight_kg: weightKg,
-    clothing_description: victim.clothingDescription || [
-      victim.upperClothing && `Upper: ${s(victim.upperClothing)} (${String(victim.upperClothingColor)})`,
-      victim.lowerClothing && `Lower: ${s(victim.lowerClothing)} (${String(victim.lowerClothingColor)})`,
-    ].filter(Boolean).join('; ') || null,
+    // Whole kilograms turn 140 lb into 141: the pounds as they were said.
+    weight_lbs: weightLbs ? parseInt(s(weightLbs)) : null,
+    clothing_description: clothingWords(victim),
     clothing_type: dbValue('clothing_type', victim.clothingType),
     upper_clothing: victim.upperClothing || null,
     upper_clothing_color: victim.upperClothingColor || null,
@@ -400,14 +509,14 @@ export function toDbVictim(victim: Answers): Row {
     victim_state: victim.victimState || null,
     water_activity: victim.waterActivity || null,
     sea_state: victim.seaState || null,
-    swimming_ability: dbValue('swimming_ability', victim.swimmingAbility) || 'unknown',
+    swimming_ability: dbValue('swimming_ability', victim.swimmingAbility),
     injuries: victim.injuries || null,
     hypothermia_risk: dbValue('hypothermia_risk', victim.hypothermiaRisk),
     fatigue_level: dbValue('fatigue_level', victim.fatigue ?? victim.fatigueLevel),
     fitness_status: dbValue('fitness_status', victim.fitnessStatus),
-    height_estimated: typeof heightEst === 'boolean' ? heightEst : null,
-    weight_estimated: typeof weightEst === 'boolean' ? weightEst : null,
-    life_jacket_has_reflective: typeof reflective === 'boolean' ? reflective : null,
+    height_estimated: bool(heightEst),
+    weight_estimated: bool(weightEst),
+    life_jacket_has_reflective: bool(reflective),
     medical_condition_codes: ontologyMedicalCodes(victim.medicalConditionCodes),
     medical_conditions: (() => {
       const arr: unknown[] =
@@ -416,6 +525,7 @@ export function toDbVictim(victim: Answers): Row {
           : victim.medicalConditions ? [victim.medicalConditions] : []
       if (victim.medicalNotes) arr.push(`notes: ${s(victim.medicalNotes)}`)
       if (victim.ageEstimate === true) arr.push(AGE_ESTIMATED)
+      if (AGE_GROUPS[s(victim.ageGroup)] && !victim.age) arr.push(`age group: ${AGE_GROUPS[s(victim.ageGroup)]}`)
       return arr
     })(),
   }
@@ -424,13 +534,12 @@ export function toDbVictim(victim: Answers): Row {
 /**
  * The database rows the answers become: the incidents row (columns and
  * details; id, created_by, team and the join password are the caller's) and
- * one victims row per person with any answer, in the order entered.
+ * one victims row per person, in the order entered.
  */
 export function wizardRowsFromAnswers(
   fd: Answers,
   keys: { incidentNumber?: string | null; clientId?: string | null } = {},
 ): { incident: Row; victims: Row[] } {
   const incident = wizardIncidentFromAnswers(fd, keys)
-  const victims = (fd.victims || []).filter((v) => victimHasData(v)).map((v) => toDbVictim(v))
-  return { incident: toDbIncident(incident), victims }
+  return { incident: toDbIncident(incident), victims: (incident.victims ?? []).map((v) => ({ ...toDbVictim(v), status: 'missing' })) }
 }

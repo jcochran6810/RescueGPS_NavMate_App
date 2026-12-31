@@ -1,1533 +1,986 @@
 {
-  "$comment": "RescueGPS incident wizard: the questions both RescueGPS (IncidentWizard.jsx) and NavMate ask, the answer keys (the wizard form fields) and the option values. Pinned to IncidentWizard.jsx by frontend/src/__tests__/wizardContract.test.js; copied into NavMate by frontend/scripts/sync-wizard-contract.sh. Do not edit the NavMate copy.",
+  "$comment": "RescueGPS incident start and details (version 2): the three questions a search starts with, and every detail that can be added after it, for both RescueGPS and NavMate: answer keys (the form fields), option values, and the order of the questions that help most. Pinned by frontend/src/__tests__/wizardContract.test.js; copied into NavMate by frontend/scripts/sync-wizard-contract.sh. Do not edit the NavMate copy.",
   "schema": "rescuegps-incident-wizard",
-  "version": 1,
+  "version": 2,
   "incidentTypes": [
+    { "id": "missing_person_piw", "label": "Missing Person / PIW", "description": "Person in water, swimmer, missing from vessel", "startLabel": "Person in the water" },
+    { "id": "missing_vessel", "label": "Missing Vessel", "description": "Overdue vessel, lost contact, distress signal", "startLabel": "Boat missing or overdue" },
+    { "id": "found_watercraft", "label": "Found Watercraft", "description": "Found kayak, canoe, jet ski, capsized vessel, life raft", "startLabel": "Empty boat found" },
+    { "id": "debris_found", "label": "Debris / Area Found", "description": "Debris field, floating objects, oil slick", "startLabel": "Debris or gear found" },
+    { "id": "other", "label": "Other", "description": "Other water emergency or incident", "startLabel": "Something else", "startNote": "Drifts as a person in the water until you say more." }
+  ],
+  "start": [
+    { "key": "incidentType", "question": "What is missing?", "writes": [ "incidentType" ] },
     {
-      "id": "missing_person_piw",
-      "label": "Missing Person / PIW",
-      "description": "Person in water, swimmer, missing from vessel"
+      "key": "where",
+      "question": { "missing_person_piw": "Where were they last seen?", "missing_vessel": "Where was it last known to be?", "found_watercraft": "Where was it found?", "debris_found": "Where was it found?", "other": "Where is it?" },
+      "ways": [
+        "map",
+        "gps",
+        "typed",
+        "not_known"
+      ],
+      "writes": [
+        "lkpLat",
+        "lkpLng",
+        "positionKnown",
+        "positionRadiusNm",
+        "areaBounds",
+        "areaDescription",
+        "positionSource"
+      ],
+      "radiusChoicesNm": [
+        0,
+        1,
+        2,
+        5,
+        10
+      ]
     },
     {
-      "id": "missing_vessel",
-      "label": "Missing Vessel",
-      "description": "Overdue vessel, lost contact, distress signal"
-    },
-    {
-      "id": "found_watercraft",
-      "label": "Found Watercraft",
-      "description": "Found kayak, canoe, jet ski, capsized vessel, life raft"
-    },
-    {
-      "id": "debris_found",
-      "label": "Debris / Area Found",
-      "description": "Debris field, floating objects, oil slick"
-    },
-    {
-      "id": "other",
-      "label": "Other",
-      "description": "Other water emergency or incident"
+      "key": "when",
+      "question": { "missing_person_piw": "When were they last seen?", "missing_vessel": "When was the last contact?", "found_watercraft": "When was it found?", "debris_found": "When was it found?", "other": "When was that?" },
+      "ways": [
+        "just_now",
+        "minus_10",
+        "minus_30",
+        "minus_60",
+        "time",
+        "not_known"
+      ],
+      "writes": [
+        "lkpTime",
+        "lkpTimeEstimated"
+      ]
     }
   ],
-  "steps": {
+  "startExtra": { "missing_person_piw": [ "wentInThen", "hasLifeJacket" ], "missing_vessel": [ "watercraftType" ], "found_watercraft": [ "foundWatercraftType" ], "debris_found": [ "debrisType" ], "other": [] },
+  "wentInThen": {
+    "key": "wentInThen",
+    "question": "Did they go into the water then?",
+    "writes": [
+      "incidentTime",
+      "incidentTimeEstimate"
+    ],
+    "answers": [
+      { "label": "Yes, then", "value": true },
+      { "label": "Not known", "value": null }
+    ]
+  },
+  "groups": [
+    {
+      "id": "start",
+      "label": "Start",
+      "for": [
+        "missing_person_piw",
+        "missing_vessel",
+        "found_watercraft",
+        "debris_found",
+        "other"
+      ],
+      "fields": [
+        { "key": "incidentType", "label": "What is missing", "kind": "choice", "options": "INCIDENT_TYPES" },
+        {
+          "key": "where",
+          "label": "Where",
+          "kind": "place",
+          "covers": [
+            "positionKnown",
+            "lkp",
+            "lkpLat",
+            "lkpLng",
+            "positionRadiusNm",
+            "areaDescription",
+            "areaBounds",
+            "areaNorthLat",
+            "areaSouthLat",
+            "areaEastLng",
+            "areaWestLng"
+          ],
+          "labels": { "missing_person_piw": "Last seen at", "missing_vessel": "Last known to be at", "found_watercraft": "Found at", "debris_found": "Found at" }
+        },
+        {
+          "key": "when",
+          "label": "When",
+          "kind": "when",
+          "covers": [
+            "lkpTime",
+            "lkpTimeEstimated"
+          ],
+          "labels": { "missing_person_piw": "Last seen", "missing_vessel": "Last contact", "found_watercraft": "Found", "debris_found": "Found" }
+        },
+        { "key": "confidenceLevel", "label": "How sure the place is", "kind": "select", "options": "CONFIDENCE_LEVELS", "old": true },
+        {
+          "key": "incidentTime",
+          "label": "When it happened",
+          "kind": "time",
+          "estimate": "incidentTimeEstimate",
+          "labels": { "missing_person_piw": "Went into the water", "missing_vessel": "When it went wrong" },
+          "onlyFor": [
+            "missing_person_piw",
+            "missing_vessel",
+            "other"
+          ]
+        },
+        { "key": "incidentTime", "label": "Time of incident", "kind": "time", "estimate": "incidentTimeEstimate", "onlyFor": [ "found_watercraft", "debris_found" ], "old": true },
+        { "key": "lastSeenTime", "label": "Last seen with people aboard", "kind": "time", "estimate": "lastSeenTimeEstimate", "onlyFor": [ "found_watercraft" ] },
+        { "key": "lastSeenTime", "label": "Last seen or last contact, another time", "kind": "time", "estimate": "lastSeenTimeEstimate", "onlyFor": [ "missing_person_piw", "missing_vessel", "debris_found", "other" ], "old": true },
+        { "key": "reportedTime", "label": "Reported to you", "kind": "time" },
+        {
+          "key": "peopleCount",
+          "label": "How many people",
+          "kind": "number",
+          "onlyFor": [
+            "missing_person_piw",
+            "missing_vessel",
+            "found_watercraft",
+            "other"
+          ],
+          "labels": { "missing_vessel": "People aboard", "found_watercraft": "People aboard" }
+        }
+      ]
+    },
+    {
+      "id": "person",
+      "label": "Person",
+      "for": [
+        "missing_person_piw",
+        "missing_vessel",
+        "found_watercraft",
+        "debris_found",
+        "other"
+      ],
+      "person": true,
+      "fields": [
+        { "key": "name", "label": "Name", "kind": "text" },
+        { "key": "gender", "label": "Gender", "kind": "select", "options": "GENDER_OPTIONS" },
+        { "key": "age", "label": "Age", "kind": "age", "estimate": "ageEstimate", "options": "AGE_GROUPS", "covers": [ "ageGroup" ] },
+        { "key": "weight", "label": "Weight (lb)", "kind": "number", "estimate": "weightEstimate" },
+        { "key": "height", "label": "Height", "kind": "height", "feet": "heightFeet", "inches": "heightInches", "estimate": "heightEstimate" },
+        { "key": "victimState", "label": "Condition", "kind": "select", "options": "VICTIM_STATES" },
+        { "key": "waterActivity", "label": "What they are doing in the water", "kind": "select", "options": "WATER_ACTIVITY_OPTIONS" },
+        { "key": "swimmingAbility", "label": "Can they swim", "kind": "select", "options": "SWIMMING_ABILITY" },
+        { "key": "injuries", "label": "Injuries", "kind": "text" },
+        { "key": "medicalConditionCodes", "label": "Medical conditions", "kind": "multiselect", "options": "MEDICAL_CONDITIONS" },
+        { "key": "medicalNotes", "label": "Medical notes", "kind": "textarea" },
+        { "key": "fatigue", "label": "How tired", "kind": "select", "options": "FATIGUE_LEVELS" },
+        { "key": "fitnessStatus", "label": "Fitness", "kind": "select", "options": "FITNESS_STATUS" },
+        { "key": "hypothermiaRisk", "label": "Risk from the cold", "kind": "select", "options": "HYPOTHERMIA_RISK" }
+      ]
+    },
+    {
+      "id": "clothing",
+      "label": "Clothing and life jacket",
+      "for": [
+        "missing_person_piw",
+        "missing_vessel",
+        "found_watercraft",
+        "debris_found",
+        "other"
+      ],
+      "person": true,
+      "fields": [
+        { "key": "hasLifeJacket", "label": "Life jacket on", "kind": "yesno" },
+        {
+          "key": "lifeJacketType",
+          "label": "Life jacket type",
+          "kind": "select",
+          "options": "LIFE_JACKET_TYPES",
+          "when": { "hasLifeJacket": true }
+        },
+        {
+          "key": "lifeJacketColor",
+          "label": "Life jacket color",
+          "kind": "select",
+          "options": "CLOTHING_COLORS",
+          "when": { "hasLifeJacket": true }
+        },
+        {
+          "key": "lifeJacketReflective",
+          "label": "Life jacket has reflective tape",
+          "kind": "yesno",
+          "when": { "hasLifeJacket": true }
+        },
+        { "key": "clothing", "label": "Wearing", "kind": "clothing", "options": "CLOTHING_CHOICES", "covers": [ "clothingType" ] },
+        { "key": "upperClothing", "label": "Upper clothing", "kind": "select", "options": "UPPER_CLOTHING_OPTIONS" },
+        { "key": "upperClothingColor", "label": "Upper color", "kind": "select", "options": "CLOTHING_COLORS" },
+        { "key": "lowerClothing", "label": "Lower clothing", "kind": "select", "options": "LOWER_CLOTHING_OPTIONS" },
+        { "key": "lowerClothingColor", "label": "Lower color", "kind": "select", "options": "CLOTHING_COLORS" }
+      ]
+    },
+    {
+      "id": "boat",
+      "label": "Boat",
+      "for": [
+        "missing_vessel",
+        "found_watercraft"
+      ],
+      "fields": [
+        { "key": "watercraftType", "label": "Kind of boat", "kind": "select", "options": "WATERCRAFT_TYPES", "onlyFor": [ "missing_vessel" ] },
+        { "key": "foundWatercraftType", "label": "Kind of boat", "kind": "select", "options": "FOUND_WATERCRAFT_TYPES", "onlyFor": [ "found_watercraft" ] },
+        { "key": "watercraftName", "label": "Name of the boat", "kind": "text" },
+        { "key": "watercraftColor", "label": "Color and markings", "kind": "text" },
+        { "key": "watercraftLength", "label": "Length (ft)", "kind": "number" },
+        { "key": "registrationNumber", "label": "Registration or documentation number", "kind": "text" },
+        { "key": "watercraftDescription", "label": "What it looks like", "kind": "textarea" },
+        { "key": "foundCondition", "label": "How it was found", "kind": "textarea", "onlyFor": [ "found_watercraft" ] },
+        {
+          "key": "piwPossibility",
+          "label": "Someone could be in the water",
+          "kind": "yesno",
+          "labels": { "found_watercraft": "Someone was aboard" }
+        },
+        {
+          "key": "piwDetails",
+          "label": "About the people in the water",
+          "kind": "textarea",
+          "when": { "piwPossibility": true }
+        }
+      ]
+    },
+    {
+      "id": "debris",
+      "label": "Debris",
+      "for": [
+        "debris_found"
+      ],
+      "fields": [
+        { "key": "debrisType", "label": "What was found", "kind": "select", "options": "DEBRIS_TYPES" },
+        { "key": "debrisRelated", "label": "Belongs to a missing boat or person", "kind": "select", "options": "YES_NO_UNKNOWN" },
+        { "key": "debrisSpread", "label": "How far it is spread", "kind": "text" },
+        { "key": "debrisQuantity", "label": "How much", "kind": "text" },
+        { "key": "debrisDescription", "label": "What it looks like", "kind": "textarea" }
+      ]
+    },
+    {
+      "id": "trip",
+      "label": "Trip",
+      "for": [
+        "missing_vessel"
+      ],
+      "fields": [
+        { "key": "departureLocation", "label": "Left from", "kind": "text" },
+        { "key": "departure", "label": "Left from (position)", "kind": "position", "lat": "departureLat", "lng": "departureLng" },
+        { "key": "departureTime", "label": "Left at", "kind": "datetime" },
+        { "key": "bearing", "label": "First heading (degrees)", "kind": "number" },
+        { "key": "speed", "label": "Speed (kt)", "kind": "number" },
+        { "key": "expectedArrivalTime", "label": "Due at", "kind": "datetime" },
+        { "key": "destinationKnown", "label": "Do you know where it was going?", "kind": "yesno" },
+        {
+          "key": "destinationDescription",
+          "label": "Going to",
+          "kind": "text",
+          "when": { "destinationKnown": true }
+        },
+        {
+          "key": "destination",
+          "label": "Going to (position)",
+          "kind": "position",
+          "lat": "destinationLat",
+          "lng": "destinationLng",
+          "when": { "destinationKnown": true }
+        },
+        {
+          "key": "destinationAreaDescription",
+          "label": "Where it could have gone",
+          "kind": "textarea",
+          "when": { "destinationKnown": false }
+        }
+      ]
+    },
+    {
+      "id": "happened",
+      "label": "What happened",
+      "for": [
+        "missing_person_piw",
+        "missing_vessel",
+        "found_watercraft",
+        "debris_found",
+        "other"
+      ],
+      "fields": [
+        { "key": "description", "label": "What you were told", "kind": "textarea" },
+        { "key": "piwPossibility", "label": "Someone could be in the water", "kind": "yesno", "onlyFor": [ "other" ] },
+        {
+          "key": "piwDetails",
+          "label": "About the people in the water",
+          "kind": "textarea",
+          "onlyFor": [
+            "other"
+          ],
+          "when": { "piwPossibility": true }
+        },
+        { "key": "activity", "label": "What they were doing", "kind": "select", "options": "ACTIVITIES" },
+        {
+          "key": "activityDescription",
+          "label": "More about what they were doing",
+          "kind": "textarea",
+          "labels": { "debris_found": "More about the find" }
+        }
+      ]
+    },
+    {
+      "id": "fall",
+      "label": "Fall from a height",
+      "for": [
+        "missing_person_piw"
+      ],
+      "fields": [
+        { "key": "fallFromHeight", "label": "Fell or jumped from a height", "kind": "yesno" },
+        {
+          "key": "fallSource",
+          "label": "From",
+          "kind": "select",
+          "options": "FALL_SOURCES",
+          "when": { "fallFromHeight": true }
+        },
+        {
+          "key": "fallHeight",
+          "label": "Height of the fall (ft)",
+          "kind": "number",
+          "estimate": "fallHeightEstimated",
+          "when": { "fallFromHeight": true }
+        },
+        {
+          "key": "impactPosition",
+          "label": "How they hit the water",
+          "kind": "select",
+          "options": "IMPACT_POSITIONS",
+          "when": { "fallFromHeight": true }
+        },
+        {
+          "key": "waterType",
+          "label": "Salt or fresh water",
+          "kind": "select",
+          "options": "WATER_TYPES",
+          "when": { "fallFromHeight": true }
+        }
+      ]
+    },
+    {
+      "id": "report",
+      "label": "Who told us",
+      "for": [
+        "missing_person_piw",
+        "missing_vessel",
+        "found_watercraft",
+        "debris_found",
+        "other"
+      ],
+      "fields": [
+        { "key": "reporterName", "label": "Reported by", "kind": "text", "onlyFor": [ "missing_person_piw", "missing_vessel", "found_watercraft", "other" ] },
+        { "key": "reporterPhone", "label": "How to reach them", "kind": "tel", "onlyFor": [ "missing_person_piw", "missing_vessel", "found_watercraft", "other" ] },
+        { "key": "reportingSource", "label": "Found by", "kind": "text", "onlyFor": [ "debris_found" ] },
+        { "key": "reporterContact", "label": "How to reach them", "kind": "tel", "onlyFor": [ "debris_found" ] },
+        { "key": "reporterRelation", "label": "Who they are to the missing", "kind": "text" },
+        { "key": "positionSource", "label": "How the place is known", "kind": "select", "options": "POSITION_SOURCES" },
+        {
+          "key": "eyewitnessName",
+          "label": "Eyewitness",
+          "kind": "text",
+          "when": { "positionSource": "eyewitness" }
+        },
+        {
+          "key": "eyewitnessContact",
+          "label": "Eyewitness phone",
+          "kind": "tel",
+          "when": { "positionSource": "eyewitness" }
+        }
+      ]
+    },
+    {
+      "id": "weather",
+      "label": "Weather on scene",
+      "for": [
+        "missing_person_piw",
+        "missing_vessel",
+        "found_watercraft",
+        "debris_found",
+        "other"
+      ],
+      "person": "all",
+      "fields": [
+        { "key": "seaState", "label": "Sea state", "kind": "select", "options": "SEA_STATE_OPTIONS" }
+      ]
+    },
+    {
+      "id": "access",
+      "label": "Search and access",
+      "for": [
+        "missing_person_piw",
+        "missing_vessel",
+        "found_watercraft",
+        "debris_found",
+        "other"
+      ],
+      "fields": [
+        { "key": "incidentName", "label": "Name of the search", "kind": "text" },
+        { "key": "searchPriority", "label": "Search priority", "kind": "select", "options": "SEARCH_PRIORITIES" },
+        { "key": "urgencyLevel", "label": "Urgency", "kind": "select", "options": "URGENCY_LEVELS" },
+        { "key": "searchNotes", "label": "Search notes", "kind": "textarea" },
+        { "key": "incidentPassword", "label": "Who can join", "kind": "password" }
+      ]
+    }
+  ],
+  "keyFacts": {
     "missing_person_piw": [
       {
-        "id": "type",
-        "label": "Incident Type"
+        "key": "incidentTime",
+        "question": "Did they go into the water then?",
+        "questionNoTime": "When did they go into the water?",
+        "changes": "Starts the clock on how long they can live.",
+        "effect": "time",
+        "answers": [
+          { "label": "Yes, then", "value": "then" },
+          { "label": "Another time", "value": "time" },
+          { "label": "Not known", "value": null }
+        ]
       },
       {
-        "id": "position",
-        "label": "Last Known Position"
+        "key": "hasLifeJacket",
+        "question": "Is a life jacket on?",
+        "changes": "On: about half the drift from the wind. Off: the time they can live is halved.",
+        "effect": "both",
+        "answers": [
+          { "label": "Yes", "value": true },
+          { "label": "No", "value": false },
+          { "label": "Not known", "value": null }
+        ]
       },
       {
-        "id": "victim_details",
-        "label": "Victim Details"
+        "key": "victimState",
+        "question": "Are they conscious and calm?",
+        "changes": "Unconscious drifts 2.5 times as far with the wind, and halves the time they can live.",
+        "effect": "both",
+        "answers": [
+          { "label": "Calm", "value": "calm" },
+          { "label": "Panicked", "value": "panicked" },
+          { "label": "Injured", "value": "injured" },
+          { "label": "Unconscious", "value": "unconscious" },
+          { "label": "Not known", "value": null }
+        ]
       },
       {
-        "id": "activity",
-        "label": "Activity"
+        "key": "clothing",
+        "question": "What are they wearing?",
+        "changes": "A survival suit: 3 times as long to live, and twice the drift. Swimwear: a third less time.",
+        "effect": "both",
+        "answers": [
+          { "label": "Everyday clothes", "value": "everyday" },
+          { "label": "Warm layers", "value": "warm" },
+          { "label": "Swimwear", "value": "swimwear" },
+          { "label": "Wetsuit", "value": "wetsuit" },
+          { "label": "Survival suit", "value": "survival_suit" },
+          { "label": "Not known", "value": null }
+        ]
       },
       {
-        "id": "fall_from_height",
-        "label": "Fall Assessment"
-      },
-      {
-        "id": "times",
-        "label": "Times"
-      },
-      {
-        "id": "summary",
-        "label": "Summary"
-      },
-      {
-        "id": "password",
-        "label": "Set Password"
+        "key": "age",
+        "question": "How old are they?",
+        "changes": "Children and people over 65 cool faster: less time to live.",
+        "effect": "time",
+        "answers": [
+          { "label": "Child", "value": "child" },
+          { "label": "Adult", "value": "adult" },
+          { "label": "Over 65", "value": "over_65" },
+          { "label": "Not known", "value": null }
+        ],
+        "also": "number"
       }
     ],
     "missing_vessel": [
       {
-        "id": "type",
-        "label": "Incident Type"
+        "key": "watercraftType",
+        "question": "What kind of boat?",
+        "changes": "Decides the drift: a powerboat drifts about three times as far as a kayak.",
+        "effect": "drift",
+        "answers": [
+          { "label": "Powerboat", "value": "powerboat" },
+          { "label": "Sailboat", "value": "sailboat" },
+          { "label": "Fishing boat", "value": "fishing_vessel" },
+          { "label": "Ship", "value": "commercial_vessel" },
+          { "label": "Jet ski", "value": "personal_watercraft" },
+          { "label": "Kayak", "value": "kayak" },
+          { "label": "Canoe", "value": "canoe" },
+          { "label": "Paddleboard", "value": "paddleboard" },
+          { "label": "Inflatable", "value": "inflatable" },
+          { "label": "Other", "value": "other" },
+          { "label": "Not known", "value": null }
+        ]
       },
       {
-        "id": "watercraft",
-        "label": "Watercraft Info"
+        "key": "piwPossibility",
+        "question": "Could someone be in the water?",
+        "changes": "For the description. A person in the water drifts another way than the boat: add them as a person.",
+        "effect": "none",
+        "answers": [
+          { "label": "Yes", "value": true },
+          { "label": "No", "value": false },
+          { "label": "Not known", "value": null }
+        ]
       },
       {
-        "id": "departure",
-        "label": "Departure & Route"
+        "key": "peopleCount",
+        "question": "How many people were aboard?",
+        "changes": "For the description.",
+        "effect": "none",
+        "answers": [
+          { "label": "1", "value": "1" },
+          { "label": "2", "value": "2" },
+          { "label": "3", "value": "3" },
+          { "label": "4", "value": "4" },
+          { "label": "Not known", "value": null }
+        ],
+        "also": "number"
       },
       {
-        "id": "destination",
-        "label": "Destination"
+        "key": "departureLocation",
+        "question": "Where was it going, and when was it due?",
+        "changes": "For the description. It says where else to look.",
+        "effect": "none",
+        "answers": [
+          { "label": "Not known", "value": null }
+        ],
+        "opens": "trip"
       },
       {
-        "id": "position",
-        "label": "Last Known Position"
-      },
-      {
-        "id": "victim_details",
-        "label": "Persons Aboard"
-      },
-      {
-        "id": "piw_check",
-        "label": "PIW Possibility"
-      },
-      {
-        "id": "times",
-        "label": "Times"
-      },
-      {
-        "id": "summary",
-        "label": "Summary"
-      },
-      {
-        "id": "password",
-        "label": "Set Password"
+        "key": "watercraftName",
+        "question": "What is the boat called, and what does it look like?",
+        "changes": "For the description. Crews know what to look for.",
+        "effect": "none",
+        "answers": [
+          { "label": "Not known", "value": null }
+        ],
+        "opens": "boat"
       }
     ],
     "found_watercraft": [
       {
-        "id": "type",
-        "label": "Incident Type"
-      },
-      {
-        "id": "found_type",
-        "label": "Watercraft Found"
-      },
-      {
-        "id": "position",
-        "label": "Location Found"
-      },
-      {
-        "id": "victim_details",
-        "label": "Possible Victims"
-      },
-      {
-        "id": "times",
-        "label": "Times"
-      },
-      {
-        "id": "summary",
-        "label": "Summary"
-      },
-      {
-        "id": "password",
-        "label": "Set Password"
-      }
-    ],
-    "debris_found": [
-      {
-        "id": "type",
-        "label": "Incident Type"
-      },
-      {
-        "id": "debris_info",
-        "label": "Debris Information"
-      },
-      {
-        "id": "debris_context",
-        "label": "Field Context"
-      },
-      {
-        "id": "search_planning",
-        "label": "Search Planning"
-      },
-      {
-        "id": "summary",
-        "label": "Summary"
-      },
-      {
-        "id": "password",
-        "label": "Set Password"
-      }
-    ],
-    "other": [
-      {
-        "id": "type",
-        "label": "Incident Type"
-      },
-      {
-        "id": "manu_narrative",
-        "label": "Describe to MANU"
-      },
-      {
-        "id": "position",
-        "label": "Location"
-      },
-      {
-        "id": "details",
-        "label": "Details"
-      },
-      {
-        "id": "times",
-        "label": "Times"
-      },
-      {
-        "id": "summary",
-        "label": "Summary"
-      },
-      {
-        "id": "password",
-        "label": "Set Password"
-      }
-    ]
-  },
-  "stepFields": {
-    "type": [
-      {
-        "key": "incidentType",
-        "label": "Incident type",
-        "kind": "choice",
-        "options": "INCIDENT_TYPES",
-        "required": true
-      }
-    ],
-    "position": [
-      {
-        "key": "positionKnown",
-        "label": "Is the exact location known?",
-        "kind": "yesno",
-        "required": true,
-        "yes": "Exact location known",
-        "no": "Approximate area only"
-      },
-      {
-        "key": "lkp",
-        "label": "Last known position",
-        "kind": "position",
-        "lat": "lkpLat",
-        "lng": "lkpLng",
-        "when": {
-          "positionKnown": true
-        },
-        "required": true
-      },
-      {
-        "key": "areaDescription",
-        "label": "Area description",
-        "kind": "textarea",
-        "when": {
-          "positionKnown": false
-        },
-        "requiredAnyOf": [
-          "areaDescription",
-          "lkp"
-        ]
-      },
-      {
-        "key": "lkp",
-        "label": "Area centre (optional)",
-        "kind": "position",
-        "lat": "lkpLat",
-        "lng": "lkpLng",
-        "when": {
-          "positionKnown": false
-        }
-      },
-      {
-        "key": "positionSource",
-        "label": "Source of information",
-        "kind": "select",
-        "options": "POSITION_SOURCES",
-        "requiredFor": [
-          "missing_person_piw"
-        ]
-      },
-      {
-        "key": "confidenceLevel",
-        "label": "Confidence level",
-        "kind": "select",
-        "options": "CONFIDENCE_LEVELS"
-      },
-      {
-        "key": "eyewitnessName",
-        "label": "Eyewitness name",
-        "kind": "text",
-        "when": {
-          "positionSource": "eyewitness"
-        }
-      },
-      {
-        "key": "eyewitnessContact",
-        "label": "Eyewitness contact number",
-        "kind": "tel",
-        "when": {
-          "positionSource": "eyewitness"
-        }
-      }
-    ],
-    "watercraft": [
-      {
-        "key": "watercraftType",
-        "label": "Vessel type",
-        "kind": "select",
-        "options": "WATERCRAFT_TYPES",
-        "required": true
-      },
-      {
-        "key": "watercraftName",
-        "label": "Vessel name",
-        "kind": "text"
-      },
-      {
-        "key": "watercraftColor",
-        "label": "Hull color",
-        "kind": "text"
-      },
-      {
-        "key": "watercraftLength",
-        "label": "Length (ft)",
-        "kind": "number"
-      },
-      {
-        "key": "registrationNumber",
-        "label": "Registration / documentation number",
-        "kind": "text"
-      },
-      {
-        "key": "watercraftDescription",
-        "label": "Additional description",
-        "kind": "textarea"
-      }
-    ],
-    "departure": [
-      {
-        "key": "departureLocation",
-        "label": "Departure location name",
-        "kind": "text"
-      },
-      {
-        "key": "departure",
-        "label": "Departure position",
-        "kind": "position",
-        "lat": "departureLat",
-        "lng": "departureLng"
-      },
-      {
-        "key": "departureTime",
-        "label": "Departure time",
-        "kind": "datetime"
-      },
-      {
-        "key": "bearing",
-        "label": "Initial bearing (deg)",
-        "kind": "number"
-      },
-      {
-        "key": "speed",
-        "label": "Estimated speed (kts)",
-        "kind": "number"
-      },
-      {
-        "key": "expectedArrivalTime",
-        "label": "Expected arrival",
-        "kind": "datetime"
-      }
-    ],
-    "destination": [
-      {
-        "key": "destinationKnown",
-        "label": "Is the destination known?",
-        "kind": "yesno"
-      },
-      {
-        "key": "destinationDescription",
-        "label": "Destination name",
-        "kind": "text",
-        "when": {
-          "destinationKnown": true
-        }
-      },
-      {
-        "key": "destination",
-        "label": "Destination position",
-        "kind": "position",
-        "lat": "destinationLat",
-        "lng": "destinationLng",
-        "when": {
-          "destinationKnown": true
-        }
-      },
-      {
-        "key": "destinationAreaDescription",
-        "label": "Possible destination area",
-        "kind": "textarea",
-        "when": {
-          "destinationKnown": false
-        }
-      }
-    ],
-    "found_type": [
-      {
         "key": "foundWatercraftType",
-        "label": "Type of watercraft",
-        "kind": "select",
-        "options": "FOUND_WATERCRAFT_TYPES",
-        "required": true
-      },
-      {
-        "key": "foundCondition",
-        "label": "Condition",
-        "kind": "textarea"
-      },
-      {
-        "key": "watercraftColor",
-        "label": "Color / markings",
-        "kind": "text"
-      },
-      {
-        "key": "registrationNumber",
-        "label": "Registration number (if visible)",
-        "kind": "text"
-      }
-    ],
-    "debris_info": [
-      {
-        "key": "debrisType",
-        "label": "Type of debris",
-        "kind": "select",
-        "options": "DEBRIS_TYPES",
-        "required": true
-      },
-      {
-        "key": "lkp",
-        "label": "Where it was found",
-        "kind": "position",
-        "lat": "lkpLat",
-        "lng": "lkpLng",
-        "required": true
-      },
-      {
-        "key": "debrisDescription",
-        "label": "Debris description",
-        "kind": "textarea"
-      }
-    ],
-    "debris_context": [
-      {
-        "key": "debrisQuantity",
-        "label": "Quantity / amount",
-        "kind": "text"
-      },
-      {
-        "key": "debrisSpread",
-        "label": "Spread / distribution",
-        "kind": "text"
-      },
-      {
-        "key": "reportingSource",
-        "label": "Who reported",
-        "kind": "text"
-      },
-      {
-        "key": "reporterContact",
-        "label": "Reporter contact",
-        "kind": "tel"
-      },
-      {
-        "key": "activityDescription",
-        "label": "Additional context",
-        "kind": "textarea"
-      }
-    ],
-    "search_planning": [
-      {
-        "key": "searchPriority",
-        "label": "Search priority",
-        "kind": "select",
-        "options": "SEARCH_PRIORITIES"
-      },
-      {
-        "key": "searchNotes",
-        "label": "Search notes",
-        "kind": "textarea"
-      }
-    ],
-    "victim_details": [
-      {
-        "key": "victims",
-        "label": "People",
-        "kind": "victims"
-      }
-    ],
-    "activity": [
-      {
-        "key": "activity",
-        "label": "Activity at the time",
-        "kind": "select",
-        "options": "ACTIVITIES",
-        "requiredFor": [
-          "missing_person_piw"
+        "question": "What kind of boat was found?",
+        "changes": "Decides the drift.",
+        "effect": "drift",
+        "answers": [
+          { "label": "Kayak", "value": "kayak" },
+          { "label": "Canoe", "value": "canoe" },
+          { "label": "Jet ski", "value": "jet_ski" },
+          { "label": "Capsized boat", "value": "capsized_vessel" },
+          { "label": "Life raft", "value": "life_raft" },
+          { "label": "Paddleboard", "value": "paddleboard" },
+          { "label": "Dinghy", "value": "dinghy" },
+          { "label": "Other", "value": "other" },
+          { "label": "Not known", "value": null }
         ]
       },
-      {
-        "key": "activityDescription",
-        "label": "Activity details",
-        "kind": "textarea"
-      }
-    ],
-    "fall_from_height": [
-      {
-        "key": "fallFromHeight",
-        "label": "Did they fall or jump from a height?",
-        "kind": "yesno"
-      },
-      {
-        "key": "fallSource",
-        "label": "Where did they fall from?",
-        "kind": "select",
-        "options": "FALL_SOURCES",
-        "when": {
-          "fallFromHeight": true
-        }
-      },
-      {
-        "key": "fallHeight",
-        "label": "Fall height (feet)",
-        "kind": "number",
-        "when": {
-          "fallFromHeight": true
-        },
-        "estimate": "fallHeightEstimated"
-      },
-      {
-        "key": "impactPosition",
-        "label": "Body position at water impact",
-        "kind": "select",
-        "options": "IMPACT_POSITIONS",
-        "when": {
-          "fallFromHeight": true
-        }
-      },
-      {
-        "key": "waterType",
-        "label": "Water type",
-        "kind": "select",
-        "options": "WATER_TYPES",
-        "when": {
-          "fallFromHeight": true
-        }
-      }
-    ],
-    "piw_check": [
       {
         "key": "piwPossibility",
-        "label": "Is there a possibility someone entered the water?",
-        "kind": "yesno"
-      },
-      {
-        "key": "piwDetails",
-        "label": "PIW details",
-        "kind": "textarea",
-        "when": {
-          "piwPossibility": true
-        }
-      }
-    ],
-    "times": [
-      {
-        "key": "incidentTime",
-        "label": "Time of incident",
-        "kind": "dateparts",
-        "date": "incidentDate",
-        "hour": "incidentTimeHour",
-        "minute": "incidentTimeMinute",
-        "estimate": "incidentTimeEstimate",
-        "requiredFor": [
-          "missing_person_piw"
+        "question": "Was anyone aboard?",
+        "changes": "For the description. Someone in the water drifts another way than the boat: add them as a person.",
+        "effect": "none",
+        "answers": [
+          { "label": "Yes", "value": true },
+          { "label": "No", "value": false },
+          { "label": "Not known", "value": null }
         ]
       },
       {
         "key": "lastSeenTime",
-        "label": "Last seen / last contact",
-        "kind": "dateparts",
-        "date": "lastSeenDate",
-        "hour": "lastSeenTimeHour",
-        "minute": "lastSeenTimeMinute",
-        "estimate": "lastSeenTimeEstimate",
-        "requiredFor": [
-          "missing_person_piw"
+        "question": "When was it last seen with people aboard?",
+        "changes": "For the description. It says how far back to look.",
+        "effect": "none",
+        "answers": [
+          { "label": "Set a time", "value": "time" },
+          { "label": "Not known", "value": null }
         ]
       },
       {
-        "key": "reportedTime",
-        "label": "Time reported",
-        "kind": "dateparts",
-        "date": "reportedDate",
-        "hour": "reportedTimeHour",
-        "minute": "reportedTimeMinute"
-      }
-    ],
-    "manu_narrative": [
-      {
-        "key": "description",
-        "label": "Describe what happened",
-        "kind": "textarea"
-      }
-    ],
-    "details": [
-      {
-        "key": "incidentName",
-        "label": "Incident name",
-        "kind": "text"
+        "key": "watercraftName",
+        "question": "Does it have a name or a registration?",
+        "changes": "For the description. It says whose boat it is.",
+        "effect": "none",
+        "answers": [
+          { "label": "Not known", "value": null }
+        ],
+        "opens": "boat"
       },
       {
-        "key": "description",
-        "label": "Description",
-        "kind": "textarea"
+        "key": "foundCondition",
+        "question": "How was it found?",
+        "changes": "For the description.",
+        "effect": "none",
+        "answers": [
+          { "label": "Upright, engine off", "value": "Upright, engine off" },
+          { "label": "Engine running", "value": "Engine running" },
+          { "label": "Capsized", "value": "Capsized" },
+          { "label": "Full of water", "value": "Full of water" },
+          { "label": "Not known", "value": null }
+        ],
+        "also": "text"
       }
     ],
-    "summary": [],
-    "password": [
+    "debris_found": [
       {
-        "key": "incidentPassword",
-        "label": "Incident password",
-        "kind": "password",
-        "optOut": "requirePassword"
+        "key": "debrisType",
+        "question": "What was found?",
+        "changes": "Decides the drift.",
+        "effect": "drift",
+        "answers": [
+          { "label": "Life jacket", "value": "life_jacket" },
+          { "label": "Cooler", "value": "cooler" },
+          { "label": "Fuel can", "value": "fuel_container" },
+          { "label": "Seat cushion", "value": "cushion" },
+          { "label": "Clothing", "value": "clothing" },
+          { "label": "Oil slick", "value": "oil_slick" },
+          { "label": "Boat parts", "value": "boat_parts" },
+          { "label": "Personal items", "value": "personal_items" },
+          { "label": "Fishing gear", "value": "fishing_gear" },
+          { "label": "Mixed debris", "value": "mixed_debris" },
+          { "label": "Other", "value": "other" },
+          { "label": "Not known", "value": null }
+        ]
+      },
+      {
+        "key": "debrisRelated",
+        "question": "Does it belong to a missing boat or person?",
+        "changes": "For the description.",
+        "effect": "none",
+        "answers": [
+          { "label": "Yes", "value": "yes" },
+          { "label": "No", "value": "no" },
+          { "label": "Not known", "value": null }
+        ]
+      },
+      {
+        "key": "debrisSpread",
+        "question": "How far is it spread?",
+        "changes": "For the description.",
+        "effect": "none",
+        "answers": [
+          { "label": "One place", "value": "In one place" },
+          { "label": "Up to 100 yards", "value": "Up to 100 yards" },
+          { "label": "Up to 1 mile", "value": "Up to 1 mile" },
+          { "label": "More than 1 mile", "value": "More than 1 mile" },
+          { "label": "Not known", "value": null }
+        ],
+        "also": "text"
+      },
+      {
+        "key": "reportingSource",
+        "question": "Who found it?",
+        "changes": "For the description. You can ask them more.",
+        "effect": "none",
+        "answers": [
+          { "label": "Not known", "value": null }
+        ],
+        "opens": "report"
+      }
+    ],
+    "other": [
+      {
+        "key": "description",
+        "question": "What happened?",
+        "changes": "For the description. If a boat is missing, or a boat or debris was found, change \"What is missing\": it decides the drift.",
+        "effect": "none",
+        "answers": [
+          { "label": "Not known", "value": null }
+        ],
+        "opens": "happened"
+      },
+      {
+        "key": "piwPossibility",
+        "question": "Could someone be in the water?",
+        "changes": "For the description.",
+        "effect": "none",
+        "answers": [
+          { "label": "Yes", "value": true },
+          { "label": "No", "value": false },
+          { "label": "Not known", "value": null }
+        ]
+      },
+      {
+        "key": "reporterName",
+        "question": "Who reported it?",
+        "changes": "For the description. You can ask them more.",
+        "effect": "none",
+        "answers": [
+          { "label": "Not known", "value": null }
+        ],
+        "opens": "report"
       }
     ]
   },
-  "victimFields": [
-    {
-      "key": "name",
-      "label": "Name",
-      "kind": "text"
-    },
-    {
-      "key": "gender",
-      "label": "Gender",
-      "kind": "select",
-      "options": "GENDER_OPTIONS",
-      "requiredFor": [
-        "missing_person_piw"
-      ]
-    },
-    {
-      "key": "age",
-      "label": "Age",
-      "kind": "number",
-      "estimate": "ageEstimate",
-      "requiredFor": [
-        "missing_person_piw"
-      ]
-    },
-    {
-      "key": "weight",
-      "label": "Weight (lbs)",
-      "kind": "number",
-      "estimate": "weightEstimate",
-      "requiredFor": [
-        "missing_person_piw"
-      ]
-    },
-    {
-      "key": "height",
-      "label": "Height",
-      "kind": "height",
-      "feet": "heightFeet",
-      "inches": "heightInches",
-      "estimate": "heightEstimate",
-      "requiredFor": [
-        "missing_person_piw"
-      ]
-    },
-    {
-      "key": "upperClothing",
-      "label": "Upper clothing",
-      "kind": "select",
-      "options": "UPPER_CLOTHING_OPTIONS",
-      "requiredFor": [
-        "missing_person_piw"
-      ]
-    },
-    {
-      "key": "upperClothingColor",
-      "label": "Upper color",
-      "kind": "select",
-      "options": "CLOTHING_COLORS"
-    },
-    {
-      "key": "lowerClothing",
-      "label": "Lower clothing",
-      "kind": "select",
-      "options": "LOWER_CLOTHING_OPTIONS",
-      "requiredFor": [
-        "missing_person_piw"
-      ]
-    },
-    {
-      "key": "lowerClothingColor",
-      "label": "Lower color",
-      "kind": "select",
-      "options": "CLOTHING_COLORS"
-    },
-    {
-      "key": "hasLifeJacket",
-      "label": "Wearing a life jacket?",
-      "kind": "yesno"
-    },
-    {
-      "key": "lifeJacketType",
-      "label": "Life jacket type",
-      "kind": "select",
-      "options": "LIFE_JACKET_TYPES",
-      "when": {
-        "hasLifeJacket": true
+  "extraQuestions": {
+    "missing_person_piw": [
+      {
+        "key": "peopleCount",
+        "question": "How many people are missing?",
+        "changes": "Each person gets a drift and a time of their own.",
+        "effect": "none",
+        "answers": [
+          { "label": "Only one", "value": "1" },
+          { "label": "More", "value": "more" },
+          { "label": "Not known", "value": null }
+        ]
       }
-    },
-    {
-      "key": "lifeJacketColor",
-      "label": "Life jacket color",
-      "kind": "select",
-      "options": "CLOTHING_COLORS",
-      "when": {
-        "hasLifeJacket": true
-      }
-    },
-    {
-      "key": "lifeJacketReflective",
-      "label": "Has reflective indicators",
-      "kind": "checkbox",
-      "when": {
-        "hasLifeJacket": true
-      }
-    },
-    {
-      "key": "victimState",
-      "label": "Victim state",
-      "kind": "select",
-      "options": "VICTIM_STATES",
-      "onlyFor": [
-        "missing_person_piw"
-      ]
-    },
-    {
-      "key": "waterActivity",
-      "label": "Activity in water",
-      "kind": "select",
-      "options": "WATER_ACTIVITY_OPTIONS",
-      "onlyFor": [
-        "missing_person_piw"
-      ]
-    },
-    {
-      "key": "seaState",
-      "label": "Sea state",
-      "kind": "select",
-      "options": "SEA_STATE_OPTIONS",
-      "onlyFor": [
-        "missing_person_piw"
-      ]
-    },
-    {
-      "key": "hypothermiaRisk",
-      "label": "Hypothermia risk",
-      "kind": "select",
-      "options": "HYPOTHERMIA_RISK",
-      "onlyFor": [
-        "missing_person_piw"
-      ]
-    },
-    {
-      "key": "fatigue",
-      "label": "Fatigue level",
-      "kind": "select",
-      "options": "FATIGUE_LEVELS",
-      "onlyFor": [
-        "missing_person_piw"
-      ]
-    },
-    {
-      "key": "fitnessStatus",
-      "label": "Fitness status",
-      "kind": "select",
-      "options": "FITNESS_STATUS",
-      "onlyFor": [
-        "missing_person_piw"
-      ]
-    },
-    {
-      "key": "swimmingAbility",
-      "label": "Swimming ability",
-      "kind": "select",
-      "options": "SWIMMING_ABILITY",
-      "onlyFor": [
-        "missing_person_piw"
-      ]
-    },
-    {
-      "key": "injuries",
-      "label": "Known injuries",
-      "kind": "text",
-      "onlyFor": [
-        "missing_person_piw"
-      ]
-    },
-    {
-      "key": "medicalConditionCodes",
-      "label": "Medical conditions",
-      "kind": "multiselect",
-      "options": "MEDICAL_CONDITIONS",
-      "onlyFor": [
-        "missing_person_piw"
-      ]
-    },
-    {
-      "key": "medicalNotes",
-      "label": "Additional medical notes",
-      "kind": "textarea",
-      "onlyFor": [
-        "missing_person_piw"
-      ]
-    }
-  ],
+    ]
+  },
   "options": {
     "WATERCRAFT_TYPES": [
-      {
-        "value": "sailboat",
-        "label": "Sailboat"
-      },
-      {
-        "value": "powerboat",
-        "label": "Powerboat"
-      },
-      {
-        "value": "fishing_vessel",
-        "label": "Fishing Vessel"
-      },
-      {
-        "value": "commercial_vessel",
-        "label": "Commercial Vessel"
-      },
-      {
-        "value": "personal_watercraft",
-        "label": "Personal Watercraft (PWC)"
-      },
-      {
-        "value": "kayak",
-        "label": "Kayak"
-      },
-      {
-        "value": "canoe",
-        "label": "Canoe"
-      },
-      {
-        "value": "paddleboard",
-        "label": "Paddleboard"
-      },
-      {
-        "value": "inflatable",
-        "label": "Inflatable Boat"
-      },
-      {
-        "value": "other",
-        "label": "Other"
-      }
+      { "value": "sailboat", "label": "Sailboat" },
+      { "value": "powerboat", "label": "Powerboat" },
+      { "value": "fishing_vessel", "label": "Fishing Vessel" },
+      { "value": "commercial_vessel", "label": "Commercial Vessel" },
+      { "value": "personal_watercraft", "label": "Personal Watercraft (PWC)" },
+      { "value": "kayak", "label": "Kayak" },
+      { "value": "canoe", "label": "Canoe" },
+      { "value": "paddleboard", "label": "Paddleboard" },
+      { "value": "inflatable", "label": "Inflatable Boat" },
+      { "value": "other", "label": "Other" }
     ],
     "FOUND_WATERCRAFT_TYPES": [
-      {
-        "value": "kayak",
-        "label": "Kayak"
-      },
-      {
-        "value": "canoe",
-        "label": "Canoe"
-      },
-      {
-        "value": "jet_ski",
-        "label": "Jet Ski / PWC"
-      },
-      {
-        "value": "capsized_vessel",
-        "label": "Capsized Vessel"
-      },
-      {
-        "value": "life_raft",
-        "label": "Life Raft"
-      },
-      {
-        "value": "paddleboard",
-        "label": "Paddleboard"
-      },
-      {
-        "value": "dinghy",
-        "label": "Dinghy"
-      },
-      {
-        "value": "other",
-        "label": "Other"
-      }
+      { "value": "kayak", "label": "Kayak" },
+      { "value": "canoe", "label": "Canoe" },
+      { "value": "jet_ski", "label": "Jet Ski / PWC" },
+      { "value": "capsized_vessel", "label": "Capsized Vessel" },
+      { "value": "life_raft", "label": "Life Raft" },
+      { "value": "paddleboard", "label": "Paddleboard" },
+      { "value": "dinghy", "label": "Dinghy" },
+      { "value": "other", "label": "Other" }
     ],
     "DEBRIS_TYPES": [
-      {
-        "value": "life_jacket",
-        "label": "Life Jacket / PFD"
-      },
-      {
-        "value": "cooler",
-        "label": "Cooler"
-      },
-      {
-        "value": "fuel_container",
-        "label": "Fuel Container"
-      },
-      {
-        "value": "cushion",
-        "label": "Seat Cushion"
-      },
-      {
-        "value": "clothing",
-        "label": "Clothing"
-      },
-      {
-        "value": "oil_slick",
-        "label": "Oil Slick"
-      },
-      {
-        "value": "boat_parts",
-        "label": "Boat Parts"
-      },
-      {
-        "value": "personal_items",
-        "label": "Personal Items"
-      },
-      {
-        "value": "fishing_gear",
-        "label": "Fishing Gear"
-      },
-      {
-        "value": "mixed_debris",
-        "label": "Mixed Debris Field"
-      },
-      {
-        "value": "other",
-        "label": "Other"
-      }
+      { "value": "life_jacket", "label": "Life Jacket / PFD" },
+      { "value": "cooler", "label": "Cooler" },
+      { "value": "fuel_container", "label": "Fuel Container" },
+      { "value": "cushion", "label": "Seat Cushion" },
+      { "value": "clothing", "label": "Clothing" },
+      { "value": "oil_slick", "label": "Oil Slick" },
+      { "value": "boat_parts", "label": "Boat Parts" },
+      { "value": "personal_items", "label": "Personal Items" },
+      { "value": "fishing_gear", "label": "Fishing Gear" },
+      { "value": "mixed_debris", "label": "Mixed Debris Field" },
+      { "value": "other", "label": "Other" }
     ],
     "POSITION_SOURCES": [
-      {
-        "value": "eyewitness",
-        "label": "Eyewitness"
-      },
-      {
-        "value": "ais",
-        "label": "AIS"
-      },
-      {
-        "value": "phone_ping",
-        "label": "Phone Ping"
-      },
-      {
-        "value": "vessel_transmission",
-        "label": "Vessel Last Transmission"
-      },
-      {
-        "value": "radar_track",
-        "label": "Radar Track"
-      },
-      {
-        "value": "camera_footage",
-        "label": "Camera Footage"
-      },
-      {
-        "value": "gps_device",
-        "label": "GPS Device"
-      },
-      {
-        "value": "mayday_report",
-        "label": "Mayday Report"
-      },
-      {
-        "value": "departure_point",
-        "label": "Departure Point (no later report)"
-      },
-      {
-        "value": "map_selection",
-        "label": "Marked on Map"
-      },
-      {
-        "value": "other",
-        "label": "Other"
-      }
+      { "value": "eyewitness", "label": "Eyewitness" },
+      { "value": "ais", "label": "AIS" },
+      { "value": "phone_ping", "label": "Phone Ping" },
+      { "value": "vessel_transmission", "label": "Vessel Last Transmission" },
+      { "value": "radar_track", "label": "Radar Track" },
+      { "value": "camera_footage", "label": "Camera Footage" },
+      { "value": "gps_device", "label": "GPS Device" },
+      { "value": "mayday_report", "label": "Mayday Report" },
+      { "value": "departure_point", "label": "Departure Point (no later report)" },
+      { "value": "map_selection", "label": "Marked on Map" },
+      { "value": "other", "label": "Other" }
     ],
     "CONFIDENCE_LEVELS": [
-      {
-        "value": "high",
-        "label": "High - Exact position known"
-      },
-      {
-        "value": "medium",
-        "label": "Medium - Approximate area"
-      },
-      {
-        "value": "low",
-        "label": "Low - General vicinity only"
-      }
+      { "value": "high", "label": "High - Exact position known" },
+      { "value": "medium", "label": "Medium - Approximate area" },
+      { "value": "low", "label": "Low - General vicinity only" }
     ],
     "ACTIVITIES": [
-      {
-        "value": "swimming",
-        "label": "Swimming"
-      },
-      {
-        "value": "diving",
-        "label": "Diving / Snorkeling"
-      },
-      {
-        "value": "fishing",
-        "label": "Fishing"
-      },
-      {
-        "value": "boating",
-        "label": "Boating"
-      },
-      {
-        "value": "kayaking",
-        "label": "Kayaking / Canoeing"
-      },
-      {
-        "value": "paddleboarding",
-        "label": "Paddleboarding"
-      },
-      {
-        "value": "jet_skiing",
-        "label": "Jet Skiing"
-      },
-      {
-        "value": "sailing",
-        "label": "Sailing"
-      },
-      {
-        "value": "working",
-        "label": "Working on Vessel"
-      },
-      {
-        "value": "fell_overboard",
-        "label": "Fell Overboard"
-      },
-      {
-        "value": "unknown",
-        "label": "Unknown"
-      },
-      {
-        "value": "other",
-        "label": "Other"
-      }
+      { "value": "swimming", "label": "Swimming" },
+      { "value": "diving", "label": "Diving / Snorkeling" },
+      { "value": "fishing", "label": "Fishing" },
+      { "value": "boating", "label": "Boating" },
+      { "value": "kayaking", "label": "Kayaking / Canoeing" },
+      { "value": "paddleboarding", "label": "Paddleboarding" },
+      { "value": "jet_skiing", "label": "Jet Skiing" },
+      { "value": "sailing", "label": "Sailing" },
+      { "value": "working", "label": "Working on Vessel" },
+      { "value": "fell_overboard", "label": "Fell Overboard" },
+      { "value": "unknown", "label": "Unknown" },
+      { "value": "other", "label": "Other" }
     ],
     "GENDER_OPTIONS": [
-      {
-        "value": "male",
-        "label": "Male"
-      },
-      {
-        "value": "female",
-        "label": "Female"
-      },
-      {
-        "value": "unknown",
-        "label": "Unknown"
-      }
+      { "value": "male", "label": "Male" },
+      { "value": "female", "label": "Female" },
+      { "value": "unknown", "label": "Unknown" }
     ],
     "HYPOTHERMIA_RISK": [
-      {
-        "value": "high",
-        "label": "High"
-      },
-      {
-        "value": "medium",
-        "label": "Medium"
-      },
-      {
-        "value": "low",
-        "label": "Low"
-      }
+      { "value": "high", "label": "High" },
+      { "value": "medium", "label": "Medium" },
+      { "value": "low", "label": "Low" }
     ],
     "FATIGUE_LEVELS": [
-      {
-        "value": "exhausted",
-        "label": "Exhausted"
-      },
-      {
-        "value": "fatigued",
-        "label": "Fatigued"
-      },
-      {
-        "value": "normal",
-        "label": "Normal"
-      },
-      {
-        "value": "alert",
-        "label": "Alert"
-      }
+      { "value": "exhausted", "label": "Exhausted" },
+      { "value": "fatigued", "label": "Fatigued" },
+      { "value": "normal", "label": "Normal" },
+      { "value": "alert", "label": "Alert" }
     ],
     "FITNESS_STATUS": [
-      {
-        "value": "athletic",
-        "label": "Athletic"
-      },
-      {
-        "value": "average",
-        "label": "Average"
-      },
-      {
-        "value": "below_average",
-        "label": "Below Average"
-      },
-      {
-        "value": "poor",
-        "label": "Poor"
-      }
+      { "value": "athletic", "label": "Athletic" },
+      { "value": "average", "label": "Average" },
+      { "value": "below_average", "label": "Below Average" },
+      { "value": "poor", "label": "Poor" }
     ],
     "SWIMMING_ABILITY": [
-      {
-        "value": "excellent",
-        "label": "Excellent Swimmer"
-      },
-      {
-        "value": "good",
-        "label": "Good Swimmer"
-      },
-      {
-        "value": "average",
-        "label": "Average Swimmer"
-      },
-      {
-        "value": "weak",
-        "label": "Weak Swimmer"
-      },
-      {
-        "value": "non_swimmer",
-        "label": "Non-Swimmer"
-      },
-      {
-        "value": "unknown",
-        "label": "Unknown"
-      }
+      { "value": "excellent", "label": "Excellent Swimmer" },
+      { "value": "good", "label": "Good Swimmer" },
+      { "value": "average", "label": "Average Swimmer" },
+      { "value": "weak", "label": "Weak Swimmer" },
+      { "value": "non_swimmer", "label": "Non-Swimmer" },
+      { "value": "unknown", "label": "Unknown" }
     ],
     "VICTIM_STATES": [
-      {
-        "value": "calm",
-        "label": "Calm / Composed"
-      },
-      {
-        "value": "panicked",
-        "label": "Panicked / Distressed"
-      },
-      {
-        "value": "injured",
-        "label": "Injured"
-      },
-      {
-        "value": "unconscious",
-        "label": "Unconscious"
-      },
-      {
-        "value": "unknown",
-        "label": "Unknown"
-      }
+      { "value": "calm", "label": "Calm / Composed" },
+      { "value": "panicked", "label": "Panicked / Distressed" },
+      { "value": "injured", "label": "Injured" },
+      { "value": "unconscious", "label": "Unconscious" },
+      { "value": "unknown", "label": "Unknown" }
     ],
     "SEA_STATE_OPTIONS": [
-      {
-        "value": "calm",
-        "label": "Calm (< 1 ft)"
-      },
-      {
-        "value": "moderate",
-        "label": "Moderate (1–4 ft)"
-      },
-      {
-        "value": "rough",
-        "label": "Rough (4–8 ft)"
-      },
-      {
-        "value": "breaking",
-        "label": "Breaking Waves"
-      },
-      {
-        "value": "unknown",
-        "label": "Unknown"
-      }
+      { "value": "calm", "label": "Calm (< 1 ft)" },
+      { "value": "moderate", "label": "Moderate (1–4 ft)" },
+      { "value": "rough", "label": "Rough (4–8 ft)" },
+      { "value": "breaking", "label": "Breaking Waves" },
+      { "value": "unknown", "label": "Unknown" }
     ],
     "WATER_ACTIVITY_OPTIONS": [
-      {
-        "value": "floating",
-        "label": "Floating / Passive"
-      },
-      {
-        "value": "help",
-        "label": "HELP Position (requires PFD)"
-      },
-      {
-        "value": "huddle",
-        "label": "Huddle (group, requires PFD)"
-      },
-      {
-        "value": "swimming",
-        "label": "Swimming (accelerates heat loss)"
-      },
-      {
-        "value": "struggling",
-        "label": "Struggling / Thrashing"
-      },
-      {
-        "value": "unknown",
-        "label": "Unknown"
-      }
+      { "value": "floating", "label": "Floating / Passive" },
+      { "value": "help", "label": "HELP Position (requires PFD)" },
+      { "value": "huddle", "label": "Huddle (group, requires PFD)" },
+      { "value": "swimming", "label": "Swimming (accelerates heat loss)" },
+      { "value": "struggling", "label": "Struggling / Thrashing" },
+      { "value": "unknown", "label": "Unknown" }
     ],
     "SEARCH_PRIORITIES": [
-      {
-        "value": "immediate",
-        "label": "Immediate - Life threatening"
-      },
-      {
-        "value": "urgent",
-        "label": "Urgent - Time sensitive"
-      },
-      {
-        "value": "standard",
-        "label": "Standard"
-      },
-      {
-        "value": "low",
-        "label": "Low - Investigation only"
-      }
+      { "value": "immediate", "label": "Immediate - Life threatening" },
+      { "value": "urgent", "label": "Urgent - Time sensitive" },
+      { "value": "standard", "label": "Standard" },
+      { "value": "low", "label": "Low - Investigation only" }
     ],
     "UPPER_CLOTHING_OPTIONS": [
-      {
-        "value": "tshirt",
-        "label": "T-Shirt"
-      },
-      {
-        "value": "long_sleeve",
-        "label": "Long Sleeve Shirt"
-      },
-      {
-        "value": "tank_top",
-        "label": "Tank Top"
-      },
-      {
-        "value": "hoodie",
-        "label": "Hoodie/Sweatshirt"
-      },
-      {
-        "value": "jacket",
-        "label": "Jacket"
-      },
-      {
-        "value": "wetsuit_top",
-        "label": "Wetsuit Top"
-      },
-      {
-        "value": "rash_guard",
-        "label": "Rash Guard"
-      },
-      {
-        "value": "swimsuit_top",
-        "label": "Swimsuit/Bikini Top"
-      },
-      {
-        "value": "none",
-        "label": "None/Shirtless"
-      },
-      {
-        "value": "unknown",
-        "label": "Unknown"
-      }
+      { "value": "tshirt", "label": "T-Shirt" },
+      { "value": "long_sleeve", "label": "Long Sleeve Shirt" },
+      { "value": "tank_top", "label": "Tank Top" },
+      { "value": "hoodie", "label": "Hoodie/Sweatshirt" },
+      { "value": "jacket", "label": "Jacket" },
+      { "value": "wetsuit_top", "label": "Wetsuit Top" },
+      { "value": "rash_guard", "label": "Rash Guard" },
+      { "value": "swimsuit_top", "label": "Swimsuit/Bikini Top" },
+      { "value": "none", "label": "None/Shirtless" },
+      { "value": "unknown", "label": "Unknown" }
     ],
     "LOWER_CLOTHING_OPTIONS": [
-      {
-        "value": "shorts",
-        "label": "Shorts"
-      },
-      {
-        "value": "jeans",
-        "label": "Jeans"
-      },
-      {
-        "value": "pants",
-        "label": "Pants"
-      },
-      {
-        "value": "swim_trunks",
-        "label": "Swim Trunks"
-      },
-      {
-        "value": "swimsuit_bottom",
-        "label": "Swimsuit/Bikini Bottom"
-      },
-      {
-        "value": "wetsuit_bottom",
-        "label": "Wetsuit Bottom"
-      },
-      {
-        "value": "skirt",
-        "label": "Skirt/Dress"
-      },
-      {
-        "value": "unknown",
-        "label": "Unknown"
-      }
+      { "value": "shorts", "label": "Shorts" },
+      { "value": "jeans", "label": "Jeans" },
+      { "value": "pants", "label": "Pants" },
+      { "value": "swim_trunks", "label": "Swim Trunks" },
+      { "value": "swimsuit_bottom", "label": "Swimsuit/Bikini Bottom" },
+      { "value": "wetsuit_bottom", "label": "Wetsuit Bottom" },
+      { "value": "skirt", "label": "Skirt/Dress" },
+      { "value": "unknown", "label": "Unknown" }
     ],
     "CLOTHING_COLORS": [
-      {
-        "value": "red",
-        "label": "Red"
-      },
-      {
-        "value": "orange",
-        "label": "Orange"
-      },
-      {
-        "value": "yellow",
-        "label": "Yellow"
-      },
-      {
-        "value": "green",
-        "label": "Green"
-      },
-      {
-        "value": "blue",
-        "label": "Blue"
-      },
-      {
-        "value": "purple",
-        "label": "Purple"
-      },
-      {
-        "value": "pink",
-        "label": "Pink"
-      },
-      {
-        "value": "white",
-        "label": "White"
-      },
-      {
-        "value": "black",
-        "label": "Black"
-      },
-      {
-        "value": "gray",
-        "label": "Gray"
-      },
-      {
-        "value": "brown",
-        "label": "Brown"
-      },
-      {
-        "value": "tan",
-        "label": "Tan/Beige"
-      },
-      {
-        "value": "multi",
-        "label": "Multi-colored"
-      },
-      {
-        "value": "unknown",
-        "label": "Unknown"
-      }
+      { "value": "red", "label": "Red" },
+      { "value": "orange", "label": "Orange" },
+      { "value": "yellow", "label": "Yellow" },
+      { "value": "green", "label": "Green" },
+      { "value": "blue", "label": "Blue" },
+      { "value": "purple", "label": "Purple" },
+      { "value": "pink", "label": "Pink" },
+      { "value": "white", "label": "White" },
+      { "value": "black", "label": "Black" },
+      { "value": "gray", "label": "Gray" },
+      { "value": "brown", "label": "Brown" },
+      { "value": "tan", "label": "Tan/Beige" },
+      { "value": "multi", "label": "Multi-colored" },
+      { "value": "unknown", "label": "Unknown" }
     ],
     "LIFE_JACKET_TYPES": [
-      {
-        "value": "type_i",
-        "label": "Type I - Offshore"
-      },
-      {
-        "value": "type_ii",
-        "label": "Type II - Near-Shore"
-      },
-      {
-        "value": "type_iii",
-        "label": "Type III - Flotation Aid"
-      },
-      {
-        "value": "type_iv",
-        "label": "Type IV - Throwable"
-      },
-      {
-        "value": "type_v",
-        "label": "Type V - Special Use"
-      },
-      {
-        "value": "inflatable",
-        "label": "Inflatable PFD"
-      },
-      {
-        "value": "unknown",
-        "label": "Unknown Type"
-      }
+      { "value": "type_i", "label": "Type I - Offshore" },
+      { "value": "type_ii", "label": "Type II - Near-Shore" },
+      { "value": "type_iii", "label": "Type III - Flotation Aid" },
+      { "value": "type_iv", "label": "Type IV - Throwable" },
+      { "value": "type_v", "label": "Type V - Special Use" },
+      { "value": "inflatable", "label": "Inflatable PFD" },
+      { "value": "unknown", "label": "Unknown Type" }
     ],
     "FALL_SOURCES": [
-      {
-        "value": "bridge",
-        "label": "Bridge (30-250 ft)"
-      },
-      {
-        "value": "ship_deck",
-        "label": "Ship / Vessel Deck (10-80 ft)"
-      },
-      {
-        "value": "cruise_ship",
-        "label": "Cruise Ship (40-200 ft)"
-      },
-      {
-        "value": "pier",
-        "label": "Pier / Dock (5-30 ft)"
-      },
-      {
-        "value": "cliff",
-        "label": "Cliff / Bluff (20-300+ ft)"
-      },
-      {
-        "value": "seawall",
-        "label": "Seawall / Breakwater (10-40 ft)"
-      },
-      {
-        "value": "platform",
-        "label": "Oil Platform / Industrial (20-150 ft)"
-      },
-      {
-        "value": "helicopter",
-        "label": "Helicopter / Aircraft (15-100 ft)"
-      },
-      {
-        "value": "other",
-        "label": "Other (varies ft)"
-      }
+      { "value": "bridge", "label": "Bridge (30-250 ft)" },
+      { "value": "ship_deck", "label": "Ship / Vessel Deck (10-80 ft)" },
+      { "value": "cruise_ship", "label": "Cruise Ship (40-200 ft)" },
+      { "value": "pier", "label": "Pier / Dock (5-30 ft)" },
+      { "value": "cliff", "label": "Cliff / Bluff (20-300+ ft)" },
+      { "value": "seawall", "label": "Seawall / Breakwater (10-40 ft)" },
+      { "value": "platform", "label": "Oil Platform / Industrial (20-150 ft)" },
+      { "value": "helicopter", "label": "Helicopter / Aircraft (15-100 ft)" },
+      { "value": "other", "label": "Other (varies ft)" }
     ],
     "IMPACT_POSITIONS": [
-      {
-        "value": "feet_first",
-        "label": "Feet First (Vertical)",
-        "description": "Entering water vertically, feet first -- trained jumpers, intentional entry"
-      },
-      {
-        "value": "head_first",
-        "label": "Head First (Diving)",
-        "description": "Entering water head-first, arms extended -- diving posture"
-      },
-      {
-        "value": "pencil",
-        "label": "Pencil (Streamlined)",
-        "description": "Arms tight to body, straight vertical entry -- minimizes drag, deepest penetration"
-      },
-      {
-        "value": "tucked",
-        "label": "Tucked / Cannonball",
-        "description": "Curled into a ball -- moderate depth, high surface impact"
-      },
-      {
-        "value": "sitting",
-        "label": "Seated / Bent",
-        "description": "Sitting position or bent at waist -- common in accidental falls"
-      },
-      {
-        "value": "belly_flop",
-        "label": "Horizontal / Belly Flop",
-        "description": "Flat horizontal impact -- maximum surface impact, shallowest depth, highest injury risk"
-      },
-      {
-        "value": "back_first",
-        "label": "Back First",
-        "description": "Landing on back -- high impact force, risk of spinal injury"
-      },
-      {
-        "value": "unknown",
-        "label": "Unknown / Tumbling",
-        "description": "Unknown or tumbling entry -- uses average values across positions"
-      }
+      { "value": "feet_first", "label": "Feet First (Vertical)", "description": "Entering water vertically, feet first -- trained jumpers, intentional entry" },
+      { "value": "head_first", "label": "Head First (Diving)", "description": "Entering water head-first, arms extended -- diving posture" },
+      { "value": "pencil", "label": "Pencil (Streamlined)", "description": "Arms tight to body, straight vertical entry -- minimizes drag, deepest penetration" },
+      { "value": "tucked", "label": "Tucked / Cannonball", "description": "Curled into a ball -- moderate depth, high surface impact" },
+      { "value": "sitting", "label": "Seated / Bent", "description": "Sitting position or bent at waist -- common in accidental falls" },
+      { "value": "belly_flop", "label": "Horizontal / Belly Flop", "description": "Flat horizontal impact -- maximum surface impact, shallowest depth, highest injury risk" },
+      { "value": "back_first", "label": "Back First", "description": "Landing on back -- high impact force, risk of spinal injury" },
+      { "value": "unknown", "label": "Unknown / Tumbling", "description": "Unknown or tumbling entry -- uses average values across positions" }
     ],
     "WATER_TYPES": [
-      {
-        "value": "salt",
-        "label": "Salt Water (Ocean / Bay)"
-      },
-      {
-        "value": "fresh",
-        "label": "Fresh Water (River / Lake)"
-      }
+      { "value": "salt", "label": "Salt Water (Ocean / Bay)" },
+      { "value": "fresh", "label": "Fresh Water (River / Lake)" }
     ],
     "MEDICAL_CONDITIONS": [
+      { "value": "hypothermia_known", "label": "Known hypothermia exposure" },
+      { "value": "cardiac_history", "label": "Known cardiac condition" },
+      { "value": "respiratory_compromised", "label": "Respiratory compromise (asthma, COPD, recent pneumonia)" },
+      { "value": "diabetic_insulin_dependent", "label": "Insulin-dependent diabetic" },
+      { "value": "dialysis_dependent", "label": "Dialysis-dependent" },
+      { "value": "advanced_age", "label": "Advanced age (≥75)" },
+      { "value": "infant_or_young_child", "label": "Infant or young child (<5 years)" },
+      { "value": "dementia_or_cognitive", "label": "Dementia or significant cognitive impairment" },
+      { "value": "autism_spectrum", "label": "Autism spectrum" },
+      { "value": "mental_illness_active", "label": "Active mental illness (despondent / suicidal intent / acute psychosis)" },
+      { "value": "intoxication", "label": "Known alcohol or substance intoxication" },
+      { "value": "pregnancy_third_trimester", "label": "Pregnancy (third trimester)" },
+      { "value": "recent_surgery", "label": "Recent major surgery (<30 days)" },
+      { "value": "no_pfd", "label": "No personal flotation device" },
+      { "value": "head_injury_suspected", "label": "Suspected head injury" }
+    ],
+    "AGE_GROUPS": [
+      { "value": "child", "label": "Child" },
+      { "value": "adult", "label": "Adult" },
+      { "value": "over_65", "label": "Over 65" }
+    ],
+    "CLOTHING_CHOICES": [
       {
-        "value": "hypothermia_known",
-        "label": "Known hypothermia exposure"
+        "value": "everyday",
+        "label": "Everyday clothes",
+        "sets": { "clothingType": "light" }
       },
       {
-        "value": "cardiac_history",
-        "label": "Known cardiac condition"
+        "value": "warm",
+        "label": "Warm layers",
+        "sets": { "clothingType": "heavy" }
       },
       {
-        "value": "respiratory_compromised",
-        "label": "Respiratory compromise (asthma, COPD, recent pneumonia)"
+        "value": "swimwear",
+        "label": "Swimwear",
+        "sets": { "clothingType": "none" }
       },
       {
-        "value": "diabetic_insulin_dependent",
-        "label": "Insulin-dependent diabetic"
+        "value": "wetsuit",
+        "label": "Wetsuit",
+        "sets": { "clothingType": "", "upperClothing": "wetsuit_top", "lowerClothing": "wetsuit_bottom" }
       },
       {
-        "value": "dialysis_dependent",
-        "label": "Dialysis-dependent"
-      },
-      {
-        "value": "advanced_age",
-        "label": "Advanced age (≥75)"
-      },
-      {
-        "value": "infant_or_young_child",
-        "label": "Infant or young child (<5 years)"
-      },
-      {
-        "value": "dementia_or_cognitive",
-        "label": "Dementia or significant cognitive impairment"
-      },
-      {
-        "value": "autism_spectrum",
-        "label": "Autism spectrum"
-      },
-      {
-        "value": "mental_illness_active",
-        "label": "Active mental illness (despondent / suicidal intent / acute psychosis)"
-      },
-      {
-        "value": "intoxication",
-        "label": "Known alcohol or substance intoxication"
-      },
-      {
-        "value": "pregnancy_third_trimester",
-        "label": "Pregnancy (third trimester)"
-      },
-      {
-        "value": "recent_surgery",
-        "label": "Recent major surgery (<30 days)"
-      },
-      {
-        "value": "no_pfd",
-        "label": "No personal flotation device"
-      },
-      {
-        "value": "head_injury_suspected",
-        "label": "Suspected head injury"
+        "value": "survival_suit",
+        "label": "Survival suit",
+        "sets": { "clothingType": "immersion_suit" }
       }
+    ],
+    "YES_NO_UNKNOWN": [
+      { "value": "yes", "label": "Yes" },
+      { "value": "no", "label": "No" },
+      { "value": "unknown", "label": "Unknown" }
+    ],
+    "URGENCY_LEVELS": [
+      { "value": "critical", "label": "Critical" },
+      { "value": "high", "label": "High" },
+      { "value": "medium", "label": "Medium" },
+      { "value": "low", "label": "Low" }
     ]
   }
 }
