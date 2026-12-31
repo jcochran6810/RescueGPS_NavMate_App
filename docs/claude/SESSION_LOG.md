@@ -6,8 +6,8 @@ This repository is public: never write passwords, keys, email addresses or names
 ## Session log
 
 ### 2026-12-31 (later) — claude/confident-ride-684ez2 (a new start of a search)
-A search starts with three answers on one screen; everything else is asked afterwards, one question at a time. Command got the same start with the same shared rules. Checked by two people who had built none of it. 40 commits; the notes behind them are in `ENGINEERING_NOTES.md`.
-- **Start.** What happened, where, how sure. Works without a signal. A half typed start is kept as a draft. The first line on the record says who said what and the date of "last seen".
+A search starts with three answers on one screen; everything else is asked afterwards, one question at a time. Command got the same start with the same shared rules. Checked by two people who had built none of it. 34 commits; the notes behind them are in `ENGINEERING_NOTES.md`.
+- **Start.** What happened, where, how sure. Works without a signal. A half typed start is kept as a draft. The first line on the record gives the date and time they were last seen.
 - **More detail.** The incident card asks the next most useful question. Every answer keeps who gave it and when, goes to command, and can be corrected. "Not known" is an answer; nothing is filled in.
 - **A similar search was just opened.** Said on the start screen and on the open search, with "Open that one" and "This is another one". Start never waits for it.
 - **Place.** The middle of an area says so and how far the area reaches, and the phone's own drift starts that wide. Words about an old place go when a new position is given.
