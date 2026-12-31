@@ -52,7 +52,7 @@ export function SearchDetails({ incident }: { incident: Incident }) {
 
 function Panel({ label, children, bold = false }: { label: string; children: ReactNode; bold?: boolean }) {
   return (
-    <section aria-label={label} className={'rounded-2xl border bg-navy-900 p-3 ' + (bold ? 'border-white/30' : 'border-white/15')}>
+    <section aria-label={label} className={'rounded-2xl border bg-navy-900 p-3 [@media(max-height:760px)]:py-2 ' + (bold ? 'border-white/30' : 'border-white/15')}>
       {children}
     </section>
   )
@@ -148,7 +148,7 @@ function NextQuestion({ incident, about, saved, onSaved, onAsk, onGroup }: {
         <h3 className="text-base leading-snug font-semibold text-slate-50">{who}{question.question}</h3>
         <span className="tnum shrink-0 pt-0.5 text-xs text-slate-300">{known} of {facts.length}</span>
       </div>
-      {question.changes && <p className="mt-0.5 mb-2 text-xs leading-snug text-slate-300">{question.changes}</p>}
+      {question.changes && <p className="mt-0.5 mb-2 text-xs leading-snug text-slate-300 [@media(max-height:760px)]:mb-1.5">{question.changes}</p>}
       {!ours && !isAboutPeople(question) && <p className="mb-2 text-xs text-amber-200">Your answer goes to command. Command decides.</p>}
       {key === 'where' ? (
         ours ? (
@@ -180,7 +180,7 @@ function NextQuestion({ incident, about, saved, onSaved, onAsk, onGroup }: {
           onNotKnown={() => void answer({ ...about1, value: null })}
         />
       ) : (
-        <div className={'grid gap-1.5 ' + (options.length + (question.also || question.opens ? 1 : 0) === 2 ? 'grid-cols-2' : 'grid-cols-3')}>
+        <div className={'grid gap-1.5 [@media(max-height:760px)]:gap-y-1 ' + (options.length + (question.also || question.opens ? 1 : 0) === 2 ? 'grid-cols-2' : 'grid-cols-3')}>
           {question.opens && <AnswerButton onClick={() => onGroup(question.opens!)}>Answer</AnswerButton>}
           {options.filter((a) => a.value !== null).map((a) => (
             <AnswerButton key={a.label} onClick={() => press(a.value)}>{a.label}</AnswerButton>

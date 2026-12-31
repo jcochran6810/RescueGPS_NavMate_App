@@ -122,7 +122,7 @@ export function IncidentCard() {
 
   return (
     <>
-      <section aria-label="Search incident" className="rounded-2xl border border-white/15 bg-navy-900 px-3 py-2">
+      <section aria-label="Search incident" className="rounded-2xl border border-white/15 bg-navy-900 px-3 py-2 [@media(max-height:760px)]:py-1.5">
         <div className="flex items-center justify-between gap-2">
           <h3 className="min-w-0 text-base leading-snug font-semibold text-slate-50">{kindLabel(incident.incident_type) ?? incidentTypeLabel(incident.incident_type)}</h3>
           <span
