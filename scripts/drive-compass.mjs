@@ -20,10 +20,11 @@ const { chromium } = await import('playwright').catch(
 )
 import { DATABASE, keepLocal } from './keep-local.mjs'
 import { createServer } from 'node:http'
+import { fileURLToPath } from 'node:url'
 import { readFile, stat } from 'node:fs/promises'
 import { join, extname } from 'node:path'
 
-const DIST = '/home/user/RescueGPS_NavMate_App/dist'
+const DIST = fileURLToPath(new URL('../dist', import.meta.url))
 const TYPES = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css',
   '.json':'application/json', '.png':'image/png', '.svg':'image/svg+xml',
   '.webmanifest':'application/manifest+json' }
@@ -58,7 +59,7 @@ const browser = await chromium.launch({ args: ['--no-sandbox'] })
 const context = await browser.newContext({
   viewport: { width: 390, height: 844 },
   serviceWorkers: 'block',
-  permissions: ['geolocation'],
+  permissions: ['geolocation', 'accelerometer', 'gyroscope', 'magnetometer'],
   geolocation: { latitude: HERE.lat, longitude: HERE.lon, accuracy: 5 },
 })
 await keepLocal(context)
