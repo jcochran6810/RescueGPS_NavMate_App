@@ -464,7 +464,7 @@ await part(async () => {
 
 // A place in words, and then a position: the words were about the place before.
 await part(async () => {
-  const { page, context, go, sent, picture } = await open({ width: 390, height: 844 }, { more: (db) => { db.incidents[0].details = { areaDescription: 'north jetty', positionKnown: true } } })
+  const { page, context, go, sent } = await open({ width: 390, height: 844 }, { more: (db) => { db.incidents[0].details = { areaDescription: 'north jetty', positionKnown: true } } })
   await go('Search datum')
   const update = page.getByRole('button', { name: 'Update LKP' })
   await update.click()
@@ -492,7 +492,7 @@ await part(async () => {
   await typed.getByRole('radio', { name: 'N', exact: true }).click()
   await typed.getByRole('radio', { name: 'W', exact: true }).click()
   ok('it says that the old words do not go along', (await typed.getByText(/"north jetty" were said before this position/).count()) === 1)
-  await picture('old-words')
+  await two.picture('old-words')
   await typed.getByRole('button', { name: 'Use this place' }).click()
   await two.page.waitForTimeout(500)
   ok('and they do not', (await start.getByText(/29\u00b0 30\.000' N/).count()) === 1 && (await start.getByText(/north jetty/).count()) === 0)
