@@ -15,9 +15,10 @@ const isExercise = (i: Pick<Incident, 'incident_name'>) => /^\s*exercise\b/i.tes
 
 /** How far from its position the thing can be: the circle, or from the middle of an area (an older search) to its corner. Null: nobody said, or it is about another position. */
 function reachNm(i: Incident): number | null {
-  const circle = saidForDatum(i).errorNM
+  const said = moreOf(i) ? i : { ...i, more: { details: i.around ?? {} } }
+  const circle = saidForDatum(said).errorNM
   if (circle) return circle
-  const { areaBounds } = (moreOf(i)?.details ?? {}) as { areaBounds?: unknown }
+  const { areaBounds } = (moreOf(said)?.details ?? {}) as { areaBounds?: unknown }
   const box = wholeBox(areaBounds)
   return box && areaStillHolds({ lkpLat: i.lkp_lat, lkpLng: i.lkp_lng, areaBounds }) ? haversineNM(box.south, box.west, box.north, box.east) / 2 : null
 }

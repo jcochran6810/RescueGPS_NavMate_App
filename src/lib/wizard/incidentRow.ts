@@ -42,6 +42,16 @@ export function withMore(row: Row): Incident {
   return { ...own, more: { ...pick(row, COLUMNS), details: pick(row, DETAILS) } } as unknown as Incident
 }
 
+/** The two answers the list of searches carries: how far from its position the thing can be. */
+const AROUND = ['positionRadiusNm', 'areaBounds']
+export const AROUND_COLUMNS = AROUND.map((k) => `details->${k}`).join(', ')
+
+/** A row of the list, with those two under `around`. */
+export function withAround(row: Row): Incident {
+  const own = Object.fromEntries(Object.entries(row).filter(([k]) => !AROUND.includes(k)))
+  return { ...own, around: pick(row, AROUND) } as unknown as Incident
+}
+
 /** `more` of a search started here, until it has been read back. */
 export const moreOf = (i: AnsweredFields): Row | undefined => {
   const w = i.wizard_row

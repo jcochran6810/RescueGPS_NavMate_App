@@ -282,6 +282,8 @@ export interface Incident {
   wizard_row?: Record<string, unknown> | null
   /** Every other answer about the search (lib/wizard/incidentRow). Not there: this phone has not read them. */
   more?: Record<string, unknown>
+  /** The circle or area around the position, as the list carries it for a search whose answers were not read. */
+  around?: Record<string, unknown>
 }
 
 /** Fields the client supplies when opening an incident. */

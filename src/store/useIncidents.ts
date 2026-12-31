@@ -18,7 +18,7 @@ import {
   normalizeIncident,
   type CloseChoice,
 } from '@/lib/incident'
-import { ANSWER_COLUMNS, mergeDetails, splitPatch, withMore, withPatch } from '@/lib/wizard/incidentRow'
+import { ANSWER_COLUMNS, AROUND_COLUMNS, mergeDetails, splitPatch, withAround, withMore, withPatch } from '@/lib/wizard/incidentRow'
 import type { Patch } from '@/lib/wizard/answers'
 import type {
   Incident,
@@ -248,6 +248,9 @@ const onSearch = new Map<string, Promise<boolean>>()
  */
 const INCIDENT_COLUMNS =
   'id, client_id, team_id, incident_number, incident_type, incident_name, urgency_level, status, lkp_lat, lkp_lng, lkp_time, lkp_source, incident_time, time_last_alive, summary, outcome, outcome_time, ended_at, created_by, current_ic_id, created_at, updated_at' as const
+
+/** The list: with how far around its position each search is, so that a similar one can be told (lib/wizard/similar). */
+const LISTED = `${INCIDENT_COLUMNS}, ${AROUND_COLUMNS}`
 
 /** One search, with everything that was answered about it (lib/wizard/incidentRow). */
 const ONE_INCIDENT = `${INCIDENT_COLUMNS}, ${ANSWER_COLUMNS}`
@@ -547,7 +550,7 @@ export const useIncidents = create<IncidentState>()(
             const seqBefore = flushSeq
             const { data, error } = await supabase
               .from('incidents')
-              .select(INCIDENT_COLUMNS)
+              .select(LISTED)
               .or(scope)
               .not('client_id', 'is', null)
               .order('created_at', { ascending: false })
@@ -556,8 +559,8 @@ export const useIncidents = create<IncidentState>()(
             // contract's vocabulary, whatever wrote them. A command incident
             // this crew opened at a desk is not a field search: it reaches
             // the field app by being joined, like any other.
-            let rows = ((data ?? []) as Incident[])
-              .map(normalizeIncident)
+            let rows = ((data ?? []) as unknown as Record<string, unknown>[])
+              .map((r) => normalizeIncident(withAround(r)))
               .filter(isFieldCreated)
 
             /*
@@ -571,11 +574,11 @@ export const useIncidents = create<IncidentState>()(
             if (current && !rows.some((r) => r.id === current)) {
               const joined = await supabase
                 .from('incidents')
-                .select(INCIDENT_COLUMNS)
+                .select(LISTED)
                 .eq('id', current)
                 .maybeSingle()
               if (joined.data) {
-                rows = [normalizeIncident(joined.data as Incident), ...rows]
+                rows = [normalizeIncident(withAround(joined.data as unknown as Record<string, unknown>)), ...rows]
               } else if (!joined.error) {
                 tellGone(current)
               } else {

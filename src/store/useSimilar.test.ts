@@ -49,7 +49,12 @@ function database(a: Asked): Reply | undefined {
   const or = q.get('or') ?? ''
   const teams = /team_id\.in\.\(([^)]*)\)/.exec(or)?.[1].split(',') ?? []
   const who = /created_by\.eq\.([^,)]*)/.exec(or)?.[1]
-  return { status: 200, body: rows.filter((r) => (!or || r.created_by === who || teams.includes(String(r.team_id))) && r.client_id !== null) }
+  const listed = (r: Row) => {
+    const own = Object.fromEntries(Object.entries(r).filter(([k]) => k !== 'details'))
+    for (const [, key] of (q.get('select') ?? '').matchAll(/details->(\w+)/g)) own[key] = (r.details as Row | undefined)?.[key] ?? null
+    return own
+  }
+  return { status: 200, body: rows.filter((r) => (!or || r.created_by === who || teams.includes(String(r.team_id))) && r.client_id !== null).map(listed) }
 }
 
 const draft = () => setWhen(setPlace(pickKind(emptyStart(MINE, 'b0000000-0000-4000-8000-000000000001'), 'missing_person_piw'), { lat: 29.35, lon: -94.75 }, { way: 'gps', accuracyM: 8 }), 'minus_10', Date.now())
@@ -89,6 +94,25 @@ describe('what a phone compares with', () => {
 
   it('not with a search of strangers, nor with one of command this crew has not joined', async () => {
     rows.push(row(1, { team_id: null }), row(2, { team_id: null, client_id: 'a-save-key' }))
+    await useIncidents.getState().load()
+    expect(found()).toBeNull()
+  })
+
+  it('a circle given for a search this phone never opened counts, and no other answer about it is read', async () => {
+    const circle = { positionKnown: false, positionRadiusNm: 10, areaBounds: { north: 29.7334, south: 29.4, east: -94.5585, west: -94.9415 } }
+    const said = { eyewitnessContact: 'not for this phone', activityDescription: 'not in the list' }
+    // Middle 13 nm away: only the 10 nm around it makes it one place.
+    rows.push(row(1, { lkp_lat: 29.5667, details: { ...circle, ...said } }))
+    await useIncidents.getState().load()
+    expect(found()).toMatchObject({ id: id(1), distanceNm: 13 })
+    expect(incident(id(1)).more).toBeUndefined()
+    expect(localStorage.getItem('navmate.incidents.v1')).toContain('positionRadiusNm')
+    expect(localStorage.getItem('navmate.incidents.v1')).not.toMatch(/not for this phone|not in the list/)
+    // The same middle without a circle, and one that was said about another position.
+    rows = [row(1, { lkp_lat: 29.5667 })]
+    await useIncidents.getState().load()
+    expect(found()).toBeNull()
+    rows = [row(1, { lkp_lat: 29.5667, details: { ...circle, areaBounds: { north: 28.7, south: 28.3, east: -94.5, west: -94.9 } } })]
     await useIncidents.getState().load()
     expect(found()).toBeNull()
   })
