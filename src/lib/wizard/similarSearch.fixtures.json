@@ -41,7 +41,7 @@
     "openedMinutesAgo": 4,
     "hasPlace": true,
     "more": 0,
-    "line": "A search for a person in the water was opened 4 min ago, 1.2 nm from here."
+    "line": "A search for a person in the water was opened 4 min ago, 1.2 nm from yours."
    }
   },
   {
@@ -135,7 +135,7 @@
     "openedMinutesAgo": 30,
     "hasPlace": true,
     "more": 0,
-    "line": "A search for a missing or overdue boat was opened 30 min ago, 3.0 nm from here."
+    "line": "A search for a missing or overdue boat was opened 30 min ago, 3.0 nm from yours."
    }
   },
   {
@@ -176,7 +176,7 @@
     "openedMinutesAgo": 0,
     "hasPlace": true,
     "more": 0,
-    "line": "A search about an empty boat was opened just now, 3.0 nm from here."
+    "line": "A search about an empty boat was opened just now, 3.0 nm from yours."
    }
   },
   {
@@ -217,7 +217,7 @@
     "openedMinutesAgo": 125,
     "hasPlace": true,
     "more": 0,
-    "line": "A search about an empty boat was opened 2 h 5 min ago, 3.0 nm from here."
+    "line": "A search about an empty boat was opened 2 h 5 min ago, 3.0 nm from yours."
    }
   },
   {
@@ -258,7 +258,7 @@
     "openedMinutesAgo": 60,
     "hasPlace": true,
     "more": 0,
-    "line": "A search about debris or gear was opened 1 h ago, 3.0 nm from here."
+    "line": "A search about debris or gear was opened 1 h ago, 3.0 nm from yours."
    }
   },
   {
@@ -299,7 +299,7 @@
     "openedMinutesAgo": 9,
     "hasPlace": true,
     "more": 0,
-    "line": "A search for a person in the water was opened 9 min ago, 3.0 nm from here."
+    "line": "A search for a person in the water was opened 9 min ago, 3.0 nm from yours."
    }
   },
   {
@@ -340,7 +340,7 @@
     "openedMinutesAgo": 9,
     "hasPlace": true,
     "more": 0,
-    "line": "Another search was opened 9 min ago, 3.0 nm from here."
+    "line": "Another search was opened 9 min ago, 3.0 nm from yours."
    }
   },
   {
@@ -422,7 +422,7 @@
     "openedMinutesAgo": 4,
     "hasPlace": true,
     "more": 0,
-    "line": "A search for a person in the water was opened 4 min ago, 4.8 nm from here."
+    "line": "A search for a person in the water was opened 4 min ago, 4.8 nm from yours."
    }
   },
   {
@@ -496,7 +496,7 @@
     "openedMinutesAgo": 4,
     "hasPlace": true,
     "more": 0,
-    "line": "A search for a person in the water was opened 4 min ago, 6.0 nm from here."
+    "line": "A search for a person in the water was opened 4 min ago, 6.0 nm from yours."
    }
   },
   {
@@ -603,7 +603,7 @@
     "openedMinutesAgo": 4,
     "hasPlace": true,
     "more": 0,
-    "line": "A search for a person in the water was opened 4 min ago, 2.4 nm from here."
+    "line": "A search for a person in the water was opened 4 min ago, 2.4 nm from yours."
    }
   },
   {
@@ -1162,7 +1162,7 @@
     "openedMinutesAgo": 20,
     "hasPlace": true,
     "more": 0,
-    "line": "A search for a person in the water was opened 20 min ago, 3.0 nm from here."
+    "line": "A search for a person in the water was opened 20 min ago, 3.0 nm from yours."
    }
   },
   {
@@ -1239,7 +1239,7 @@
     "openedMinutesAgo": 40,
     "hasPlace": true,
     "more": 2,
-    "line": "A search about an empty boat was opened 40 min ago, 1.2 nm from here. 2 more could be the same one."
+    "line": "A search about an empty boat was opened 40 min ago, 1.2 nm from yours. 2 more could be the same one."
    }
   },
   {
@@ -1292,7 +1292,7 @@
     "openedMinutesAgo": 5,
     "hasPlace": true,
     "more": 1,
-    "line": "A search for a person in the water was opened 5 min ago, 1.2 nm from here. 1 more could be the same one."
+    "line": "A search for a person in the water was opened 5 min ago, 1.2 nm from yours. 1 more could be the same one."
    }
   },
   {
@@ -1468,7 +1468,7 @@
     "openedMinutesAgo": 6,
     "hasPlace": true,
     "more": 0,
-    "line": "A search for a person in the water was opened 6 min ago, 1.2 nm from here."
+    "line": "A search for a person in the water was opened 6 min ago, 1.2 nm from yours."
    }
   },
   {
@@ -1509,7 +1509,7 @@
     "openedMinutesAgo": 2,
     "hasPlace": true,
     "more": 0,
-    "line": "A search for a person in the water was opened 2 min ago, 1.2 nm from here."
+    "line": "A search for a person in the water was opened 2 min ago, 1.2 nm from yours."
    }
   },
   {
@@ -1585,7 +1585,7 @@
     "openedMinutesAgo": 17,
     "hasPlace": true,
     "more": 0,
-    "line": "A search for a person in the water was opened 17 min ago, 1.2 nm from here."
+    "line": "A search for a person in the water was opened 17 min ago, 1.2 nm from yours."
    }
   },
   {

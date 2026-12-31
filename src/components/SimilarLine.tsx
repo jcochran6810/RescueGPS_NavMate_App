@@ -3,7 +3,7 @@ import { similarLine, type SimilarFound } from '@/lib/wizard/similarSearch.js'
 import { openSimilar, useSimilar } from '@/store/useSimilar'
 
 /**
- * "A search for a person in the water was opened 4 min ago, 1.2 nm from here":
+ * "A search for a person in the water was opened 4 min ago, 1.2 nm from yours":
  * one line with two answers, on the start screen and on an open search. It
  * stops nobody. Whoever shows it holds back a press that was meant for what was
  * there before (hooks/useSettled). `mine`: the search it is said on. `open`: that one runs already.

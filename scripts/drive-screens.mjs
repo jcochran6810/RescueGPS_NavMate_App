@@ -432,7 +432,7 @@ await part(async () => {
   world.incidents.push(other)
   await line.waitFor({ timeout: 25_000 })
   const words = (await line.innerText()).replace(/\n+/g, ' ')
-  ok('a teammate\'s search is said while the screen is open', /^A search for a missing or overdue boat was opened 4 min ago, 1\.2 nm from here\. Open that one This is another one$/.test(words), words)
+  ok('a teammate\'s search is said while the screen is open', /^A search for a missing or overdue boat was opened 4 min ago, 1\.2 nm from yours\. Open that one This is another one$/.test(words), words)
   const after = await button.boundingBox()
   ok('and Start is where it was, and can be pressed', after.y === before.y && after.height === before.height && (await button.isEnabled()))
   const over = await start.evaluate((d) => { const box = d.querySelector('[data-scroll]'); return box.scrollHeight - box.clientHeight })

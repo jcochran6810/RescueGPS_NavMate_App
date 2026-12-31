@@ -81,11 +81,11 @@ const WHAT = {
 };
 const agoWords = (min) => (min < 60 ? `${min} min` : min < 48 * 60 ? `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}` : `${Math.floor(min / 1440)} days`);
 
-/** "A search for a person in the water was opened 4 min ago, 1.2 nm from here." */
+/** "A search for a person in the water was opened 4 min ago, 1.2 nm from yours." */
 export function similarLine(found) {
   if (!found) return '';
   const min = found.openedMinutesAgo;
   const opened = min === null ? 'is open' : min === 0 ? 'was opened just now' : `was opened ${agoWords(min)} ago`;
-  const where = found.distanceNm === null ? '' : found.distanceNm === 0 ? ', at the same place' : `, ${found.distanceNm.toFixed(1)} nm from here`;
+  const where = found.distanceNm === null ? '' : found.distanceNm === 0 ? ', at the same place' : `, ${found.distanceNm.toFixed(1)} nm from yours`;
   return `${WHAT[found.type] || 'Another search'} ${opened}${where}.${found.hasPlace ? '' : ' It has no place on the map yet.'}${found.more ? ` ${found.more} more could be the same one.` : ''}`;
 }

@@ -43,7 +43,7 @@ describe('what this phone compares', () => {
   const draft = () => setPlace(pickKind(emptyStart('mine', 'p'), 'missing_person_piw'), { lat: 29.34, lon: -94.72 }, { way: 'gps', accuracyM: 8 })
 
   it('a search and the one somebody is starting', () => {
-    expect(similarLine(similarSearch(draftAsCompared(draft()), [asCompared(incident())], NOW))).toBe('A search for a person in the water was opened 4 min ago, 1.2 nm from here.')
+    expect(similarLine(similarSearch(draftAsCompared(draft()), [asCompared(incident())], NOW))).toBe('A search for a person in the water was opened 4 min ago, 1.2 nm from yours.')
     // The one these very answers became, sent before the phone heard back.
     expect(similarSearch(draftAsCompared(draft()), [asCompared(incident({ id: 'mine', client_id: 'mine' }))], NOW)).toBeNull()
   })

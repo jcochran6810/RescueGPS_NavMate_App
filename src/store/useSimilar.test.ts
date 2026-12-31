@@ -216,7 +216,7 @@ describe('after Start', () => {
     const news = useAlerts.getState().list
     expect(news).toHaveLength(1)
     expect(news[0]).toMatchObject({ title: 'Could be the same search', section: 'incident' })
-    expect(news[0].body).toMatch(/^A search for a person in the water was opened 4 min ago, 1\.2 nm from here\. 1 more/)
+    expect(news[0].body).toMatch(/^A search for a person in the water was opened 4 min ago, 1\.2 nm from yours\. 1 more/)
   })
 
   it('on a search command has stopped nothing is said', async () => {

@@ -26,7 +26,7 @@ const on = (cache: Incident[], current: string | null = null) => useIncidents.se
 const starting = (d: StartDraft | null, showing = true) => useStartDraft.setState({ showing, drafts: d ? { [ME]: d } : {} })
 const kind = () => pickKind(emptyStart('mine', 'p'), 'missing_vessel')
 const ready = () => setTime(setPlace(kind(), { lat: 29.35, lon: -94.75 }, { way: 'typed' }), Date.now() - 600_000, false)
-const LINE = 'A search for a person in the water was opened 4 min ago, 1.2 nm from here.'
+const LINE = 'A search for a person in the water was opened 4 min ago, 1.2 nm from yours.'
 
 beforeEach(() => {
   useAuth.setState({ user: { id: ME }, session: null, ready: true } as never)
@@ -65,7 +65,7 @@ describe('on the open search', () => {
     on([mine, other], 'mine')
     expect(words(IncidentCard)).toMatch(new RegExp(`INC-mine.*${LINE.replace(/\./g, '\\.')} Open that one This is another one.*What kind of boat\\?`))
     on([mine, other], 'a')
-    expect(words(IncidentCard)).toContain('A search for a missing or overdue boat was opened 1 min ago, 1.2 nm from here. Open that one')
+    expect(words(IncidentCard)).toContain('A search for a missing or overdue boat was opened 1 min ago, 1.2 nm from yours. Open that one')
     const old = [search('mine', { created_at: ago(30) }), search('a', { created_at: ago(40) })]
     on(old, 'mine')
     expect(words(IncidentCard)).not.toContain('Open that one')
