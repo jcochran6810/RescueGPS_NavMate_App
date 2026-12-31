@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  survivalEstimate, formatSurvivalMinutes, formatSurvivalRange, jacketColumns, jacketCounts, jacketOf, pfdOf, timeLeftText, cToF, fToC,
+  survivalEstimate, handsFailSoon, formatSurvivalMinutes, formatSurvivalRange, jacketColumns, jacketCounts, jacketOf, pfdOf, timeLeftText, cToF, fToC,
   type JacketCode,
 } from './survival'
 
@@ -14,11 +14,13 @@ describe('survivalEstimate', () => {
     expect(r.remainingMinutes).toBe(360)
   })
 
-  it('a life jacket of a known type stretches survival, none halves it and cuts functional time', () => {
+  it('a life jacket of a known type stretches survival; without one the short end comes sooner, never the published long end', () => {
     const yes = survivalEstimate({ waterTempC: 13, elapsedMinutes: 0, jacket: 'type_ii' })
     const no = survivalEstimate({ waterTempC: 13, elapsedMinutes: 0, jacket: 'none' })
     expect(yes.survivalMax).toBe(Math.round(360 * 1.2))
-    expect(no.survivalMax).toBe(180)
+    // It was 180: our own estimate made a published time run out sooner.
+    expect(no.survivalMax).toBe(360)
+    expect(no.survivalMin).toBe(30)
     expect(no.functionalMax).toBe(Math.round(120 * 0.55))
     // Worn, type not known: no figure of its own, so nothing is added.
     expect(survivalEstimate({ waterTempC: 13, elapsedMinutes: 0, jacket: 'worn' }).survivalMax).toBe(360)
@@ -40,7 +42,20 @@ describe('survivalEstimate', () => {
     expect(r.phase).toBe('hypothermia')
     expect(r.primaryThreat).toBe('exposure')
     expect(r.window).toBe('no_limit')
-    expect(formatSurvivalRange(r.survivalMin, r.survivalMax)).toBe('no practical limit')
+    // Not "no practical limit": the cold sets none, drowning and thirst do.
+    expect(formatSurvivalRange(r.survivalMin, r.survivalMax)).toBe('not set by the cold')
+    expect(r.phaseLabel).toContain('Drowning, tiredness and thirst do')
+  })
+
+  it('70 to 80 °F: exhausted or unconscious after 2 to 12 hours, as the Coast Guard page prints it', () => {
+    // It was 3 to 12, which is NOAA's Coast Pilot. The lower figure is used.
+    const r = survivalEstimate({ waterTempC: fToC(75), elapsedMinutes: 0, jacket: 'unknown' })
+    expect([r.functionalMin, r.functionalMax]).toEqual([120, 720])
+    expect([r.survivalMin, r.survivalMax]).toEqual([180, Number.POSITIVE_INFINITY])
+  })
+
+  it('arms and hands fail within minutes up to 12 °C, and no claim is made above it', () => {
+    expect([fToC(41), 12, 12.1, 15].map((c) => handsFailSoon(cToF(c)))).toEqual([true, true, false, false])
   })
 
   it('drowning outranks hypothermia early and whenever there is no PFD in cold water', () => {
@@ -66,12 +81,22 @@ describe('the time left, in words', () => {
   it('counts to the long end of the window, and never below zero', () => {
     // 55 °F: 1 to 6 h. Two hours in, up to four more.
     expect(words(fToC(55), 120)).toBe('Up to 4 h left')
-    expect(words(fToC(55), 400)).toBe('Past the window')
+    expect(words(fToC(55), 400)).toBe('Past the published table. People have lived longer: keep searching')
+  })
+  it('never says there is no limit without what that rests on, and never that a search is over', () => {
+    for (const f of [75, 82]) {
+      expect(words(fToC(f), 240)).toBe('No set limit while they are awake and their face is out of the water')
+    }
+    for (const f of [30, 45, 55, 65, 75, 85]) {
+      for (const min of [1, 60, 300, 3000, 30000]) {
+        const e = survivalEstimate({ waterTempC: fToC(f), elapsedMinutes: min, jacket: 'none' })
+        if (e.window === 'past') expect(timeLeftText(e, min) + e.phaseLabel).toMatch(/keep searching.*not the end of a search/)
+      }
+    }
   })
   it('70 to 80 °F is "3 hours or more": there is no long end to count to', () => {
     // The table reads "3 hours to indefinite". It used to be counted as 72 h.
     expect(words(fToC(75), 120)).toBe('At least 1 h more')
-    expect(words(fToC(75), 240)).toBe('No set limit')
     const r = survivalEstimate({ waterTempC: fToC(75), elapsedMinutes: 0, jacket: 'unknown' })
     expect(formatSurvivalRange(r.survivalMin, r.survivalMax)).toBe('3 h or more')
   })
@@ -98,9 +123,9 @@ describe('the life jacket answer', () => {
     expect(jacketOf(row)).toBe(code)
   })
   it('only a known type, or none at all, changes the times', () => {
-    const base = survivalEstimate({ waterTempC: 13, elapsedMinutes: 0, jacket: 'unknown' }).survivalMax
+    const base = survivalEstimate({ waterTempC: 13, elapsedMinutes: 0, jacket: 'unknown' }).survivalMin
     for (const j of ['unknown', 'worn', 'none', 'type_i', 'type_iv'] as const) {
-      expect(jacketCounts(j)).toBe(survivalEstimate({ waterTempC: 13, elapsedMinutes: 0, jacket: j }).survivalMax !== base)
+      expect(jacketCounts(j)).toBe(survivalEstimate({ waterTempC: 13, elapsedMinutes: 0, jacket: j }).survivalMin !== base)
     }
     expect([jacketCounts('worn'), jacketCounts('none')]).toEqual([false, true])
   })
@@ -117,7 +142,7 @@ describe('formatSurvivalMinutes', () => {
     expect(formatSurvivalMinutes(150)).toBe('2.5 h')
     expect(formatSurvivalMinutes(600)).toBe('10 h')
     expect(formatSurvivalMinutes(59.9)).toBe('1 h')
-    expect(formatSurvivalMinutes(Number.POSITIVE_INFINITY)).toBe('no practical limit')
+    expect(formatSurvivalMinutes(Number.POSITIVE_INFINITY)).toBe('not set by the cold')
   })
 })
 

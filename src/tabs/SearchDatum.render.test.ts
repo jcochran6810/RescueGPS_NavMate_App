@@ -516,10 +516,13 @@ describe('one survival clock', () => {
     expect(patternScreen()).toContain('Up to 4 h left')
     expect(strip()).toContain('life jacket not known')
     useVictims.setState({ people: { inc: [{ id: 'v', incident_id: 'inc', created_at: iso(NOW), has_life_jacket: false, life_jacket_type: 'none', status: 'missing' }] } } as never)
-    // Confirmed none: half the window, 3 h, so one is left.
-    expect(strip()).toContain('up to 1 h left')
+    // Confirmed none: the published 6 h stay (it used to say 1 h left, by our
+    // own figure), and drowning is what is said to come first.
+    expect(strip()).toContain('up to 4 h left')
     expect(strip()).toContain('no life jacket')
-    expect(patternScreen()).toContain('Up to 1 h left')
+    expect(strip()).toContain('They can drown long before that')
+    expect(patternScreen()).toContain('30 min to 6 h')
+    expect(patternScreen()).toContain('With no life jacket they can drown long before the cold kills')
   })
 
   it('says that an immersion suit is not counted, on the strip and on the card', () => {
@@ -537,8 +540,8 @@ describe('one survival clock', () => {
   it('an answer given on the card reaches the strip', () => {
     put(warm())
     useSearchPlan.getState().setJacket(null, 'no')
-    expect(strip()).toContain('up to 1 h left')
-    expect(patternScreen()).toContain('Up to 1 h left')
+    expect(strip()).toContain('They can drown long before that')
+    expect(patternScreen()).toContain('30 min to 6 h')
   })
 
   it('without a water temperature of their own it runs on command\'s, and says so', () => {
@@ -608,8 +611,27 @@ describe('one survival clock', () => {
 
   it('75 °F water is "3 h or more", not a countdown from 72 hours', () => {
     put([lkp(L.lat, L.lon, NOW - 4 * H, NOW - 4 * H), conditions(NOW - H, { water_temp_c: 23.8889 })])
-    expect(strip()).toContain('no set limit')
+    expect(strip()).toContain('no set limit while they are awake and their face is out of the water')
     expect(patternScreen()).toContain('3 h or more')
+    expect(patternScreen()).toContain('2 h to 12 h')
+    expect(patternScreen()).toMatch(/searching for longer than 24 hours should be considered \(IMO MSC.1\/Circ.1594\)/)
+  })
+
+  it('names its table, says what the times rest on, and past the table says to keep searching', () => {
+    put(warm())
+    const card = patternScreen()
+    expect(card).toContain('How hypothermia affects most adults')
+    expect(card).toContain('General guidance for most adults, never a reason to stop')
+    expect(card).toContain('These times hold only while they are awake and their face is out of the water')
+    expect(card).toContain('Exhausted or unconscious')
+    expect(card).not.toContain('Can help themselves')
+    // 55 °F is over 12 °C: nothing is said about hands and arms. 50 °F is not.
+    expect(card).not.toContain('arms and hands can fail')
+    put([lkp(L.lat, L.lon, NOW - 2 * H, NOW - 2 * H), conditions(NOW - H, { water_temp_c: 10 })])
+    expect(patternScreen()).toContain('arms and hands can fail in 10 to 20 minutes')
+    put([lkp(L.lat, L.lon, NOW - 9 * H, NOW - 9 * H), conditions(NOW - H, { water_temp_c: 12.7778 })])
+    expect(strip()).toContain('Past the published table. People have lived longer: keep searching')
+    expect(patternScreen()).toContain('Its end is not the end of a search')
   })
 })
 

@@ -91,7 +91,7 @@ await page.waitForTimeout(700)
  * from — a banner that only appeared beside its own inputs would pass a
  * sloppier check and be useless.
  */
-const banner = () => page.getByRole('status').filter({ hasText: /Survival: |Past the survival window/ })
+const banner = () => page.getByRole('status').filter({ hasText: /Survival: |Past the published table/ })
 await openTab(/^Home\b/)
 ok('the survival clock is on a page that is not the one it was typed on',
    await banner().count() > 0,

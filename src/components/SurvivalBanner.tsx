@@ -45,8 +45,11 @@ export function SurvivalBanner() {
     >
       <div className="mx-auto flex max-w-3xl items-center justify-between gap-2">
         <span className="font-semibold">
-          {past ? 'Past the survival window. Keep searching' : `Survival: ${s.left.toLowerCase()}`}
+          {past ? s.left : `Survival: ${s.left.toLowerCase()}`}
           {s.who && <span className="block text-[11px] font-normal">For {s.who}</span>}
+          {s.jacket === 'none' && !past && (
+            <span className="block text-[11px] font-normal">They can drown long before that</span>
+          )}
           {s.suit && <span className="block text-[11px] font-normal">Immersion suit not counted: likely longer</span>}
         </span>
         <span className="tnum shrink-0 text-right text-[11px] opacity-80">
