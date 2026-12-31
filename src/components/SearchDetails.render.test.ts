@@ -88,6 +88,12 @@ describe('the open search', () => {
     expect(text).toMatch(/Sent to command: Not known, You, .*Command decides\./)
   })
 
+  it('a place that was changed without an answer: the last answer is said, and not as something newer', () => {
+    const text = shown(on(incident({ lkp_lat: 29.5 }), [person()], [entry('1', 'where', { lat: 29.35, lng: -94.75, radiusNm: null, exact: true, words: 'north jetty' }, {}, 9)]))
+    expect(text).toMatch(/Last seen at : 29\u00b0 30\.000' N 94\u00b0 45\.000' W Entered earlier Last answer given: 29\u00b0 21\.000' N .*, exact\. north jetty, Command, /)
+    expect(text).not.toContain('since:')
+  })
+
   describe('how many people, on a search command runs', () => {
     const mine = { proposal: true, by: { id: ME, label: 'Me' } }
     const joined = (peopleCount?: string) => incident({ created_by: BOSS, more: { details: { ...(peopleCount ? { peopleCount } : {}) } } })

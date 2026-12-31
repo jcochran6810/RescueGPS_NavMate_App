@@ -237,7 +237,8 @@ function Line({ s, incident, about, sent, onAsk }: { s: AnswerState; incident: I
             {hidden ? `${last ? `${saidWords(last, now, me)}. ` : ''}${NOT_ON_PHONES}` : s.state === 'not_asked' ? '' : s.state === 'not_known' && !s.at ? '' : saidWords(s, now, me, about.whoRead)}
           </span>
           {s.two && <span className="block text-xs text-amber-200">Two answers. The other: {said(s.two)}, {saidWords(s.two, now, me)}</span>}
-          {s.differs && !hidden && <span className="block text-xs text-amber-200">Said since: {said(s.differs)}, {saidWords(s.differs, now, me)}</span>}
+          {/* Not "since": a position from the LKP card is newer than the answer, and has no entry. */}
+          {s.differs && !hidden && <span className="block text-xs text-amber-200">Last answer given: {said(s.differs)}, {saidWords(s.differs, now, me)}</span>}
           {sent && !hidden && <span className="block text-xs text-amber-200">Sent to command: {said(sent)}, {saidWords(sent, now, me)}. {whatNow(about, sent)}</span>}
         </span>
         <span aria-hidden className="shrink-0 rounded-lg border border-white/25 px-3 py-2 text-xs font-semibold text-slate-100">
