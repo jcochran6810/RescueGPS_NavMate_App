@@ -13,7 +13,9 @@ import type { Incident, IncidentOutcome, SarRecord, CluePayload, DriftMarkerPayl
 import { driftStartsAt, notRecorded } from './sar'
 import { enteredAtMs, latestConditions, searchLkp, type SearchLkp } from './searchDatum'
 import { NM_TO_KM } from './geo'
-import { moreOf } from './wizard/incidentRow'
+import type { Entry } from './wizard/answerStates.js'
+import { wordsForPlace } from './wizard/answers'
+import { forgetPlace, moreOf, withPatch } from './wizard/incidentRow'
 
 /**
  * The incident types a field unit picks between — RescueGPS's own field
@@ -342,6 +344,17 @@ export interface HandoffInput {
   lkp?: SearchLkp | null
 }
 
+/** The other answers. What was said about a place goes along only with that place. */
+function answersFor(incident: Incident, lkp: { lat: number; lon: number } | null, entries: NonNullable<HandoffInput['entries']>): Record<string, unknown> {
+  const more = moreOf(incident)
+  if (!more) return {}
+  const row = { lat: incident.lkp_lat, lng: incident.lkp_lng }
+  const details = (more.details ?? {}) as Record<string, unknown>
+  const words = wordsForPlace(String(details.areaDescription ?? ''), row, entries as Entry[])
+  const here = withPatch({ ...incident, more }, { ...(lkp ? forgetPlace(incident, { lat: lkp.lat, lng: lkp.lon }) : {}), ...(words ? {} : { 'details.areaDescription': null }) })
+  return here.more ?? {}
+}
+
 /**
  * Everything RescueGPS needs to adopt this search, keyed by its own tables:
  * the `incidents` insert payload (the exact shape its field-activation
@@ -353,12 +366,11 @@ export interface HandoffInput {
  */
 export function incidentHandoff(input: HandoffInput): string {
   const { incident, records } = input
-  const { details, ...columns } = moreOf(incident) ?? {}
-  const answers = { ...columns, ...(details ? { details } : {}) }
   const inIncident = records.filter((r) => r.incident_id === incident.id)
 
   const lkps = inIncident.filter((r) => r.kind === 'lkp')
   const lkp = input.lkp !== undefined ? input.lkp : searchLkp({ records: inIncident, incident }).lkp
+  const answers = answersFor(incident, lkp, input.entries ?? [])
   const conditions = latestConditions(inIncident)
   const { current } = conditions
   // Left out while the current in use already has it in (see EnvironmentPayload).

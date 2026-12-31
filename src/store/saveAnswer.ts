@@ -12,8 +12,8 @@ import { ADD_CONDITIONS, ADD_MEDICAL_NOTE, personName, type VictimRow } from '@/
 import { LKP_ERROR_NM } from '@/lib/sar'
 import type { Incident, LkpPayload } from '@/lib/types'
 import { answerDetails, fieldOf, fromState, type AnswerDetails, type AnswerState, type Entry, answerStates, sameAnswer } from '@/lib/wizard/answerStates.js'
-import { incidentAnswers, incidentPatch, personAnswers, personPatch, withAnswer, type Patch, type PlaceValue } from '@/lib/wizard/answers'
-import { answerRow, KEPT_AT_COMMAND } from '@/lib/wizard/incidentRow'
+import { incidentAnswers, incidentPatch, personAnswers, personPatch, withAnswer, wordsForPlace, type Patch, type PlaceValue } from '@/lib/wizard/answers'
+import { answerRow, KEPT_AT_COMMAND, moreOf } from '@/lib/wizard/incidentRow'
 import type { Answers } from '@/lib/wizard/rows'
 import { WIZARD_SCHEMA } from '@/lib/wizard/rows'
 import { entryWords } from '@/lib/wizard/words'
@@ -48,6 +48,8 @@ export interface SearchAnswers {
 export function answersAbout(incident: Incident, people: VictimRow[], entries: Entry[]): SearchAnswers {
   const row = answerRow(incident)
   const answers = incidentAnswers(row ?? (incident as unknown as Record<string, unknown>), people)
+  const at = answers.lkpLat === '' ? { lat: null, lng: null } : { lat: Number(answers.lkpLat), lng: Number(answers.lkpLng) }
+  answers.areaDescription = wordsForPlace(String(answers.areaDescription), at, entries)
   return { answers, entries, states: answerStates(answers, entries), read: row !== null }
 }
 
@@ -107,6 +109,9 @@ export async function saveAnswer(incidentId: string, given: Given): Promise<Save
     const next = withAnswer(answers, field, value, about)
     if (field.kind === 'place') next.positionSource = given.positionSource ?? ''
     const patch = incidentPatch(answers, next)
+    // Words about another place still stand in the row (wordsForPlace): out with them.
+    const written = (moreOf(incident)?.details as Row | undefined)?.areaDescription
+    if (written && !answers.areaDescription) patch['details.areaDescription'] ??= null
     // Its own name for a phone fix, as everywhere in this app.
     if (patch.lkp_source === 'gps_device') patch.lkp_source = 'field_gps'
     // The name it got by itself says what is missing.

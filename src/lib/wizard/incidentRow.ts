@@ -11,7 +11,7 @@
  * the join password are not on the list: they stay at command.
  */
 import type { Incident } from '@/lib/types'
-import { DETAIL, type Patch } from './answers'
+import { DETAIL, samePoint, type Patch } from './answers'
 import { areaStillHolds, INCIDENT_DETAIL_KEYS } from './rows'
 
 type Row = Record<string, unknown>
@@ -85,6 +85,20 @@ export function withPatch(i: Incident, patch: Patch): Incident {
       details: pick(mergeDetails((more.details ?? {}) as Row, details ?? {}), DETAILS),
     },
   }
+}
+
+/** What is said about a position, and about no other. */
+const ABOUT_THE_PLACE = { columns: ['lkp_is_exact', 'lkp_confidence'], details: ['positionKnown', 'positionRadiusNm', 'areaBounds', 'areaDescription', 'confidenceLevel', 'positionSource'] }
+
+/**
+ * What goes with a position that comes from somewhere else than an answer (the
+ * LKP card, a position logged before the search): everything that was said
+ * about the one before is taken out. It stays on the record. The same position
+ * again: nothing.
+ */
+export function forgetPlace(i: Pick<Incident, 'lkp_lat' | 'lkp_lng'>, to: { lat: number | null; lng: number | null }): Patch {
+  if (samePoint({ lat: i.lkp_lat, lng: i.lkp_lng }, to)) return {}
+  return Object.fromEntries([...ABOUT_THE_PLACE.columns, ...ABOUT_THE_PLACE.details.map((k) => DETAIL + k)].map((k) => [k, null]))
 }
 
 /** Kinds this app has a row of its own for in its drift table (lib/sar). Anything else stays "assumed". */

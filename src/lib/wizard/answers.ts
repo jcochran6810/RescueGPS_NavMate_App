@@ -12,7 +12,7 @@
 import { cmOf, inFeetAndPounds, kgOf } from '@/lib/bodySize'
 import { jacketOf, pfdOf } from '@/lib/survival'
 import { hasNote, type SideNote } from '@/lib/victim'
-import { clothingChoice, optionsOf, type AnswerState, type AnswerValue, type Field } from './answerStates.js'
+import { answersIn, clothingChoice, optionsOf, type AnswerState, type AnswerValue, type Entry, type Field } from './answerStates.js'
 import { areaStillHolds, INCIDENT_DETAIL_KEYS, wholeBox, toDbIncident, toDbVictim, WIZARD_SCHEMA as schema, wizardIncidentFromAnswers, type Answers } from './rows'
 
 export interface Option {
@@ -111,6 +111,25 @@ export function withPlace(a: Answers, p: PlaceValue | null): Answers {
   }
 }
 
+/** Within about a meter. */
+export const samePoint = (a: { lat: number | null; lng: number | null }, b: { lat: number | null; lng: number | null }): boolean =>
+  a.lat === null || b.lat === null || a.lng === null || b.lng === null
+    ? a.lat === b.lat && a.lng === b.lng
+    : Math.abs(a.lat - b.lat) < 1e-5 && Math.abs(a.lng - b.lng) < 1e-5
+
+/**
+ * The area in words, as long as it is about the position the search has now.
+ * Words that were said about another position, or before there was one, do not
+ * describe this one: they are still among the earlier answers. Words nobody is
+ * on record for stay.
+ */
+export function wordsForPlace(words: string, at: { lat: number | null; lng: number | null }, entries: readonly Entry[]): string {
+  if (!words || at.lat === null || at.lng === null) return words
+  const said = answersIn(entries as Entry[]).filter((a) => a.key === 'where' && !a.proposal && (a.value as PlaceValue | null)?.words?.trim() === words.trim())
+  const last = said.at(-1)?.value as PlaceValue | undefined
+  return !last || samePoint(last, at) ? words : ''
+}
+
 /* ---- One answer --------------------------------------------------------- */
 
 /** What a number can be. The same in RescueGPS. */
@@ -195,11 +214,12 @@ export function incidentPatch(before: Answers, after: Answers): Patch {
   for (const k of Object.keys(b)) if (!COLUMNS_NOT_HERE.includes(k) && !same(a[k], b[k])) patch[k] = b[k]
   for (const k of INCIDENT_DETAIL_KEYS) if (!same(da[k], db[k])) patch[DETAIL + k] = db[k] ?? null
   if (after.incidentName && after.incidentName !== before.incidentName) patch.incident_name = after.incidentName
-  // A position is its two halves, and what was said about how far off it is.
+  // A position is its two halves, and what was said about it: also when this
+  // phone never read what was said about the one before.
   const place = ['lkp_lat', 'lkp_lng', DETAIL + 'positionRadiusNm', DETAIL + 'areaBounds', DETAIL + 'areaDescription']
   if (place.some((k) => k in patch)) {
     Object.assign(patch, { lkp_lat: b.lkp_lat, lkp_lng: b.lkp_lng, lkp_is_exact: b.lkp_is_exact })
-    for (const k of ['positionKnown', 'positionRadiusNm', 'areaBounds']) patch[DETAIL + k] = db[k] ?? null
+    for (const k of ['positionKnown', 'positionRadiusNm', 'areaBounds', 'areaDescription']) patch[DETAIL + k] = db[k] ?? null
   }
   // A time at the place nobody knew stays not known: the time it happened is another answer.
   if (a.lkp_time === null && same(before.lkpTime, after.lkpTime)) {

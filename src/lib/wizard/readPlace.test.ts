@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readPlace } from './readPlace'
+import { onlyOldWords, readPlace } from './readPlace'
 
 /** Worked out by hand: 20.5 / 60 = 0.3416667; 42.6 / 60 = 0.71; 20.472 / 60 = 0.3412; 42.630 / 60 = 0.7105. */
 const NEAR = { lat: 29.3416667, lon: -94.71 }
@@ -60,5 +60,17 @@ describe('a position in pasted text', () => {
       expect(r.problem, text).toMatch(/Type (it|the right one) in the boxes/)
       expect(r.words, text).toBe(text)
     }
+  })
+})
+
+describe('words that stood in the box before the position', () => {
+  it('are old as long as nothing was added to them', () => {
+    expect(onlyOldWords('off the north jetty', 'off the north jetty')).toBe(true)
+    // Pasted behind them.
+    expect(onlyOldWords(readPlace('off the north jetty, 29 20.5 N 94 42.6 W').words, 'off the north jetty')).toBe(true)
+    expect(onlyOldWords(readPlace('off the north jetty near the red buoy 29 20.5 N 94 42.6 W').words, 'off the north jetty')).toBe(false)
+    expect(onlyOldWords('the fuel dock', 'off the north jetty')).toBe(false)
+    // Nothing stood there.
+    expect(onlyOldWords('', '')).toBe(false)
   })
 })

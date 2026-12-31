@@ -4,7 +4,10 @@
  * crew's records on it, because only they (or a team admin) may change them.
  */
 import { mayChange } from '@/lib/mayChange'
+import { incidentTimeAfter } from '@/lib/searchDatum'
 import type { Incident, LkpPayload, SarRecord } from '@/lib/types'
+import type { Patch } from '@/lib/wizard/answers'
+import { forgetPlace } from '@/lib/wizard/incidentRow'
 import { useSarRecords } from '@/store/useSarRecords'
 
 /** A previous search's records are older than this and stay out of it. */
@@ -35,6 +38,24 @@ function lkpSourceOf(lkp: SarRecord): string {
   // RescueGPS marks field-originated GPS fixes as field_gps; the other two
   // source names it takes as-is.
   return source === 'gps' ? 'field_gps' : source
+}
+
+/** What a new last known position changes on the crew's own search: the row command reads always has the newest one. */
+export function lkpPatch(
+  incident: Pick<Incident, 'lkp_lat' | 'lkp_lng' | 'incident_time'>,
+  lkp: { lat: number | null; lon: number | null; recorded_at: string; payload: LkpPayload },
+): Patch {
+  const { payload } = lkp
+  return {
+    lkp_lat: lkp.lat,
+    lkp_lng: lkp.lon,
+    lkp_time: lkp.recorded_at,
+    lkp_source: payload.source === 'gps' ? 'field_gps' : payload.source,
+    ...forgetPlace(incident, { lat: lkp.lat, lng: lkp.lon }),
+    ...(payload.last_seen_alive ? { time_last_alive: payload.last_seen_alive } : {}),
+    // Means "went into the water" on their side too.
+    incident_time: incidentTimeAfter(incident.incident_time, { recorded_at: lkp.recorded_at, time_in_water: payload.time_in_water }),
+  }
 }
 
 /**

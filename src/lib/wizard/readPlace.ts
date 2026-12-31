@@ -17,6 +17,15 @@ export interface PlaceRead {
   problem: string | null
 }
 
+const bare = (t: string) => t.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase()
+
+/**
+ * Is this nothing but the words of the answer before, which stood in the box
+ * when it opened? Then they were said about another place, and do not go along
+ * with a position given now.
+ */
+export const onlyOldWords = (said: string, before: string): boolean => bare(before) !== '' && bare(said) === bare(before)
+
 const DIGITS = String.raw`\d{1,3}`
 /** Between degrees, minutes and seconds. */
 const GAP = String.raw`(?:\s?[°:'-]\s?|\s)`

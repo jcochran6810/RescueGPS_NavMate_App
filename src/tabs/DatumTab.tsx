@@ -11,13 +11,13 @@ import { useGoTo } from '@/store/useGoTo'
 import type { TabId } from '@/lib/sections'
 import { NextStep, SearchSteps } from '@/components/SearchSteps'
 import { toast } from '@/store/useToast'
+import { lkpPatch } from '@/lib/adopt'
 import { lkpNoteForCommand } from '@/lib/incident'
 import { useSearchDatum, useSearchPicture, type SearchPicture } from '@/hooks/useSearchDatum'
 import { useSearchPlan } from '@/store/useSearchPlan'
 import {
   askAboutConditions,
   currentLkp,
-  incidentTimeAfter,
   lkpName,
   MARKER_NOTE,
   readConditions,
@@ -236,23 +236,7 @@ export function DatumTab({
                 useSearchPlan.getState().setLkpChoice(incident?.id ?? null, { use: undefined })
               }
               if (created && incident && ours) {
-                await useIncidents.getState().updateIncident(incident.id, {
-                  lkp_lat: input.lat,
-                  lkp_lng: input.lon,
-                  lkp_time: input.recorded_at,
-                  lkp_source:
-                    input.payload.source === 'gps'
-                      ? 'field_gps'
-                      : input.payload.source,
-                  ...(input.payload.last_seen_alive
-                    ? { time_last_alive: input.payload.last_seen_alive }
-                    : {}),
-                  // Means "went into the water" on their side too.
-                  incident_time: incidentTimeAfter(incident.incident_time, {
-                    recorded_at: input.recorded_at,
-                    time_in_water: input.payload.time_in_water,
-                  }),
-                })
+                await useIncidents.getState().updateIncident(incident.id, lkpPatch(incident, input))
               }
               toast(
                 created

@@ -7,7 +7,7 @@ import { SETTLE_MS } from '@/hooks/useSettled'
 import { formatPlace } from '@/lib/placeText'
 import { confirmFar } from '@/lib/positionCheck'
 import { localDateString } from '@/lib/wizard/answers'
-import { readPlace } from '@/lib/wizard/readPlace'
+import { onlyOldWords, readPlace } from '@/lib/wizard/readPlace'
 import { whenWords } from '@/lib/wizard/start'
 import { useCoordFormat } from '@/store/useCoordFormat'
 import { useIncidents } from '@/store/useIncidents'
@@ -118,6 +118,8 @@ export function TypedPlace({
   const format = useCoordFormat((s) => s.format)
   const [text, setText] = useState(start ? '' : startWords)
   const [pos, setPos] = useState<LatLon>(start ?? NOWHERE)
+  /** The words of the answer before, until they are taken out. Typed again they are new. */
+  const [before, setBefore] = useState(start ? '' : startWords)
   /** Something is in the boxes that is not a position yet. */
   const [half, setHalf] = useState(false)
   const read = useMemo(() => readPlace(text), [text])
@@ -125,6 +127,7 @@ export function TypedPlace({
 
   function type(next: string) {
     setText(next)
+    if (!next.includes(before)) setBefore('')
     const r = readPlace(next)
     if (r.place) {
       setPos(r.place)
@@ -136,6 +139,8 @@ export function TypedPlace({
   }
 
   const fromText = read.place !== null && read.place.lat === pos.lat && read.place.lon === pos.lon
+  const said = fromText ? read.words : text
+  const alone = whole && onlyOldWords(said, before)
   const wordsOnly = !whole && !half && read.words !== '' && !needsPlace
   const note = fromText
     ? `Read as ${formatPlace(pos, format)}. Check it against what you were given.`
@@ -159,7 +164,7 @@ export function TypedPlace({
           quiet={!whole}
           onClick={() => {
             if (!whole) onUse(null, text)
-            else if (confirmFar(pos, useTracker.getState().fix)) onUse(pos, fromText ? read.words : text)
+            else if (confirmFar(pos, useTracker.getState().fix)) onUse(pos, alone ? '' : said)
           }}
         >
           {whole ? 'Use this place' : half ? 'Finish the position' : wordsOnly ? 'Use these words only' : 'Type or paste a position'}
@@ -182,6 +187,11 @@ export function TypedPlace({
           className={'rounded-xl px-3 py-2 text-xs ' + (fromText ? 'bg-emerald-500/10 text-emerald-100' : 'bg-amber-500/10 text-amber-100')}
         >
           {note}
+        </p>
+      )}
+      {alone && (
+        <p role="status" className="rounded-xl bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
+          The words "{before.trim()}" were said before this position and do not go with it. If they still fit, take them out and type them again.
         </p>
       )}
       <span className="text-xs font-semibold text-slate-300">Or fill in the boxes</span>

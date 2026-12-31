@@ -9,9 +9,12 @@ vi.mock('@/lib/supabase', async () => (await import('@/test/fakeServer')).supaba
 
 import { ME, server, type Asked, type Reply } from '@/test/fakeServer'
 import { countStates } from '@/lib/wizard/answerStates.js'
-import { emptyStart, pickKind, setPlace, setWhen, type StartDraft } from '@/lib/wizard/start'
+import { emptyStart, pickKind, setPlace, setRadius, setWhen, setWords, type StartDraft } from '@/lib/wizard/start'
+import { lkpPatch } from '@/lib/adopt'
+import { incidentHandoff } from '@/lib/incident'
 import { flushAll } from '@/lib/syncAll'
-import type { Incident } from '@/lib/types'
+import type { Incident, LkpPayload } from '@/lib/types'
+import { valueWords } from '@/lib/wizard/words'
 import { answersAbout, saveAnswer, sendPlace, undoAnswer } from './saveAnswer'
 import { startSearch } from './startSearch'
 import { useAuth } from './useAuth'
@@ -235,6 +238,115 @@ describe('correcting', () => {
     await saveAnswer(INC, { key: 'activityDescription', value: 'spearfishing' })
     await settle()
     expect(tables.incidents[0].details).toMatchObject({ searchNotes: 'from command', activityDescription: 'spearfishing', positionSource: 'gps_device' })
+  })
+})
+
+describe('a place that is another one now does not keep the words of the one before', () => {
+  const OLD = 'north jetty'
+  const byWords = (type?: string) => setPlace(draft(type), { lat: 29.35, lon: -94.75 }, { way: 'typed', words: OLD })
+  const at = (lat: number | null, words: string | null = null) => ({ lat, lng: lat === null ? null : -94.7, radiusNm: null, exact: false, words })
+  const said = () => tables.incidents[0].details as Row
+  const place = () => {
+    const s = state('where')
+    return valueWords(s.field, s.value, false, Date.now())
+  }
+  const file = (lkp?: { lat: number; lon: number }) =>
+    JSON.parse(incidentHandoff({ incident: incident(), records: [], entries: tables.timeline_events as never, ...(lkp ? { lkp: { ...lkp, timeMs: null, timeInWaterMs: null, owner: 'crew', source: 'gps' } as never } : {}) })).incident
+  const sent = () => JSON.stringify(server.asked.filter((a) => a.method !== 'GET').map((a) => a.body))
+  const start = async (d = byWords()) => {
+    await startSearch(d)
+    await settle()
+    expect(said().areaDescription).toBe(OLD)
+    server.asked.length = 0
+  }
+  const lkpCard = async (lat: number) => {
+    const lkp = { lat, lon: -94.7, recorded_at: new Date().toISOString(), payload: { source: 'gps' } as LkpPayload }
+    await useIncidents.getState().updateIncident(INC, lkpPatch(incident(), lkp))
+    await settle()
+  }
+
+  it('given as an answer', async () => {
+    await start()
+    await saveAnswer(INC, { key: 'where', value: at(29.4) })
+    await settle()
+    expect(said()).not.toHaveProperty('areaDescription')
+    expect(place()).toMatch(/^29° 24\.\d+' N[^.]*\.\d+' W$/)
+    // The record names them once, as what it was before.
+    const entry = tables.timeline_events.at(-1)!
+    expect((entry.details as Row).value).toMatchObject({ lat: 29.4, words: null })
+    expect((entry.details as Row).from).toMatchObject({ value: { lat: 29.35, words: OLD } })
+    expect(entry.description).toMatch(/^[^(]*N[^(]*W \(was .*north jetty\)\.$/)
+  })
+
+  it('given on a phone that never read them', async () => {
+    await start()
+    useIncidents.setState({ cache: useIncidents.getState().cache.map((i) => ({ ...i, more: undefined, wizard_row: undefined })) })
+    await saveAnswer(INC, { key: 'where', value: at(29.4) })
+    await settle()
+    expect(said()).not.toHaveProperty('areaDescription')
+  })
+
+  it('written by the LKP card, with "exact" and the circle; the same place again keeps them', async () => {
+    await start(setRadius(byWords(), 2))
+    const again = { lat: 29.35, lon: -94.75, recorded_at: new Date().toISOString(), payload: { source: 'gps' } as LkpPayload }
+    await useIncidents.getState().updateIncident(INC, lkpPatch(incident(), again))
+    await settle()
+    expect(said()).toMatchObject({ areaDescription: OLD, positionRadiusNm: 2 })
+    await lkpCard(29.4)
+    expect(tables.incidents[0]).toMatchObject({ lkp_lat: 29.4, lkp_is_exact: null })
+    for (const k of ['areaDescription', 'positionRadiusNm', 'areaBounds', 'positionKnown']) expect(said()).not.toHaveProperty(k)
+    expect(place()).not.toContain(OLD)
+    // What was said is still on the record.
+    expect(JSON.stringify(tables.timeline_events)).toContain(OLD)
+  })
+
+  it('logged before the search, that began with words only', async () => {
+    await useSarRecords.getState().createRecord({ kind: 'lkp', lat: 29.4, lon: -94.7, recorded_at: new Date().toISOString(), payload: { source: 'gps' } as LkpPayload, note: '', team_id: null, incident_id: null } as never)
+    await startSearch(setWords(draft(), OLD))
+    await settle()
+    expect(tables.incidents[0].lkp_lat).toBe(29.4)
+    expect(said()).not.toHaveProperty('areaDescription')
+    expect(place()).not.toContain(OLD)
+  })
+
+  it('moved by command, or by an older version, that left the words standing: they are not shown and not in the file', async () => {
+    await start()
+    expect(place()).toContain(OLD)
+    expect(file().details.areaDescription).toBe(OLD)
+    Object.assign(tables.incidents[0], { lkp_lat: 29.4, lkp_lng: -94.7, updated_at: stamp() })
+    await useIncidents.getState().refresh(INC)
+    expect(said().areaDescription).toBe(OLD)
+    expect(place()).toMatch(/^29° 24/)
+    expect(place()).not.toContain(OLD)
+    expect(file()).not.toHaveProperty('details.areaDescription')
+    // Another answer about the search does not send them again.
+    await saveAnswer(INC, { key: 'activity', value: 'swimming' })
+    await settle()
+    expect(sent()).not.toContain(OLD)
+    expect(said()).not.toHaveProperty('areaDescription')
+  })
+
+  it('in the file, when the crew searches from a position of its own', async () => {
+    await start(setRadius(byWords(), 2))
+    expect(file({ lat: 29.35, lon: -94.75 }).details).toMatchObject({ areaDescription: OLD, positionRadiusNm: 2 })
+    const own = file({ lat: 29.5, lon: -94.7 })
+    expect(own.lkp_lat).toBe(29.5)
+    for (const k of ['areaDescription', 'positionRadiusNm', 'areaBounds']) expect(own.details).not.toHaveProperty(k)
+  })
+
+  it('said again for the new place, or by nobody on record, they stay; without a place they are the place', async () => {
+    await start()
+    await saveAnswer(INC, { key: 'where', value: at(29.4, OLD) })
+    await settle()
+    expect(place()).toMatch(/29° 24.*north jetty/)
+    await saveAnswer(INC, { key: 'where', value: at(null, OLD) })
+    await settle()
+    expect(place()).toBe(OLD)
+    // Taken along from a search opened without entries.
+    await commands({ created_by: ME, details: { areaDescription: OLD } })
+    tables.timeline_events = []
+    useAnswers.setState({ byIncident: {}, pending: [] })
+    expect(place()).toContain(OLD)
   })
 })
 

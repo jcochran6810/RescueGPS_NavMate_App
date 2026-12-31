@@ -9,6 +9,7 @@ import { adoptLkp, adoptOwn, untaggedFor } from '@/lib/adopt'
 import { newIncidentNumber } from '@/lib/incident'
 import { currentLkp } from '@/lib/searchDatum'
 import type { Incident } from '@/lib/types'
+import { forgetPlace } from '@/lib/wizard/incidentRow'
 import { startRows, type StartDraft } from '@/lib/wizard/start'
 import { myself, useAnswers } from '@/store/useAnswers'
 import { useIncidents } from '@/store/useIncidents'
@@ -58,5 +59,6 @@ async function takeAlong(created: Incident): Promise<void> {
   const lkp = currentLkp(untaggedFor(created, useSarRecords.getState().visible()))
   await adoptOwn(created)
   const patch = lkp && (await adoptLkp(created, lkp))
-  if (patch) await useIncidents.getState().updateIncident(created.id, patch)
+  // Words or "not known" on the start screen say nothing about this position.
+  if (patch) await useIncidents.getState().updateIncident(created.id, { ...patch, ...forgetPlace(created, { lat: patch.lkp_lat, lng: patch.lkp_lng }) })
 }
