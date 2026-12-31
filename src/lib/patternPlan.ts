@@ -12,7 +12,7 @@ import {
   parallelSweep,
   patternTimeHours,
   podForCoverage,
-  SECTOR_RADIUS_NM,
+  SECTOR_RADIUS_MAX_NM,
   sectorSearch,
   type LatLon,
   type PatternCode,
@@ -64,8 +64,9 @@ export interface PatternRequest {
   spacingNM: number
   /** First leg for SS and VS, along the legs for PS, the way it creeps for CL. */
   orientDeg: number
-  /** Sizes the crew typed; null takes the size of the area. */
-  sectorRadiusNM: number | null
+  /** Leg length of a sector search: typed, or `suggestedSectorRadiusNM`. */
+  sectorRadiusNM: number
+  /** What the crew typed; null takes the size of the area. */
   legLengthNM: number | null
 }
 
@@ -90,10 +91,8 @@ export function layPattern(r: PatternRequest): LaidPattern {
 }
 
 function layLegs(r: PatternRequest): Omit<LaidPattern, 'share'> {
-  const { code, area, spacingNM, orientDeg } = r
+  const { code, area, spacingNM, orientDeg, sectorRadiusNM } = r
   const outer = outerRadiusNM(area)
-  const sectorRadiusNM =
-    r.sectorRadiusNM ?? Math.min(SECTOR_RADIUS_NM.max, Math.max(SECTOR_RADIUS_NM.min, round2(outer)))
   // The legs run along `orient` for a parallel track and across it for a creeping line.
   const legDeg = code === 'CL' ? orientDeg + 90 : orientDeg
   const legLengthNM = r.legLengthNM ?? Math.max(0.5, round2(2 * halfLengthNM(area, legDeg)))
@@ -196,7 +195,7 @@ export function sectorLegForTime(area: SearchArea, hours: number, speedKts: numb
   // Nine legs of one length, and the time lost in the turns between them.
   const turnsH = patternTimeHours(0, speedKts, plan.legs.length - 1)
   const leg = Math.floor((((hours - turnsH) * speedKts) / plan.legs.length) * 10) / 10
-  return leg >= outerRadiusNM(area) && leg <= SECTOR_RADIUS_NM.max ? leg : null
+  return leg >= outerRadiusNM(area) && leg <= SECTOR_RADIUS_MAX_NM ? leg : null
 }
 
 /**

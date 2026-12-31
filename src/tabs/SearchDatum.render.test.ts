@@ -50,7 +50,7 @@ import { useCommandConditions } from '@/store/useCommandConditions'
 import { useIncidents } from '@/store/useIncidents'
 import { useSarRecords } from '@/store/useSarRecords'
 import { useSearchAreas } from '@/store/useSearchAreas'
-import { useSearchPlan } from '@/store/useSearchPlan'
+import { useSearchPlan, type PatternChoices } from '@/store/useSearchPlan'
 import { useSection } from '@/store/useSection'
 import { useTracker } from '@/store/useTracker'
 import { useVictims } from '@/store/useVictims'
@@ -180,25 +180,28 @@ describe('a drift marker that was picked up', () => {
   })
 })
 
-describe('fog', () => {
+describe('how wide a strip a lookout covers', () => {
   const W = { lat: 29.5, lon: -94.8 }
-  const seen = (visibilityNM: number | null) => {
-    put([lkp(W.lat, W.lon, NOW - H, NOW - H), conditions(NOW - H, { current_toward_deg: 90, current_kts: 0.5, wind_from_deg: 180, wind_kts: 5 })])
-    useSearchPlan.getState().setPattern(null, { sea: 'calm', night: false, code: 'PS', visibilityNM })
+  const seen = (visibilityNM: number | null, over: Partial<PatternChoices> = {}, windKts = 5, objectType = 'person_in_water') => {
+    put([
+      lkp(W.lat, W.lon, NOW - H, NOW - H, { object_type: objectType }),
+      conditions(NOW - H, { current_toward_deg: 90, current_kts: 0.5, wind_from_deg: 180, wind_kts: windKts }),
+    ])
+    useSearchPlan.getState().setPattern(null, { sea: 'calm', night: false, code: 'PS', visibilityNM, ...over })
     return patternScreen()
   }
   const pod = (html: string) => Number(/POD (\d+) %/.exec(html)![1])
 
   it('narrows the strip, tightens the spacing, and says what the figure is', () => {
     const clear = seen(null)
-    expect(clear).toContain('Sweep width, the strip a lookout covers: 0.40 NM')
+    // Table H-19, a person from a small boat: 0.3 NM. It said 0.4.
+    expect(clear).toContain('Sweep width, the strip a lookout covers: 0.30 NM')
     expect(clear).toContain('How far you can see is not entered, so this is for clear weather')
-    expect(clear).toContain('placeholder="0.4"')
+    expect(clear).toMatch(/Coast Guard tables for a small boat \(COMDTINST 16130.2I, February 2026, Tables H-19 and H-10\)/)
 
     const mist = seen(3)
     expect(mist).toContain('Sweep width, the strip a lookout covers: 0.20 NM')
-    expect(mist).toMatch(/seeing 3 NM.*Coast Guard Addendum, Table H-19/)
-    expect(mist).toContain('placeholder="0.2"')
+    expect(mist).toMatch(/seeing 3 NM.*Tables H-19 and H-10/)
 
     const fog = seen(0.5)
     expect(fog).toContain('Sweep width, the strip a lookout covers: 0.10 NM')
@@ -207,10 +210,50 @@ describe('fog', () => {
 
   it('lowers the chance of finding them when the spacing stays as it was', () => {
     useSearchPlan.getState().setPattern(null, { spacing: '0.4' })
-    // C = 1, 0.5 and 0.25: 63, 39 and 22 %.
-    expect(pod(seen(null))).toBe(63)
+    // C = 0.3, 0.2 and 0.1 over 0.4: 53, 39 and 22 %.
+    expect(pod(seen(null))).toBe(53)
     expect(pod(seen(3))).toBe(39)
     expect(pod(seen(0.5))).toBe(22)
+  })
+
+  it('lanes 0.1 NM apart for a person, and says which of the two rules that is', () => {
+    const person = seen(null)
+    expect(person).toContain('placeholder="0.1"')
+    expect(person).toMatch(/Suggested: 0.1 NM, the Coast Guard&#x27;s first-search rule for a person in the water, when command has given no plan/)
+    expect(person).toContain('one sweep width apart, gives 0.3 NM')
+    // C = 0.3 / 0.1 = 3: 95 %.
+    expect(pod(person)).toBe(95)
+    const raft = seen(null, {}, 5, 'life_raft_shallow')
+    expect(raft).toContain('placeholder="2.3"')
+    expect(raft).toContain('general rule: lanes one sweep width apart')
+  })
+
+  it('a wind that was read takes its half off, and says so', () => {
+    const windy = seen(null, {}, 20)
+    expect(windy).toContain('Sweep width, the strip a lookout covers: 0.15 NM')
+    expect(windy).toMatch(/The wind, 20 kn read at [^,]+, has taken half of it off/)
+    // Already off for the sea: once, not twice.
+    const both = seen(null, { sea: 'moderate' }, 20)
+    expect(both).toContain('Sweep width, the strip a lookout covers: 0.15 NM')
+    expect(both).not.toContain('The wind, 20 kn')
+  })
+
+  it('at night: a tenth, gaps between the closest lanes there are, and the lower chance', () => {
+    const dark = seen(null, { night: true })
+    // 0.03 NM x 2025.4 yards.
+    expect(dark).toContain('Sweep width, the strip a lookout covers: 0.03 NM (61 yards)')
+    expect(dark).toContain('at most a tenth of the daylight width')
+    expect(dark).toMatch(/Suggested: 0.1 NM, the closest a boat can steer. A lookout covers only 61 yards here/)
+    // C = 0.03 / 0.1: 26 %.
+    expect(pod(dark)).toBe(26)
+  })
+
+  it('a sector search gives its chance, with legs of twice the sweep width', () => {
+    const vs = seen(null, { code: 'VS' })
+    expect(vs).toContain('placeholder="0.6"')
+    // 1 - e^(-2.86 x 0.3 / 0.6) = 76 %; with the 2 NM legs it used to ask for, 35 %.
+    expect(pod(vs)).toBe(76)
+    expect(pod(seen(null, { code: 'VS', sectorRadius: '2' }))).toBe(35)
   })
 })
 

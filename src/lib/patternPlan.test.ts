@@ -7,7 +7,7 @@ import { patternTimeHours, type PatternCode, type SearchPatternPlan } from './se
 const C = { lat: 29.5, lon: -94.8 }
 const circle = (radiusNM: number): SearchArea => ({ centre: C, radiusNM, spreadNM: 0, spreadAxisDeg: 0 })
 const ask = (code: PatternCode, area: SearchArea, spacingNM: number, orientDeg = 0) => ({
-  code, area, spacingNM, orientDeg, sectorRadiusNM: null, legLengthNM: null,
+  code, area, spacingNM, orientDeg, sectorRadiusNM: 2, legLengthNM: null,
 })
 
 /**

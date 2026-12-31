@@ -24,7 +24,7 @@ import {
   type PatternRequest,
   type SearchArea,
 } from '@/lib/patternPlan'
-import { searchObjectType, type DatumResult, type SearchObjectType } from '@/lib/sar'
+import { searchObjectType, type DatumResult, type SearchObjectType, type WindReading } from '@/lib/sar'
 import {
   CLEAR_VISIBILITY_NM,
   coverageFactor,
@@ -33,9 +33,15 @@ import {
   podForCoverage,
   recommendPattern,
   SEA_CLASSES,
+  sectorCoverage,
+  suggestedSectorRadiusNM,
+  suggestedSpacing,
   sweepWidthNM,
+  windFactor,
+  windNarrowsIt,
   type LatLon,
   type PatternCode,
+  type SpacingRule,
 } from '@/lib/search'
 import type { SearchLkp } from '@/lib/searchDatum'
 import { sayFixLoaded } from '@/lib/sayFix'
@@ -114,7 +120,7 @@ export function SearchTab() {
     void useIncidents.getState().load()
   }, [load])
 
-  const { incident, lkp, datum } = useSearchDatum(now)
+  const { incident, lkp, datum, conditions } = useSearchDatum(now)
   const searchId = incident?.id ?? null
   const mine = useSearchPlan((s) => isFor(s.searchId, searchId))
   const stored = useSearchPlan((s) => s.pattern)
@@ -134,8 +140,16 @@ export function SearchTab() {
   const sweepNM = sweepWidthNM(objectType.visibility, {
     night,
     sea: choices.sea,
+    windKts: conditions.wind?.kts,
     visibilityNM: choices.visibilityNM,
     seenAs: objectType.seenAs,
+  })
+  // How sure the position is, where the size of the area is worked out from it.
+  const errorNM = middle?.sized && datum ? datum.totalErrorNM : null
+  const lanes = suggestedSpacing({
+    sweepNM,
+    person: objectType.seenAs === 'person_in_water' && !objectType.noPublishedRow,
+    errorNM,
   })
   const driftDeg = datum && !datum.driftUnknown && datum.driftKts > 0 ? Math.round(datum.driftBearingDeg) % 360 : 0
 
@@ -149,26 +163,28 @@ export function SearchTab() {
       return {
         code: code ?? choices.code ?? recommendPattern({ radiusNM: outerRadiusNM(area), driftKts: datum?.driftKts ?? 0 }).code,
         area,
-        spacingNM: typedNumber(choices.spacing) ?? suggestedSpacingNM(sweepNM),
+        spacingNM: typedNumber(choices.spacing) ?? lanes.spacingNM,
         orientDeg: Number.isFinite(orient) ? ((orient % 360) + 360) % 360 : driftDeg,
-        sectorRadiusNM: typedNumber(choices.sectorRadius),
+        sectorRadiusNM: typedNumber(choices.sectorRadius) ?? suggestedSectorRadiusNM(outerRadiusNM(area), sweepNM),
         legLengthNM: typedNumber(choices.legLength),
       }
     }
-  }, [choices, datum, driftDeg, sweepNM])
+  }, [choices, datum, driftDeg, sweepNM, lanes.spacingNM])
 
   const asked = useMemo(() => (middle ? request(middle) : null), [middle, request])
   const laid = useMemo(() => (asked ? layPattern(asked) : null), [asked])
 
   const speedKts = typedNumber(choices.speed) ?? boatKts ?? 6
   const covers = (l: LaidPattern, spacingNM: number): string => {
-    const pod = Math.round(podForCoverage(coverageFactor(sweepNM, spacingNM)) * 100)
     if (l.plan.code === 'VS') {
+      const pod = Math.round(podForCoverage(sectorCoverage(sweepNM, l.sectorRadiusNM)) * 100)
       return (
-        'Its legs cross the middle again and again, and leave gaps between them further out.' +
+        `On average one pass has about a ${pod} % chance of finding them (POD ${pod} %): higher near the middle, ` +
+        'which its legs cross again and again, and lower at the edge, where they leave gaps.' +
         (l.acrossNM < l.neededNM - 0.01 ? ` It reaches ${l.acrossNM.toFixed(1)} of ${l.neededNM.toFixed(1)} NM across.` : '')
       )
     }
+    const pod = Math.round(podForCoverage(coverageFactor(sweepNM, spacingNM)) * 100)
     const share = l.share >= WHOLE_AREA_SHARE ? 'the whole area' : `${Math.round(l.share * 100)} % of the area`
     return `Covers ${share}. In the water it covers, one pass has a ${pod} % chance of finding them (POD ${pod} %).`
   }
@@ -207,6 +223,8 @@ export function SearchTab() {
       driftKts={datum?.driftKts ?? 0}
       night={night}
       sweepNM={sweepNM}
+      wind={conditions.wind}
+      lanes={lanes}
       objectType={objectType}
       boatKts={boatKts}
       speedKts={speedKts}
@@ -287,9 +305,6 @@ export function SearchTab() {
     </div>
   )
 }
-
-/** The spacing a lookout can cover: the sweep width, and never closer than 0.05 NM. */
-const suggestedSpacingNM = (sweepNM: number) => Math.max(0.05, Math.round(sweepNM * 100) / 100)
 
 /** Take the phone's position once, as the fixed middle of the search. */
 async function takeOwnCentre(searchId: string | null) {
@@ -374,17 +389,50 @@ const SEEING = [
   { nm: 0.25, label: 'Quarter mile' },
 ]
 
-/** Where the figure for that comes from, and what it is worth. */
-function seeingNote(visibilityNM: number | null, t: SearchObjectType): string {
-  if (visibilityNM === null) return 'How far you can see is not entered, so this is for clear weather.'
-  if (visibilityNM >= CLEAR_VISIBILITY_NM) return ''
-  return (
-    'Never more than the published width for a small boat (U.S. Coast Guard Addendum, Table H-19).' +
-    (t.noPublishedRow
-      ? ` The table has no ${t.label.toLowerCase()}: ${t.seenAs === 'person_in_water' ? 'a person in the water' : 'its smallest boat'} is used.`
-      : '') +
-    (visibilityNM < 1 ? ' Nothing is published under 1 NM, so the 1 NM figure is taken down in proportion, our own estimate.' : '')
-  )
+/** Where the sweep width comes from, and what it is worth. */
+function sweepNote(o: {
+  visibilityNM: number | null
+  t: SearchObjectType
+  night: boolean
+  wind: WindReading | null
+  sea: PatternChoices['sea']
+}): string {
+  const { visibilityNM, t, wind } = o
+  return [
+    wind && windNarrowsIt(o.sea, wind.kts)
+      ? `The wind, ${Math.round(wind.kts)} kn read at ${clock(wind.atMs)}, has taken ${windFactor(wind.kts) === 0.5 ? 'half' : 'three quarters'} of it off.`
+      : '',
+    visibilityNM === null ? 'How far you can see is not entered, so this is for clear weather.' : '',
+    'From the U.S. Coast Guard tables for a small boat (COMDTINST 16130.2I, February 2026, Tables H-19 and H-10).',
+    t.noPublishedRow
+      ? `The table has no ${t.label.toLowerCase()}: ${t.seenAs === 'person_in_water' ? 'a person in the water' : 'its smallest boat'} is used.`
+      : '',
+    visibilityNM !== null && visibilityNM < 1
+      ? 'Nothing is published under 1 NM, so the 1 NM figure is taken down in proportion, our own estimate.'
+      : '',
+    o.night
+      ? 'At night a lookout without goggles sees at most a tenth of the daylight width (same book, H.4.2.3). Somebody with a light is seen much further off.'
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
+
+const YARDS_IN_NM = 1852 / 0.9144
+
+/** Which of the book's rules the suggested lanes follow. */
+function spacingNote(rule: SpacingRule, spacingNM: number, sweepNM: number): string {
+  if (rule === 'closest_lanes') {
+    return `Suggested: ${spacingNM} NM, the closest a boat can steer. A lookout covers only ${Math.round(sweepNM * YARDS_IN_NM)} yards here, so there are gaps between the lanes and one pass can miss them.`
+  }
+  if (rule === 'first_search_person') {
+    return (
+      `Suggested: ${spacingNM} NM, the Coast Guard's first-search rule for a person in the water, when command has given no plan` +
+      (spacingNM > 0.1 ? ', wider here because the position is less sure' : '') +
+      `. Its general rule, one sweep width apart, gives ${Math.round(sweepNM * 100) / 100} NM: quicker, but one pass is less sure to find them.`
+    )
+  }
+  return `Suggested: ${spacingNM} NM, the Coast Guard's general rule: lanes one sweep width apart.`
 }
 
 /** What the direction box means for each pattern. */
@@ -407,6 +455,9 @@ function PatternForm(props: {
   driftKts: number
   night: boolean
   sweepNM: number
+  wind: WindReading | null
+  /** The spacing to suggest, and the rule it follows. */
+  lanes: { spacingNM: number; rule: SpacingRule }
   objectType: SearchObjectType
   boatKts: number | null
   speedKts: number
@@ -567,7 +618,7 @@ function PatternForm(props: {
             label="Track spacing (NM)"
             aria="Track spacing in nautical miles"
             value={choices.spacing}
-            placeholder={String(suggestedSpacingNM(sweepNM))}
+            placeholder={String(props.lanes.spacingNM)}
             onChange={(spacing) => set({ spacing })}
           />
         ) : (
@@ -615,6 +666,13 @@ function PatternForm(props: {
         />
       </div>
 
+      <p className="tnum mt-1.5 text-xs text-slate-400">
+        {code !== 'VS'
+          ? spacingNote(props.lanes.rule, props.lanes.spacingNM, sweepNM)
+          : 'Suggested legs reach the edge of the area, or twice the sweep width where that is further: the Coast ' +
+            "Guard's rule for a boat's first sector search. The IMO's usual 2 to 5 NM is for larger searches."}
+      </p>
+
       {!laid || !asked ? (
         <p className="mt-3 text-sm text-amber-200">Say how far out to search, above, to lay the pattern.</p>
       ) : (
@@ -626,12 +684,20 @@ function PatternForm(props: {
           </div>
           <p className="tnum mt-2 text-xs text-slate-300">{props.covers}</p>
           <p className="tnum mt-1 text-xs text-slate-400">
-            Sweep width, the strip a lookout covers: {fmt.length(sweepNM)} for{' '}
+            Sweep width, the strip a lookout covers: {fmt.length(sweepNM)}
+            {sweepNM < 0.1 ? ` (${Math.round(sweepNM * YARDS_IN_NM)} yards)` : ''} for{' '}
             {props.objectType.label.toLowerCase()} {night ? 'in the dark' : 'in daylight'}, {choices.sea} sea
             {choices.visibilityNM != null && choices.visibilityNM < CLEAR_VISIBILITY_NM
               ? `, seeing ${choices.visibilityNM} NM`
               : ''}
-            . {seeingNote(choices.visibilityNM ?? null, props.objectType)}
+            .{' '}
+            {sweepNote({
+              visibilityNM: choices.visibilityNM ?? null,
+              t: props.objectType,
+              night,
+              wind: props.wind,
+              sea: choices.sea,
+            })}
           </p>
 
           {(short || tooLong) && (
