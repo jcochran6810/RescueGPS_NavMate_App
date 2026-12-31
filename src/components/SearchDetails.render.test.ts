@@ -39,7 +39,7 @@ const on = (i: Incident, people: object[] = [person()], entries: AnswerRow[] = [
 const shown = (i: Incident) => words(SearchDetails, { incident: i })
 const about = (i: Incident) => {
   const people = peopleOf(useVictims.getState(), 'inc')
-  return { ...answersAbout(i, people, entriesOf(useAnswers.getState(), 'inc')), people, ready: true }
+  return { ...answersAbout(i, people, entriesOf(useAnswers.getState(), 'inc')), people, ready: true, whoRead: true }
 }
 
 beforeEach(() => {
@@ -70,6 +70,14 @@ describe('the open search', () => {
     const text = shown(i)
     expect(text).toMatch(/Age : 45 Entered earlier/)
     expect(text).toMatch(/Life jacket on : No Unit 2, .*Two answers\. The other: Yes, Command,/)
+  })
+
+  it('out of signal, before who said it was read, it does not say "entered earlier"', () => {
+    const i = on(incident(), [person('p1', { age: 45 })])
+    useAnswers.setState({ byIncident: {} })
+    vi.stubGlobal('navigator', { onLine: false })
+    expect(shown(i)).toMatch(/Age : 45 Who and when has not reached this phone/)
+    vi.unstubAllGlobals()
   })
 
   it('on a search command runs, what is about the search says that command decides', () => {

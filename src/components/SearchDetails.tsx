@@ -236,7 +236,7 @@ function Line({ s, incident, about, sent, onAsk }: { s: AnswerState; incident: I
           {s.state === 'known' && !hidden ? <strong className="font-semibold text-slate-50">: {stateWords(s, now, format)}</strong> : null}
           {s.state !== 'known' && !hidden ? <span className="ml-2 inline-block rounded-full bg-white/10 px-2 text-xs text-slate-200">{stateWords(s, now)}</span> : null}
           <span className="block text-xs text-slate-300">
-            {hidden ? `${last ? `${saidWords(last, now, me)}. ` : ''}${NOT_ON_PHONES}` : s.state === 'not_asked' ? '' : s.state === 'not_known' && !s.at ? '' : saidWords(s, now, me)}
+            {hidden ? `${last ? `${saidWords(last, now, me)}. ` : ''}${NOT_ON_PHONES}` : s.state === 'not_asked' ? '' : s.state === 'not_known' && !s.at ? '' : saidWords(s, now, me, about.whoRead)}
           </span>
           {s.two && <span className="block text-xs text-amber-200">Two answers. The other: {said(s.two)}, {saidWords(s.two, now, me)}</span>}
           {s.differs && !hidden && <span className="block text-xs text-amber-200">Said since: {said(s.differs)}, {saidWords(s.differs, now, me)}</span>}

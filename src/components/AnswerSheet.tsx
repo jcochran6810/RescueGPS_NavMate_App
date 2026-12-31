@@ -128,7 +128,7 @@ export function AnswerSheet({ incident, about, asked, onSaved, onClose }: {
           : sends
             ? `Command has: ${has ?? 'no answer'}. Send what you were told. Command decides.`
             : has
-              ? `Now: ${has}. ${saidWords(state, now, me)}.`
+              ? `Now: ${has}. ${saidWords(state, now, me, about.whoRead)}.`
               : 'Nobody has answered this yet.'}
       </p>
       <section aria-label={question} className="rounded-2xl border border-white/15 bg-navy-900 px-2.5 py-2">

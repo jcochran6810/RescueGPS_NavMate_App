@@ -10,6 +10,8 @@ export interface AboutSearch extends SearchAnswers {
   people: VictimRow[]
   /** What is known has reached this phone, so what is missing really is missing. */
   ready: boolean
+  /** So has who said it. Out of signal it may not have. */
+  whoRead: boolean
 }
 
 /** Everything known about a search, not known and not asked, with who said it. */
@@ -22,7 +24,7 @@ export function useSearchAnswers(incident: Incident): AboutSearch {
   return useMemo(() => {
     const entries = entriesOf({ byIncident, pending, failed }, incident.id)
     const about = answersAbout(incident, people, entries)
-    const read = byIncident[incident.id] !== undefined || entries.length > 0 || !online
-    return { ...about, people, ready: about.read && read }
+    const whoRead = byIncident[incident.id] !== undefined
+    return { ...about, people, whoRead, ready: about.read && (whoRead || entries.length > 0 || !online) }
   }, [incident, people, byIncident, pending, failed, online])
 }

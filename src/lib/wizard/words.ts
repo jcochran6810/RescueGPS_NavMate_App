@@ -61,9 +61,12 @@ export function stateWords(s: Pick<AnswerState, 'field' | 'state' | 'value' | 'a
   return s.state === 'not_known' ? 'Not known' : capital(valueWords(s.field, s.value, s.about, nowMs, format))
 }
 
-/** Who said it, and when: "Command, 7:56 PM". A value without an entry was there before entries were. */
-export function saidWords(a: Pick<GivenAnswer, 'by' | 'at' | 'saidBy'>, nowMs: number, me: string | null): string {
-  if (!a.at) return 'Entered earlier'
+/**
+ * Who said it, and when: "Command, 7:56 PM". A value without an entry was there
+ * before entries were, which only a phone that has read them can tell (`read`).
+ */
+export function saidWords(a: Pick<GivenAnswer, 'by' | 'at' | 'saidBy'>, nowMs: number, me: string | null, read = true): string {
+  if (!a.at) return read ? 'Entered earlier' : 'Who and when has not reached this phone'
   const who = a.by?.id && a.by.id === me ? 'You' : (a.by?.label ?? 'Somebody')
   return [`${who}, ${momentWords(a.at, nowMs)}`, a.saidBy ? `said by ${a.saidBy}` : ''].filter(Boolean).join(', ')
 }
