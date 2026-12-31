@@ -140,7 +140,8 @@ export const useAnswers = create<AnswersState>()(
           const { data, error } = await supabase
             .from('timeline_events').select(COLUMNS)
             .eq('incident_id', incidentId).in('details->>kind', KINDS)
-            .order('created_at', { ascending: true })
+            // Newest first: the server hands out 1,000 at most, and the last answer counts.
+            .order('created_at', { ascending: false })
           if (error) console.warn('answers failed', errorMessage(error))
           else arrived(incidentId, (data ?? []) as unknown as AnswerRow[])
         },

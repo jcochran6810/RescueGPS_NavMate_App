@@ -290,6 +290,23 @@ describe('a search command runs', () => {
 })
 
 describe('a search an older version opened', () => {
+  it('with more answers than the server hands out at once, the newest ones are here', async () => {
+    await commands()
+    const old = Date.parse('2026-08-01T09:00:00Z')
+    tables.timeline_events = Array.from({ length: 1001 }, (_, i) => ({
+      id: `e${i}`, incident_id: INC, event_type: 'note_added', description: '', recorded_by: BOSS, created_at: new Date(old + i * 1000).toISOString(),
+      details: { kind: 'answer', v: 1, key: 'peopleCount', personId: null, state: 'known', value: i + 1 },
+    }))
+    server.answer = (a) => {
+      const r = database(a)
+      if (a.method !== 'GET' || a.table !== 'timeline_events') return r
+      const down = /order=created_at\.desc/.test(decodeURIComponent(a.query)) ? -1 : 1
+      return { ...r!, body: (r!.body as Row[]).sort((x, y) => down * String(x.created_at).localeCompare(String(y.created_at))).slice(0, 1000) }
+    }
+    await useAnswers.getState().load(INC)
+    expect(entriesOf(useAnswers.getState(), INC).at(-1)?.details.value).toBe(1001)
+  })
+
   it('"they went in then" keeps the time they were seen: it is not asked again', async () => {
     const at = '2026-08-01T08:00:00.000Z'
     await commands({ created_by: ME, incident_time: null, time_last_alive: null, details: {} })
