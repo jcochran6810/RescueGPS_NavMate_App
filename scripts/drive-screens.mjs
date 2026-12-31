@@ -377,13 +377,8 @@ await part(async () => {
   await context.close()
 })
 
-// A time that has not come yet: asked about, on the start screen and in every later answer.
-await part(async () => {
-  const { page, context, picture } = await open({ width: 390, height: 844 }, { more: (db) => { db.incidents = [] } })
-  await page.getByRole('button', { name: /Start a search/ }).first().click()
-  const start = page.getByRole('dialog', { name: 'Start a search' })
-  await start.getByRole('button', { name: 'Person in the water', exact: true }).click()
-  await start.getByRole('button', { name: 'Not known yet' }).click()
+/** 40 minutes ahead, on the start screen. */
+async function stillToCome(page, start) {
   await start.getByRole('button', { name: 'Set a time' }).click()
   const ahead = new Date(Date.now() + 40 * 60_000)
   const clock = page.getByRole('dialog').last()
@@ -392,6 +387,16 @@ await part(async () => {
   const late = ahead.getDate() !== new Date().getDate()
   if (late) { await clock.getByRole('radio', { name: 'Another day' }).click(); await clock.getByLabel('Date').fill(`${ahead.getFullYear()}-${String(ahead.getMonth() + 1).padStart(2, '0')}-${String(ahead.getDate()).padStart(2, '0')}`) }
   await clock.getByRole('button', { name: 'Use this time' }).click()
+}
+
+// A time that has not come yet: asked about, on the start screen and in every later answer.
+await part(async () => {
+  const { page, context, picture } = await open({ width: 390, height: 844 }, { more: (db) => { db.incidents = [] } })
+  await page.getByRole('button', { name: /Start a search/ }).first().click()
+  const start = page.getByRole('dialog', { name: 'Start a search' })
+  await start.getByRole('button', { name: 'Person in the water', exact: true }).click()
+  await start.getByRole('button', { name: 'Not known yet' }).click()
+  await stillToCome(page, start)
   const asked = start.getByText(/Did you mean yesterday\?/)
   ok('a time still to come is asked about', (await asked.count()) === 1)
   await page.waitForTimeout(400)
@@ -400,6 +405,13 @@ await part(async () => {
   ok('one press puts the day right', (await asked.count()) === 0 && (await start.getByText(/2[23] h.* ago/).count()) === 1)
   ok('and the search can start', await start.getByRole('button', { name: 'Start search', exact: true }).isEnabled())
   await context.close()
+})
+
+/** A teammate's search, opened 4 minutes ago and 1.2 nm from this phone. */
+const teammates = () => ({
+  id: OTHER, client_id: OTHER, team_id: TEAM, incident_number: 'NM-2', incident_type: 'missing_vessel', incident_name: '', urgency_level: null, status: 'active',
+  lkp_lat: 29.52, lkp_lng: -94.8, lkp_time: ago(4), lkp_source: null, incident_time: null, time_last_alive: null, summary: '', outcome: null, outcome_time: null, ended_at: null,
+  created_by: OTHER, current_ic_id: OTHER, created_at: ago(4), updated_at: ago(4),
 })
 
 // Two crews take the same call: the other search is said, on one line, and the button to start stays put.
@@ -416,11 +428,7 @@ await part(async () => {
   const before = await button.boundingBox()
   const line = page.getByRole('status', { name: 'Could be the same search' })
   ok('with no other search nothing is said', (await line.count()) === 0)
-  const other = {
-    id: OTHER, client_id: OTHER, team_id: TEAM, incident_number: 'NM-2', incident_type: 'missing_vessel', incident_name: '', urgency_level: null, status: 'active',
-    lkp_lat: 29.52, lkp_lng: -94.8, lkp_time: ago(4), lkp_source: null, incident_time: null, time_last_alive: null, summary: '', outcome: null, outcome_time: null, ended_at: null,
-    created_by: OTHER, current_ic_id: OTHER, created_at: ago(4), updated_at: ago(4),
-  }
+  const other = teammates()
   world.incidents.push(other)
   await line.waitFor({ timeout: 25_000 })
   const words = (await line.innerText()).replace(/\n+/g, ' ')
@@ -442,10 +450,13 @@ await part(async () => {
   ok('"This is another one": not said again', (await line.count()) === 0)
   ok('and nothing was written for any of it', sent.filter((s) => s.table === 'incidents').length === 0)
   // The next one comes just as two thumbs come down: on the line that was not there a moment ago, and on Start.
+  // The tap before was somewhere else: one on the same place would be held back as a double tap anyway.
+  await start.getByRole('heading', { name: 'Start a search' }).click()
   await page.evaluate(() => {
     const press = (b) => { const r = b.getBoundingClientRect(); b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 })) }
     const see = new MutationObserver(() => {
-      const line = document.querySelector('[aria-label="Could be the same search"]')
+      // The one on the start screen: the search behind it says the same.
+      const line = document.querySelector('[role=dialog] [aria-label="Could be the same search"]')
       if (!line) return
       see.disconnect()
       setTimeout(() => {
@@ -459,6 +470,34 @@ await part(async () => {
   await start.waitFor({ state: 'detached', timeout: 25_000 }).catch(() => {})
   ok('a line that comes at that moment does not hold back Start', sent.filter((s) => s.table === 'incidents' && s.method === 'POST').length === 1)
   ok('and is not answered by a press that was not meant for it: it is said on the open search', (await line.count()) === 1, (await line.count()) ? (await line.innerText()).replace(/\n+/g, ' ') : '')
+  await context.close()
+})
+
+// The most there can be to ask on a short phone, with the line under it: on land, a time still to come, and the kinds opened again.
+await part(async () => {
+  let world
+  const { page, context, picture } = await open({ width: 390, height: 664 }, { more: (db) => { db.incidents = []; world = db } })
+  const all = { type: 'Polygon', coordinates: [[[-96, 28], [-93, 28], [-93, 31], [-96, 31], [-96, 28]]] }
+  await context.route(/\/api\/enc/, (route) => {
+    const url = decodeURIComponent(route.request().url())
+    return route.fulfill({ json: /layers/.test(url) ? { layers: [{ id: 1, name: 'Land_Area', geometryType: 'esriGeometryPolygon' }] } : { type: 'FeatureCollection', features: /\/1\/query/.test(url) ? [{ type: 'Feature', properties: {}, geometry: all }] : [] } })
+  })
+  await page.getByRole('button', { name: /Start a search/ }).first().click()
+  const start = page.getByRole('dialog', { name: 'Start a search' })
+  await start.getByRole('button', { name: /^Something else/ }).click()
+  // Longer than a double tap: the next answers come up where this one was.
+  await page.waitForTimeout(400)
+  await start.getByRole('button', { name: /my GPS position/ }).click()
+  await start.getByText(/looks like land/).waitFor({ timeout: 25_000 })
+  await stillToCome(page, start)
+  world.incidents.push(teammates())
+  await page.getByRole('status', { name: 'Could be the same search' }).waitFor({ timeout: 25_000 })
+  await start.getByRole('button', { name: 'Change: What is missing?' }).click()
+  await page.waitForTimeout(500)
+  await picture('most-to-ask')
+  const shown = await Promise.all([/looks like land/, /Did you mean yesterday\?/, 'Debris or gear found', /^A search for .* from here/].map((words) => start.getByText(words).count()))
+  const over = await start.evaluate((d) => { const box = d.querySelector('[data-scroll]'); return box.scrollHeight - box.clientHeight })
+  ok('the most there can be to ask still fits a short phone, with the line', shown.every((n) => n === 1) && over <= 0, `${shown.join(' ')}, ${over} px over`)
   await context.close()
 })
 
