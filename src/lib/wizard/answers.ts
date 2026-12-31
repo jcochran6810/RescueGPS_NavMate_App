@@ -33,6 +33,10 @@ export function localDateString(d: Date = new Date()): string {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
 }
 
+/** The same, with the clock: what a date and time box holds. */
+export const localDateTimeString = (d: Date): string =>
+  `${localDateString(d)}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+
 /** A search nobody has said anything about yet. */
 export const emptyAnswers = (): Answers => ({
   incidentType: '', lkpLat: '', lkpLng: '', positionKnown: null, positionRadiusNm: null, areaDescription: '', positionSource: '',

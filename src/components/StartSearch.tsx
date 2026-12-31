@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { AnswerButton, BigButton, FullScreen } from '@/components/FullScreen'
+import { AnswerButton, Ask, BigButton, FullScreen } from '@/components/FullScreen'
 import { WhenAnswers, WhereAnswers } from '@/components/PlaceAndTime'
 import { useNow } from '@/hooks/useNow'
 import { useOnline } from '@/hooks/useOnline'
@@ -300,16 +300,6 @@ function Question({
         </>
       )}
     </section>
-  )
-}
-
-/** Something odd in an answer. It is asked about; the search starts without an answer to it too. */
-function Ask({ text, children }: { text: string; children: ReactNode }) {
-  return (
-    <div role="alert" className="mt-1.5 rounded-xl border border-amber-400/40 bg-amber-500/10 p-2 [@media(max-height:760px)]:mt-1 [@media(max-height:760px)]:p-1.5">
-      <p className="mb-1.5 text-xs leading-4 text-amber-100">{text}</p>
-      <div className="grid auto-cols-fr grid-flow-col gap-1.5">{children}</div>
-    </div>
   )
 }
 

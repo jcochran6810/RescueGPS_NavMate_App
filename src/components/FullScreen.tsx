@@ -133,3 +133,13 @@ export function AnswerButton({
     </button>
   )
 }
+
+/** Something odd in an answer, and what can be done about it. */
+export function Ask({ text, children }: { text: string; children: ReactNode }) {
+  return (
+    <div role="alert" className="mt-1.5 rounded-xl border border-amber-400/40 bg-amber-500/10 p-2 [@media(max-height:760px)]:mt-1 [@media(max-height:760px)]:p-1.5">
+      <p className="mb-1.5 text-xs leading-4 text-amber-100">{text}</p>
+      <div className="grid auto-cols-fr grid-flow-col gap-1.5">{children}</div>
+    </div>
+  )
+}

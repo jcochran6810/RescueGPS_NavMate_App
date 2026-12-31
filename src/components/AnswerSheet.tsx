@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { CoordInput } from '@/components/CoordInput'
-import { AnswerButton, BigButton, FullScreen } from '@/components/FullScreen'
+import { AnswerButton, Ask, BigButton, FullScreen } from '@/components/FullScreen'
 import { WhenAnswers, WhereAnswers } from '@/components/PlaceAndTime'
 import { Field as TextField, Input } from '@/components/ui'
 import { useNow } from '@/hooks/useNow'
 import { fieldLabel, fieldOf, keyFactStates, optionsOf, sameAnswer, startQuestion, type AnswerState, type Field, type GivenAnswer, answersIn } from '@/lib/wizard/answerStates.js'
-import { optionsFor, type PlaceValue } from '@/lib/wizard/answers'
+import { localDateTimeString, optionsFor, type PlaceValue } from '@/lib/wizard/answers'
 import { KEPT_AT_COMMAND } from '@/lib/wizard/incidentRow'
-import { RADII, whenWords } from '@/lib/wizard/start'
+import { RADII, stillToCome, TIME_KINDS, whenWords } from '@/lib/wizard/start'
 import { capital, saidWords, stateWords, valueWords } from '@/lib/wizard/words'
 import type { AboutSearch } from '@/hooks/useSearchAnswers'
 import type { Incident } from '@/lib/types'
@@ -32,6 +32,7 @@ interface Chosen {
   way?: string
 }
 type Set = (c: Chosen | null) => void
+
 
 /**
  * One answer, by itself on the screen: what is known now, the new answer, and
@@ -73,10 +74,19 @@ export function AnswerSheet({ incident, about, asked, onSaved, onClose }: {
   const commandTime = incident.lkp_time ? Date.parse(incident.lkp_time) : null
   const placeTime = at ? (at.value ? Date.parse(String(at.value)) : null) : commandTime
 
+  const isTime = TIME_KINDS.includes(field.kind)
+  const given = isTime ? chosen : asRecord ? at : null
+  const ahead = given ? stillToCome(field, given.value, now) : null
+  const useYesterday = (ms: number) => {
+    const next = { ...given!, value: field.kind === 'datetime' ? localDateTimeString(new Date(ms)) : new Date(ms).toISOString() }
+    if (isTime) setChosen(next)
+    else setAt(next)
+  }
+
   const earlier = earlierAnswers(answersIn(about.entries), state)
 
   async function save() {
-    if (!chosen || saving) return
+    if (!chosen || ahead || saving) return
     setSaving(true)
     try {
       if (asRecord && placeTime !== null) {
@@ -107,8 +117,8 @@ export function AnswerSheet({ incident, about, asked, onSaved, onClose }: {
       onClose={onClose}
       closeLabel="Back"
       footer={
-        <BigButton quiet={!chosen} disabled={saving} onClick={() => void save()}>
-          {saving ? 'Saving' : !chosen ? 'Choose an answer' : sends ? 'Send to command' : hidden ? 'Add it' : 'Save'}
+        <BigButton quiet={!chosen || !!ahead} disabled={saving} onClick={() => void save()}>
+          {saving ? 'Saving' : !chosen ? 'Choose an answer' : ahead ? 'That time is still to come' : sends ? 'Send to command' : hidden ? 'Add it' : 'Save'}
         </BigButton>
       }
     >
@@ -129,7 +139,7 @@ export function AnswerSheet({ incident, about, asked, onSaved, onClose }: {
         <p role="status" className="tnum text-center text-base font-semibold text-slate-50">
           {chosen.value === null
             ? 'Not known'
-            : field.kind === 'when' || field.kind === 'time'
+            : isTime
               ? whenWords(Date.parse(String(chosen.value)), chosen.about, now)
               : capital(valueWords(field, chosen.value, chosen.about, now, format))}
         </p>
@@ -150,6 +160,11 @@ export function AnswerSheet({ incident, about, asked, onSaved, onClose }: {
             onNotKnown={() => setAt({ value: null, about: false, way: 'not_known' })}
           />
         </section>
+      )}
+      {ahead && (
+        <Ask text={ahead.text}>
+          {ahead.yesterdayMs !== null && <AnswerButton onClick={() => useYesterday(ahead.yesterdayMs!)}>Yesterday</AnswerButton>}
+        </Ask>
       )}
       <Input value={saidBy} onChange={(e) => setSaidBy(e.target.value)} placeholder="Who said so? (optional)" aria-label="Who said so? (optional)" />
       {earlier.length > 0 && !hidden && (

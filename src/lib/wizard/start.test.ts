@@ -6,8 +6,7 @@ import { incidentAnswers } from './answers'
 import { withMore, saidForDatum } from './incidentRow'
 import { WIZARD_SCHEMA as schema } from './rows'
 import {
-  agoWords, emptyStart, extrasOf, landQuestion, leftToGo, MINUTES_AGO, pickKind, placeNotKnown, radiusOf, setExtra, setPlace, setRadius, setTime, setWhen, setWords,
-  standBy, startLabel, startRows, timeNotKnown, timeQuestion, type StartDraft,
+  agoWords, emptyStart, extrasOf, landQuestion, leftToGo, MINUTES_AGO, pickKind, placeNotKnown, radiusOf, setExtra, setPlace, setRadius, setTime, setWhen, setWords, standBy, type StartDraft, startLabel, startRows, stillToCome, timeNotKnown, timeQuestion,
 } from './start'
 import { dbIncident } from '@/test/wizardRows'
 import { countsFrom } from '@/lib/incident'
@@ -202,5 +201,23 @@ describe("this phone's own datum uses what was answered", () => {
     const more = (watercraftType: string) => ({ more: { details: { watercraftType } } })
     expect(datum(boat, more('kayak'))).toMatchObject({ objectKey: 'kayak_sea', objectAssumed: false })
     expect(datum(boat, more('fishing_vessel'))).toMatchObject({ objectAssumed: true })
+  })
+})
+
+describe('a later answer with a time still to come', () => {
+  const now = new Date(2026, 7, 2, 0, 30).getTime()
+  const at = (d: number, h: number, m: number) => new Date(2026, 7, d, h, m).getTime()
+
+  it('23:45 typed at half past midnight is asked about, with the day it was most likely meant for', () => {
+    for (const value of ['2026-08-02T23:45', new Date(at(2, 23, 45)).toISOString()]) {
+      expect(stillToCome({ key: 'departureTime' }, value, now)).toMatchObject({ kind: 'future', yesterdayMs: at(1, 23, 45) })
+    }
+  })
+
+  it('what has been, a clock a few minutes off, "not known" and a planned arrival are not', () => {
+    expect(stillToCome({ key: 'when' }, new Date(at(1, 23, 45)).toISOString(), now)).toBeNull()
+    expect(stillToCome({ key: 'when' }, new Date(now + 4 * 60_000).toISOString(), now)).toBeNull()
+    expect(stillToCome({ key: 'when' }, null, now)).toBeNull()
+    expect(stillToCome({ key: 'expectedArrivalTime' }, '2026-08-02T23:45', now)).toBeNull()
   })
 })

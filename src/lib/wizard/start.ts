@@ -168,9 +168,14 @@ export interface TimeQuestion {
 
 /** The question under an odd time, or null when there is none (left). */
 export function timeQuestion(d: StartDraft, nowMs: number): TimeQuestion | null {
-  const at = timeOf(d)
+  const q = questionAboutTime(timeOf(d), nowMs)
+  return q?.kind === 'old' && d.sure.includes('old') ? null : q
+}
+
+/** A time that has not come yet, or is over a day old: what to ask about it. */
+function questionAboutTime(at: number | null, nowMs: number): TimeQuestion | null {
   const odd = oddTime(at, nowMs)
-  if (at === null || odd === null || (odd === 'old' && d.sure.includes('old'))) return null
+  if (at === null || odd === null) return null
   if (odd === 'old') return { kind: 'old', text: `That is ${agoWords(at, nowMs)}. Is that right?`, yesterdayMs: null }
   const before = new Date(at)
   before.setDate(before.getDate() - 1)
@@ -181,6 +186,21 @@ export function timeQuestion(d: StartDraft, nowMs: number): TimeQuestion | null 
     text: yesterdayMs === null ? `${now} That time is still to come.` : `${now} Did you mean yesterday?`,
     yesterdayMs,
   }
+}
+
+export const TIME_KINDS = ['when', 'time', 'datetime']
+/** A plan, not something that has happened. */
+const MAY_BE_AHEAD = ['expectedArrivalTime']
+
+/**
+ * What to ask about a later answer that names a time still to come. Nobody was
+ * seen then: saved, it would stop the clock on how long they can live, and the
+ * drift. Null: nothing wrong with it.
+ */
+export function stillToCome(field: { key: string }, value: unknown, nowMs: number): TimeQuestion | null {
+  if (!value || MAY_BE_AHEAD.includes(field.key)) return null
+  const q = questionAboutTime(Date.parse(String(value)), nowMs)
+  return q?.kind === 'future' ? q : null
 }
 
 /** The chart draws land there and the crew has not said it is right. */
