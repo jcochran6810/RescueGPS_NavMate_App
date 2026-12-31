@@ -127,6 +127,8 @@ describe('the wizard on this phone', () => {
     const summary = (x: Answers) => words(SummaryStep, { answers: x, missing: missingAnswers(x) })
     expect(base.fallFromHeight).toBeNull()
     expect('fallFromHeight' in details(base)).toBe(false)
+    // Nor is the water salt because nobody chose.
+    expect(details(base).waterType).toBeNull()
     expect(summary(base)).toContain('Did they fall or jump from a height? Not answered')
     for (const [said, shown] of [[true, 'Yes'], [false, 'No']] as const) {
       expect(details({ ...base, fallFromHeight: said }).fallFromHeight).toBe(said)

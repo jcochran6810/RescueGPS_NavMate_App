@@ -245,6 +245,17 @@ describe('how wide a strip a lookout covers', () => {
     expect(raft).toContain('general rule: lanes one sweep width apart')
   })
 
+  it('wider in proportion where the position is less sure', () => {
+    put([
+      lkp(W.lat, W.lon, NOW - H, NOW - H, { source: 'witness', position_error_nm: 1 }),
+      conditions(NOW - H, { current_toward_deg: 90, current_kts: 0.5, wind_from_deg: 180, wind_kts: 5 }),
+    ])
+    useSearchPlan.getState().setPattern(null, { sea: 'calm', night: false, code: 'PS', visibilityNM: null })
+    // Leeway 0.011 x 5 + 0.07 = 0.125 kn north, current 0.5 east: 0.515 NM in the
+    // hour. E = root of 1 + 0.01 + (0.3 x 0.515) squared = 1.017, and 0.2 x E = 0.2.
+    expect(patternScreen()).toMatch(/Suggested: 0.2 NM, the Coast Guard&#x27;s first-search rule[^.]*, wider here because the position is less sure/)
+  })
+
   it('a wind that was read takes its half off, and says so', () => {
     const windy = seen(null, {}, 20)
     expect(windy).toContain('Sweep width, the strip a lookout covers: 0.15 NM')
@@ -540,7 +551,7 @@ describe('one survival clock', () => {
     // own figure), and drowning is what is said to come first.
     expect(strip()).toContain('up to 4 h left')
     expect(strip()).toContain('no life jacket')
-    expect(strip()).toContain('They can drown long before that')
+    expect(strip()).toContain('They can drown long before the cold kills')
     expect(patternScreen()).toContain('30 min to 6 h')
     expect(patternScreen()).toContain('With no life jacket they can drown long before the cold kills')
   })
@@ -560,7 +571,7 @@ describe('one survival clock', () => {
   it('an answer given on the card reaches the strip', () => {
     put(warm())
     useSearchPlan.getState().setJacket(null, 'no')
-    expect(strip()).toContain('They can drown long before that')
+    expect(strip()).toContain('They can drown long before the cold kills')
     expect(patternScreen()).toContain('30 min to 6 h')
   })
 

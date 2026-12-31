@@ -48,7 +48,7 @@ export function SurvivalBanner() {
           {past ? s.left : `Survival: ${s.left.toLowerCase()}`}
           {s.who && <span className="block text-[11px] font-normal">For {s.who}</span>}
           {s.jacket === 'none' && !past && (
-            <span className="block text-[11px] font-normal">They can drown long before that</span>
+            <span className="block text-[11px] font-normal">They can drown long before the cold kills</span>
           )}
           {s.suit && <span className="block text-[11px] font-normal">Immersion suit not counted: likely longer</span>}
         </span>
