@@ -14,7 +14,9 @@ import {
 } from '@/lib/geo'
 import { useSarRecords } from '@/store/useSarRecords'
 import { useOnline } from '@/hooks/useOnline'
+import { useSettled } from '@/hooks/useSettled'
 import { useNow } from '@/hooks/useNow'
+import { useSimilarTo } from '@/hooks/useSimilarSearch'
 import { toast } from '@/store/useToast'
 import { saveFile } from '@/lib/saveFile'
 import {
@@ -34,7 +36,9 @@ import { NotAccepted } from '@/components/NotAccepted'
 import { NotReaching } from '@/components/NotReaching'
 import { SearchDetails } from '@/components/SearchDetails'
 import { SearchEnded } from '@/components/SearchEnded'
+import { SimilarLine } from '@/components/SimilarLine'
 import { kindLabel } from '@/lib/wizard/answers'
+import { asCompared } from '@/lib/wizard/similar'
 import { hasStarted } from '@/lib/wizard/start'
 import { capital } from '@/lib/wizard/words'
 import { entriesOf, kept, useAnswers } from '@/store/useAnswers'
@@ -82,6 +86,9 @@ export function IncidentCard() {
   const started = useStartDraft((s) => hasStarted(draftOfStart(s, me)))
   const [closing, setClosing] = useState(false)
   const [leaving, setLeaving] = useState(false)
+  const similar = useSimilarTo(incident && asCompared(incident))
+  // The question under it moves down when it comes: a press already on its way answers nothing.
+  const settled = useSettled(`${incident?.id} ${similar?.id}`)
 
   if (!incident) {
     const ended = incidents.searchEnded(activeTeamId)
@@ -151,7 +158,10 @@ export function IncidentCard() {
       <NotAccepted kind="incidents" />
       </section>
 
-      <SearchDetails key={incident.id} incident={incident} />
+      <div className="space-y-3" onClickCapture={settled}>
+        {similar && <SimilarLine mine={incident.id} found={similar} open />}
+        <SearchDetails key={incident.id} incident={incident} />
+      </div>
 
       <Card>
       {/* Who else is on it, and where. The point of joining a search is that
@@ -187,6 +197,13 @@ export function IncidentCard() {
       )}
 
       <JoinAccess incident={incident} />
+
+      {/* Left the start screen for this one ("Open that one"): what was answered there is kept. */}
+      {started && (
+        <Button className="mt-3 w-full" onClick={() => useStartDraft.getState().open()}>
+          Continue the search you started
+        </Button>
+      )}
 
       {!closing ? (
         <div className="mt-3 grid grid-cols-2 gap-2">

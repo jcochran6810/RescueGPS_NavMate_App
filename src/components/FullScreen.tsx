@@ -74,8 +74,8 @@ export function FullScreen({
           </div>
         </div>
       </div>
-      <div data-scroll className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
-        <div className="mx-auto flex max-w-2xl flex-col gap-2">{children}</div>
+      <div data-scroll className="min-h-0 flex-1 overflow-y-auto px-3 py-2 [@media(max-height:760px)]:py-1">
+        <div className="mx-auto flex max-w-2xl flex-col gap-2 [@media(max-height:760px)]:gap-1">{children}</div>
       </div>
       <div className="safe-bottom border-t border-white/10 bg-navy-900 px-3 pt-2">
         <div className="mx-auto max-w-2xl">{footer}</div>
@@ -144,7 +144,7 @@ export function AnswerButton({
 export function Ask({ text, children }: { text: string; children: ReactNode }) {
   return (
     <div role="alert" className="mt-1.5 rounded-xl border border-amber-400/40 bg-amber-500/10 p-2 [@media(max-height:760px)]:mt-1 [@media(max-height:760px)]:p-1.5">
-      <p className="mb-1.5 text-xs leading-4 text-amber-100">{text}</p>
+      <p className="mb-1.5 text-xs leading-4 text-amber-100 [@media(max-height:760px)]:mb-1">{text}</p>
       <div className="grid auto-cols-fr grid-flow-col gap-1.5">{children}</div>
     </div>
   )

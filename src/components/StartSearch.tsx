@@ -1,13 +1,16 @@
 import { useState, type ReactNode } from 'react'
 import { AnswerButton, Ask, BigButton, FullScreen } from '@/components/FullScreen'
 import { WhenAnswers, WhereAnswers } from '@/components/PlaceAndTime'
+import { SimilarLine } from '@/components/SimilarLine'
 import { useNow } from '@/hooks/useNow'
 import { useOnline } from '@/hooks/useOnline'
 import { useSettled } from '@/hooks/useSettled'
+import { useSimilarTo } from '@/hooks/useSimilarSearch'
 import { formatPlace } from '@/lib/placeText'
 import { formatAccuracy } from '@/lib/units'
 import { startQuestion } from '@/lib/wizard/answerStates.js'
 import { INCIDENT_KINDS, kindLabel } from '@/lib/wizard/answers'
+import { draftAsCompared } from '@/lib/wizard/similar'
 import {
   RADII,
   hasStarted,
@@ -34,7 +37,7 @@ import {
 } from '@/lib/wizard/start'
 import { useAuth } from '@/store/useAuth'
 import { useCoordFormat } from '@/store/useCoordFormat'
-import { goTo } from '@/store/useSection'
+import { goTo, goToTop } from '@/store/useSection'
 import { draftOfStart, useStartDraft } from '@/store/useStartDraft'
 import { startSearch } from '@/store/startSearch'
 import { toast } from '@/store/useToast'
@@ -76,10 +79,11 @@ export function StartScreen({ draft }: { draft: StartDraft }) {
   const at = timeOf(draft)
   const odd = timeQuestion(draft, now)
   const onLand = landQuestion(draft)
+  const similar = useSimilarTo(draftAsCompared(draft))
   const extra = left.length === 0 && again === null && !odd && !onLand ? nextExtra(draft) : null
 
   // Everything below folds and moves with each answer.
-  const settled = useSettled([type, draft.where, draft.when, again, odd?.kind, onLand, extra?.key].join())
+  const settled = useSettled([type, draft.where, draft.when, again, odd?.kind, onLand, extra?.key, similar?.id].join())
 
   const answer = (next: (d: StartDraft) => StartDraft) => {
     change(next)
@@ -106,7 +110,7 @@ export function StartScreen({ draft }: { draft: StartDraft }) {
       }
       close()
       useStartDraft.getState().clear()
-      goTo('incident')
+      goToTop('incident')
     } finally {
       setStarting(false)
     }
@@ -153,13 +157,22 @@ export function StartScreen({ draft }: { draft: StartDraft }) {
           )
         }
         footer={
-          <BigButton onClick={() => void start()} disabled={starting} quiet={left.length > 0}>
-            {starting ? 'Starting' : startLabel(draft)}
-          </BigButton>
+          <>
+            {/* Above the button, which stays where it is, and under the answers, which stay where they are. */}
+            {similar && !starting && (
+              <div className="mb-2 [@media(max-height:760px)]:-mt-1 [@media(max-height:760px)]:mb-1">
+                <SimilarLine mine={draft.incidentId} found={similar} />
+              </div>
+            )}
+            <BigButton onClick={() => void start()} disabled={starting} quiet={left.length > 0}>
+              {starting ? 'Starting' : startLabel(draft)}
+            </BigButton>
+          </>
         }
       >
         <Question title={startQuestion('incidentType', type)} ring={ring('what', 'kind')} answered={!!type && again !== 'what' ? (kindLabel(type) ?? '') : null} onChange={() => reopen('what')}>
-          <div className="grid grid-cols-2 gap-1.5">
+          {/* Opened again on a small phone there can be a question under both others too: three in a row. */}
+          <div className={'grid grid-cols-2 gap-1.5' + (again === 'what' ? ' [@media(max-height:760px)]:grid-cols-3' : '')}>
             {INCIDENT_KINDS.map((t) => (
               <AnswerButton key={t.id} pressed={type === t.id} className={t.id === 'other' ? 'col-span-2' : ''} onClick={() => answer((d) => pickKind(d, t.id))}>
                 {t.startLabel}
@@ -279,7 +292,7 @@ function Question({
   return (
     <section
       aria-label={title}
-      className={'rounded-2xl border bg-navy-900 px-2.5 py-2 [@media(max-height:760px)]:py-1.5 ' + (ring ? 'border-amber-300 ring-2 ring-amber-300/40' : 'border-white/15')}
+      className={'rounded-2xl border bg-navy-900 px-2.5 py-2 [@media(max-height:760px)]:py-1 ' + (ring ? 'border-amber-300 ring-2 ring-amber-300/40' : 'border-white/15')}
     >
       {answered === null ? (
         <>
@@ -311,9 +324,13 @@ function Question({
 /** A question that helps when it is known already. The search does not wait for it. */
 function ExtraQuestion({ extra, onAnswer }: { extra: Extra; onAnswer: (value: unknown) => void }) {
   return (
-    <section aria-label={extra.question} className="rounded-2xl border border-dashed border-white/25 px-2.5 py-2">
-      <p className="text-xs leading-4 text-slate-300">If you know it now, not needed to start</p>
-      <h3 className="mb-1.5 text-sm leading-5 font-semibold text-slate-50">{extra.question}</h3>
+    <section aria-label={extra.question} className="rounded-2xl border border-dashed border-white/25 px-2.5 py-2 [@media(max-height:760px)]:py-1">
+      <div className="mb-1.5 [@media(max-height:760px)]:mb-1 [@media(max-height:760px)]:flex [@media(max-height:760px)]:flex-row-reverse [@media(max-height:760px)]:items-baseline [@media(max-height:760px)]:justify-between [@media(max-height:760px)]:gap-2">
+        <p className="shrink-0 text-xs leading-4 text-slate-300">
+          If you know it now<span className="[@media(max-height:760px)]:hidden">, not needed to start</span>
+        </p>
+        <h3 className="text-sm leading-5 font-semibold text-slate-50">{extra.question}</h3>
+      </div>
       <div className={'grid gap-1.5 ' + (extra.answers.length === 2 ? 'grid-cols-2' : extra.answers.length > 6 ? 'grid-cols-4' : 'grid-cols-3')}>
         {extra.answers.map((a) => (
           <AnswerButton key={a.label} dashed={a.value === null} onClick={() => onAnswer(a.value)}>

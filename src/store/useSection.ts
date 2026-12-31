@@ -64,6 +64,12 @@ export function goTo(tab: TabId) {
   else useSection.setState({ tab })
 }
 
+/** The same, and at its top also when it is the one on the screen already. */
+export function goToTop(tab: TabId) {
+  goTo(tab)
+  if (typeof window !== 'undefined') window.scrollTo?.({ top: 0 })
+}
+
 /** The previous screen — the same as the phone's back button. */
 export function goBack() {
   stack?.back()

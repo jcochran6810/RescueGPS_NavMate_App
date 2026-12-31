@@ -23,6 +23,7 @@ import { WaypointSheet } from '@/components/WaypointSheet'
 import { useIncidentTelemetry } from '@/hooks/useIncidentUnits'
 import { useIncidentFeeds } from '@/hooks/useIncidentFeeds'
 import { useAlertFeed } from '@/hooks/useAlertFeed'
+import { useSimilarWatch } from '@/hooks/useSimilarSearch'
 import { useNavigationEngine } from '@/hooks/useNavigationEngine'
 import { useNavigation } from '@/store/useNavigation'
 import { useNavUi } from '@/store/useNavUi'
@@ -323,6 +324,7 @@ function IncidentTelemetry() {
   useIncidentFeeds()
   useAdoptOwnRecords()
   useAlertFeed()
+  useSimilarWatch()
   useTaskSteering()
   useOwnPattern()
   return null
