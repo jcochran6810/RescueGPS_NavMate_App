@@ -303,6 +303,7 @@ The rules every session needs stayed in CLAUDE.md.
 - **Where the book has two rules, the one that finds a person more surely.**
   `suggestedSpacing`: 0.1 NM lanes for a person (H.5.4.4, first search without a
   plan), in proportion over 0.5 NM of probable error, not one sweep width (0.3).
+  Where the crew types how far out to search, that radius counts as 1.1 errors.
   0.1 NM is also the closest a boat can steer, so that floor comes last.
   `suggestedSectorRadiusNM`: legs of twice the sweep width (3.4.2.1(c)), not the
   IMO's 2 to 5 NM; held at 2 NM for rafts and boats, whose width is large. A
