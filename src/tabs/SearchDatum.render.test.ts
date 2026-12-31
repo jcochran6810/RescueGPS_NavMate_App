@@ -139,6 +139,23 @@ describe('which last known position the search works from', () => {
   })
 })
 
+describe('how good the last known position is', () => {
+  it('says which figures are our own, and offers 15 NM for a boat that does not know where it is', () => {
+    const form = datumScreen()
+    expect(form).toContain('Boat, position not known well')
+    expect(form).toMatch(/1.0 NM for a witness and 2.5 NM for an estimate are this app&#x27;s own starting figures, not published ones/)
+    expect(form).toMatch(/Coast Guard counts 15 NM for a boat that does not know its position/)
+    // Nobody has chosen yet: a witness, as before.
+    expect(form).toMatch(/aria-pressed="true"[^>]*>Witness</)
+  })
+  it('an incident that does not say how good its position is: the same words', () => {
+    put([], incident({ lkp_lat: 29.5, lkp_lng: -94.8, lkp_time: iso(NOW - H) }))
+    expect(datumScreen()).toMatch(/The error is this app&#x27;s own starting figure; the Coast Guard counts 15 NM/)
+    put([], incident({ lkp_lat: 29.5, lkp_lng: -94.8, lkp_time: iso(NOW - H), lkp_source: 'gps_device' }))
+    expect(datumScreen()).not.toContain('own starting figure')
+  })
+})
+
 describe('a drift marker that was picked up', () => {
   const T = NOW - H
   const north = (metres: number) => 29.5 + metres / 1852 / 60

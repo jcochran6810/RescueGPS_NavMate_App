@@ -57,7 +57,8 @@ cannot overwrite each other.
   retrieve, and the measured set and drift), and clues found. A worksheet
   keeps the datum current — LKP carried by current and leeway for the time
   adrift, with left/right divergence positions and a first search radius from
-  the IAMSAR error method. The datum saves as a waypoint so ETA, Compass and
+  the root-sum-square error method with a drift error of 30 % of the distance
+  (an older planning figure). The datum saves as a waypoint so ETA, Compass and
   Track can steer to it, and the whole picture exports as a JSON report in
   RescueGPS's own field names, ready for its drift engine. All of it works
   offline and syncs later.

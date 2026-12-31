@@ -51,8 +51,11 @@ The rules every session needs stayed in CLAUDE.md.
 - **The datum is worked out over every reading, not the last one.**
   `computeDatumFromHistory` cuts the time adrift at each reading. Its left and
   right datums can lie outside the drift error, so a search covers
-  `searchRadiusNM`, or two areas when they are 4 drift errors apart or more
-  (COMDTINST 16130.2I, H.3.7). With neither wind nor current the drift is
+  `searchRadiusNM`, or two areas when they are 4 total errors apart or more
+  (reported from IAMSAR Volume II, not read there; COMDTINST 16130.2I, H.3.7(d),
+  uses the same limit for the start error of the next drift update). The drift
+  error of 30 % of the way is an older planning figure, not current US doctrine.
+  With neither wind nor current the drift is
   unknown and there is no radius to offer.
 - **A pattern being steered does not move.** `useSearchPlan` freezes the legs when
   the crew presses Steer. New drift, a new LKP or a changed setting never
@@ -282,12 +285,23 @@ The rules every session needs stayed in CLAUDE.md.
   gives a destination the table of the station nearest it, within 25 NM, and
   otherwise says there is none or it is not on the phone. The 25 NM is our own
   figure, not a published one. A leg out of the station's reach gets no tide.
-- **Fog narrows the strip a lookout covers.** `sweepWidthNM`
-  (`src/lib/search.ts`) is never more than the published small boat width for the
-  visibility (U.S. Coast Guard Addendum COMDTINST 16130.2I, Table H-19, with the
-  sea factor of Table H-10). Command reads the same table. Under 1 NM nothing is
+- **The strip a lookout covers is the published one, always.** `sweepWidthNM`
+  (`src/lib/search.ts`) is the small boat width of Table H-19 for the visibility
+  (COMDTINST 16130.2I, February 2026), times the worse of sea and wind (Table
+  H-10: over 3 ft or 15 kn half, over 5 ft or 25 kn a quarter), times a tenth at
+  night (H.4.2.3(a)(4), an upper limit, bare eyes, no light on the object).
+  Command reads the same tables. There used to be a second table of our own for
+  clear weather and for night, with no source and too wide. Under 1 NM nothing is
   published and the 1 NM width is taken down in proportion, which the screen
-  calls our own estimate. Not entered is said on the screen.
+  calls our own estimate. Visibility not entered counts as clear, and is said.
+  Never round the width before the chance is worked out: 0.0075 would be 0.01.
+- **Where the book has two rules, the one that finds a person more surely.**
+  `suggestedSpacing`: 0.1 NM lanes for a person (H.5.4.4, first search without a
+  plan), in proportion over 0.5 NM of probable error, not one sweep width (0.3).
+  0.1 NM is also the closest a boat can steer, so that floor comes last.
+  `suggestedSectorRadiusNM`: legs of twice the sweep width (3.4.2.1(c)), not the
+  IMO's 2 to 5 NM; held at 2 NM for rafts and boats, whose width is large. A
+  sector's chance uses coverage 2.86 W / R. The screen names the rule.
 - **A marker's pick-up is judged before it is used.** `pickedUp` and
   `markerDrift` (`src/lib/markers.ts`) hold the whole time in the water to the
   rule "Record drift here" has, with the worse of the two fixes. One refused
