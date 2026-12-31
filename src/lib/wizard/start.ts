@@ -301,6 +301,14 @@ export function startRows(d: StartDraft, incidentNumber: string, by: By | null, 
   }
 }
 
+/** The time on the record: read hours or days later, so with its date, and counted from the start. */
+function recordedWhen(atMs: number, about: boolean, startMs: number): string {
+  const min = Math.round((startMs - atMs) / 60_000)
+  const date = new Date(atMs).toLocaleDateString([], { month: 'short', day: 'numeric' })
+  const gap = min < 1 ? 'when' : agoWords(atMs, startMs).replace(/ago$/, 'before')
+  return `${about ? 'About ' : ''}${clock(atMs)} on ${date}, ${gap} the search was started`
+}
+
 /** The start in one line, for the record. */
 function startWords(d: StartDraft, a: Answers, nowMs: number): string {
   const kind = schema.incidentTypes.find((t) => t.id === a.incidentType)?.startLabel ?? 'Search'
@@ -308,7 +316,7 @@ function startWords(d: StartDraft, a: Answers, nowMs: number): string {
   const r = radiusOf(d)
   const where = at
     ? `${at.lat.toFixed(5)}, ${at.lon.toFixed(5)}${r === null ? '' : r === 0 ? ' (exact)' : ` (within ${r} nm)`}`
-    : (String(a.areaDescription ?? '') || 'place not known')
+    : (String(a.areaDescription ?? '') || 'Place not known')
   const t = a.lkpTime ? timeOf(d) : null
-  return `Search started in NavMate. ${kind}. ${where}. ${t === null ? 'Time not known' : whenWords(t, a.lkpTimeEstimated === true, nowMs)}.`
+  return `Search started in NavMate. ${kind}. ${where}. ${t === null ? 'Time not known' : recordedWhen(t, a.lkpTimeEstimated === true, nowMs)}.`
 }

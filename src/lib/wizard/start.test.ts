@@ -111,6 +111,14 @@ describe('nothing is made up', () => {
     expect(saidForDatum({ ...boxed, lkp_lat: 29.5 })).toEqual({})
   })
 
+  it('the line for the record reads right a day later too: the date, and no "today" or "ago"', () => {
+    const line = (d: StartDraft) => rows(d).entry.description
+    expect(line(setWhen(seen(), 'minus_30', NOW))).toMatch(/ About 12:30 PM on Jun 10, 30 min before the search was started\.$/)
+    expect(line(setWhen(seen(), 'just_now', NOW))).toMatch(/ 1:00 PM on Jun 10, when the search was started\.$/)
+    const none = placeNotKnown(timeNotKnown(pickKind(fresh(), 'missing_vessel')))
+    expect(line(none)).toBe('Search started in NavMate. Boat missing or overdue. Place not known. Time not known.')
+  })
+
   it('10, 30 and 60 minutes ago are "about"; just now and a set time are not', () => {
     for (const way of Object.keys(MINUTES_AGO) as (keyof typeof MINUTES_AGO)[]) {
       const { incident } = rows(seen({ when: (d) => setWhen(d, way, NOW) }))
