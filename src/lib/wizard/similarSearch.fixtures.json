@@ -1,0 +1,1627 @@
+{
+ "$comment": "Cases for similarSearch.js, written by hand by RescueGPS (frontend/src/features/incident/wizardContract/). Both apps test the same rule with a byte-equal copy. similarSearch(mine, others, Date.parse(now), { notTheSame, told }) gives `expect` without its line, or null; similarLine(result) gives the line. 0.02 degrees of latitude is 1.2 nm (one degree is 3440.065 * pi / 180 = 60.04 nm). `mine.openedAt` null: the start screen is open; else the search is started.",
+ "version": 1,
+ "now": "2026-12-31T12:00:00.000Z",
+ "cases": [
+  {
+   "id": "person_near",
+   "why": "Same kind, 1.2 nm, 4 min ago",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.36,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:56:00.000Z",
+     "lastSeenAt": "2026-12-31T11:50:00.000Z"
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": {
+    "id": "a",
+    "type": "missing_person_piw",
+    "distanceNm": 1.2,
+    "openedMinutesAgo": 4,
+    "hasPlace": true,
+    "more": 0,
+    "line": "A search for a person in the water was opened 4 min ago, 1.2 nm from here."
+   }
+  },
+  {
+   "id": "no_kind",
+   "why": "What is missing is not answered: nothing is said",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": null,
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.34,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:56:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": null
+  },
+  {
+   "id": "none_loaded",
+   "why": "No other search on this device",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [],
+   "notTheSame": [],
+   "told": [],
+   "expect": null
+  },
+  {
+   "id": "person_and_boat",
+   "why": "A person in the water and an overdue boat belong together",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_vessel",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.39,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:30:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": {
+    "id": "a",
+    "type": "missing_vessel",
+    "distanceNm": 3.0,
+    "openedMinutesAgo": 30,
+    "hasPlace": true,
+    "more": 0,
+    "line": "A search for a missing or overdue boat was opened 30 min ago, 3.0 nm from here."
+   }
+  },
+  {
+   "id": "person_and_empty_boat",
+   "why": "A person in the water and an empty boat belong together",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "found_watercraft",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.39,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T12:00:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": {
+    "id": "a",
+    "type": "found_watercraft",
+    "distanceNm": 3.0,
+    "openedMinutesAgo": 0,
+    "hasPlace": true,
+    "more": 0,
+    "line": "A search about an empty boat was opened just now, 3.0 nm from here."
+   }
+  },
+  {
+   "id": "boat_and_empty_boat",
+   "why": "A missing boat and an empty boat belong together",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_vessel",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "found_watercraft",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.39,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T09:55:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": {
+    "id": "a",
+    "type": "found_watercraft",
+    "distanceNm": 3.0,
+    "openedMinutesAgo": 125,
+    "hasPlace": true,
+    "more": 0,
+    "line": "A search about an empty boat was opened 2 h 5 min ago, 3.0 nm from here."
+   }
+  },
+  {
+   "id": "debris_fits_all",
+   "why": "Debris fits every kind",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_vessel",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "debris_found",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.39,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:00:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": {
+    "id": "a",
+    "type": "debris_found",
+    "distanceNm": 3.0,
+    "openedMinutesAgo": 60,
+    "hasPlace": true,
+    "more": 0,
+    "line": "A search about debris or gear was opened 1 h ago, 3.0 nm from here."
+   }
+  },
+  {
+   "id": "other_fits_all",
+   "why": "Something else fits every kind",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "other",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.39,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:51:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": {
+    "id": "a",
+    "type": "missing_person_piw",
+    "distanceNm": 3.0,
+    "openedMinutesAgo": 9,
+    "hasPlace": true,
+    "more": 0,
+    "line": "A search for a person in the water was opened 9 min ago, 3.0 nm from here."
+   }
+  },
+  {
+   "id": "old_code_fits_all",
+   "why": "A kind this version does not know is something else",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "medical",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.39,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:51:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": {
+    "id": "a",
+    "type": "medical",
+    "distanceNm": 3.0,
+    "openedMinutesAgo": 9,
+    "hasPlace": true,
+    "more": 0,
+    "line": "Another search was opened 9 min ago, 3.0 nm from here."
+   }
+  },
+  {
+   "id": "same_place",
+   "why": "No distance worth a number",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.34,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:56:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": {
+    "id": "a",
+    "type": "missing_person_piw",
+    "distanceNm": 0.0,
+    "openedMinutesAgo": 4,
+    "hasPlace": true,
+    "more": 0,
+    "line": "A search for a person in the water was opened 4 min ago, at the same place."
+   }
+  },
+  {
+   "id": "five_nm_margin",
+   "why": "No circles: 4.8 nm is inside the 5 nm",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.42,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:56:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": {
+    "id": "a",
+    "type": "missing_person_piw",
+    "distanceNm": 4.8,
+    "openedMinutesAgo": 4,
+    "hasPlace": true,
+    "more": 0,
+    "line": "A search for a person in the water was opened 4 min ago, 4.8 nm from here."
+   }
+  },
+  {
+   "id": "too_far",
+   "why": "No circles: 6.0 nm is outside the 5 nm",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.44,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:56:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": null
+  },
+  {
+   "id": "circles_added",
+   "why": "6.0 nm with a circle of 1 nm on both sides: 1 + 1 + 5 = 7 nm is enough",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": 1,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.44,
+     "lng": -94.72,
+     "radiusNm": 1,
+     "openedAt": "2026-12-31T11:56:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": {
+    "id": "a",
+    "type": "missing_person_piw",
+    "distanceNm": 6.0,
+    "openedMinutesAgo": 4,
+    "hasPlace": true,
+    "more": 0,
+    "line": "A search for a person in the water was opened 4 min ago, 6.0 nm from here."
+   }
+  },
+  {
+   "id": "one_circle_short",
+   "why": "6.004 nm with one circle of 1 nm: 1 + 5 = 6 nm is not enough",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": 1,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.44,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:56:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": null
+  },
+  {
+   "id": "both_circles_far",
+   "why": "15.01 nm with circles of 5 nm each: 5 + 5 + 5 = 15 nm is not enough",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": 5,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.59,
+     "lng": -94.72,
+     "radiusNm": 5,
+     "openedAt": "2026-12-31T11:56:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": null
+  },
+  {
+   "id": "across_180",
+   "why": "Either side of the 180 degree line: 0.04 deg of longitude at the equator = 2.4 nm",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 0.0,
+    "lng": 179.98,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 0.0,
+     "lng": -179.98,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:56:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": {
+    "id": "a",
+    "type": "missing_person_piw",
+    "distanceNm": 2.4,
+    "openedMinutesAgo": 4,
+    "hasPlace": true,
+    "more": 0,
+    "line": "A search for a person in the water was opened 4 min ago, 2.4 nm from here."
+   }
+  },
+  {
+   "id": "closed",
+   "why": "Closed searches do not count",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "closed",
+     "exercise": false,
+     "lat": 29.34,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:56:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": null
+  },
+  {
+   "id": "suspended",
+   "why": "A suspended search is not active",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "suspended",
+     "exercise": false,
+     "lat": 29.34,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:56:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": null
+  },
+  {
+   "id": "older_than_12h",
+   "why": "Opened 13 h ago, last seen 14 h ago",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.34,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-30T23:00:00.000Z",
+     "lastSeenAt": "2026-12-30T22:00:00.000Z"
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": null
+  },
+  {
+   "id": "seen_in_12h",
+   "why": "Opened 13 h ago, and last seen 2 h ago: a search that is still about now",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.34,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-30T23:00:00.000Z",
+     "lastSeenAt": "2026-12-31T10:00:00.000Z"
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": {
+    "id": "a",
+    "type": "missing_person_piw",
+    "distanceNm": 0.0,
+    "openedMinutesAgo": 780,
+    "hasPlace": true,
+    "more": 0,
+    "line": "A search for a person in the water was opened 13 h ago, at the same place."
+   }
+  },
+  {
+   "id": "opened_in_12h_seen_long_ago",
+   "why": "Opened 1 h ago about somebody seen 20 h ago",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.34,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:00:00.000Z",
+     "lastSeenAt": "2026-12-30T16:00:00.000Z"
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": {
+    "id": "a",
+    "type": "missing_person_piw",
+    "distanceNm": 0.0,
+    "openedMinutesAgo": 60,
+    "hasPlace": true,
+    "more": 0,
+    "line": "A search for a person in the water was opened 1 h ago, at the same place."
+   }
+  },
+  {
+   "id": "mine_no_place",
+   "why": "No place here: opened less than 60 min ago counts",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": null,
+    "lng": null,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.34,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:01:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": {
+    "id": "a",
+    "type": "missing_person_piw",
+    "distanceNm": null,
+    "openedMinutesAgo": 59,
+    "hasPlace": true,
+    "more": 0,
+    "line": "A search for a person in the water was opened 59 min ago."
+   }
+  },
+  {
+   "id": "mine_no_place_old",
+   "why": "No place here: opened 60 min ago does not count",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": null,
+    "lng": null,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.34,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:00:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": null
+  },
+  {
+   "id": "theirs_no_place",
+   "why": "The other one has no place on the map",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": null,
+     "lng": null,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:48:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": {
+    "id": "a",
+    "type": "missing_person_piw",
+    "distanceNm": null,
+    "openedMinutesAgo": 12,
+    "hasPlace": false,
+    "more": 0,
+    "line": "A search for a person in the water was opened 12 min ago. It has no place on the map yet."
+   }
+  },
+  {
+   "id": "theirs_no_place_seen_only",
+   "why": "No place and opened long ago: last seen a moment ago does not help",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": null,
+     "lng": null,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T07:00:00.000Z",
+     "lastSeenAt": "2026-12-31T11:55:00.000Z"
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": null
+  },
+  {
+   "id": "exercise_not_real",
+   "why": "An exercise is never the same as a real search",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": true,
+     "lat": 29.34,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:56:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": null
+  },
+  {
+   "id": "real_not_exercise",
+   "why": "Nor the other way round",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": true,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.34,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:56:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": null
+  },
+  {
+   "id": "two_exercises",
+   "why": "Two exercises can be the same one",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": true,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": true,
+     "lat": 29.34,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:56:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": {
+    "id": "a",
+    "type": "missing_person_piw",
+    "distanceNm": 0.0,
+    "openedMinutesAgo": 4,
+    "hasPlace": true,
+    "more": 0,
+    "line": "A search for a person in the water was opened 4 min ago, at the same place."
+   }
+  },
+  {
+   "id": "my_own_retry",
+   "why": "The search of these very answers (its save key), saved by a try whose answer was lost",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": "mine",
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.34,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:59:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": null
+  },
+  {
+   "id": "answered_another",
+   "why": "\"This is another one\" was pressed",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.34,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:56:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [
+    "a"
+   ],
+   "told": [],
+   "expect": null
+  },
+  {
+   "id": "answered_another_next",
+   "why": "The next one is still said",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.34,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:56:00.000Z",
+     "lastSeenAt": null
+    },
+    {
+     "id": "b",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.39,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:40:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [
+    "a"
+   ],
+   "told": [],
+   "expect": {
+    "id": "b",
+    "type": "missing_person_piw",
+    "distanceNm": 3.0,
+    "openedMinutesAgo": 20,
+    "hasPlace": true,
+    "more": 0,
+    "line": "A search for a person in the water was opened 20 min ago, 3.0 nm from here."
+   }
+  },
+  {
+   "id": "nearest_first",
+   "why": "The nearest is shown, with how many more",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "far",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.42,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:58:00.000Z",
+     "lastSeenAt": null
+    },
+    {
+     "id": "near",
+     "clientId": null,
+     "type": "found_watercraft",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.36,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:20:00.000Z",
+     "lastSeenAt": null
+    },
+    {
+     "id": "gone",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.84,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:59:00.000Z",
+     "lastSeenAt": null
+    },
+    {
+     "id": "noplace",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": null,
+     "lng": null,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:57:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": {
+    "id": "near",
+    "type": "found_watercraft",
+    "distanceNm": 1.2,
+    "openedMinutesAgo": 40,
+    "hasPlace": true,
+    "more": 2,
+    "line": "A search about an empty boat was opened 40 min ago, 1.2 nm from here. 2 more could be the same one."
+   }
+  },
+  {
+   "id": "equally_near_newest",
+   "why": "Equally near: the newest",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "old",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.36,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:10:00.000Z",
+     "lastSeenAt": null
+    },
+    {
+     "id": "new",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.36,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:55:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": {
+    "id": "new",
+    "type": "missing_person_piw",
+    "distanceNm": 1.2,
+    "openedMinutesAgo": 5,
+    "hasPlace": true,
+    "more": 1,
+    "line": "A search for a person in the water was opened 5 min ago, 1.2 nm from here. 1 more could be the same one."
+   }
+  },
+  {
+   "id": "no_places_newest",
+   "why": "No distances: the newest",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": null,
+    "lng": null,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "old",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.34,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:10:00.000Z",
+     "lastSeenAt": null
+    },
+    {
+     "id": "new",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.34,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:55:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": {
+    "id": "new",
+    "type": "missing_person_piw",
+    "distanceNm": null,
+    "openedMinutesAgo": 5,
+    "hasPlace": true,
+    "more": 1,
+    "line": "A search for a person in the water was opened 5 min ago. 1 more could be the same one."
+   }
+  },
+  {
+   "id": "other_clock",
+   "why": "Opened 2 min in the future by another clock: now",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.34,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T12:02:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": {
+    "id": "a",
+    "type": "missing_person_piw",
+    "distanceNm": 0.0,
+    "openedMinutesAgo": 0,
+    "hasPlace": true,
+    "more": 0,
+    "line": "A search for a person in the water was opened just now, at the same place."
+   }
+  },
+  {
+   "id": "clock_far_off",
+   "why": "Opened 3 h in the future, seen 1 h ago: no claim about when",
+   "mine": {
+    "id": null,
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": null,
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.34,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T15:00:00.000Z",
+     "lastSeenAt": "2026-12-31T11:00:00.000Z"
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": {
+    "id": "a",
+    "type": "missing_person_piw",
+    "distanceNm": 0.0,
+    "openedMinutesAgo": null,
+    "hasPlace": true,
+    "more": 0,
+    "line": "A search for a person in the water is open, at the same place."
+   }
+  },
+  {
+   "id": "after_start_arrives",
+   "why": "Started 2 min ago, the other one 6 min ago: said",
+   "mine": {
+    "id": "m",
+    "clientId": "mine",
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": "2026-12-31T11:58:00.000Z",
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.36,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:54:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": {
+    "id": "a",
+    "type": "missing_person_piw",
+    "distanceNm": 1.2,
+    "openedMinutesAgo": 6,
+    "hasPlace": true,
+    "more": 0,
+    "line": "A search for a person in the water was opened 6 min ago, 1.2 nm from here."
+   }
+  },
+  {
+   "id": "after_start_other_side",
+   "why": "The other side: started 6 min ago, the other one 2 min ago: said there too",
+   "mine": {
+    "id": "a",
+    "clientId": null,
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": "2026-12-31T11:54:00.000Z",
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "m",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.36,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:58:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": {
+    "id": "m",
+    "type": "missing_person_piw",
+    "distanceNm": 1.2,
+    "openedMinutesAgo": 2,
+    "hasPlace": true,
+    "more": 0,
+    "line": "A search for a person in the water was opened 2 min ago, 1.2 nm from here."
+   }
+  },
+  {
+   "id": "after_start_over",
+   "why": "Both started more than 5 min ago: not said for the first time",
+   "mine": {
+    "id": "m",
+    "clientId": null,
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": "2026-12-31T11:54:00.000Z",
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.36,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:53:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [],
+   "expect": null
+  },
+  {
+   "id": "after_start_told_stays",
+   "why": "Said once, it stays until it is answered",
+   "mine": {
+    "id": "m",
+    "clientId": null,
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": "2026-12-31T11:44:00.000Z",
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "active",
+     "exercise": false,
+     "lat": 29.36,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:43:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [
+    "a"
+   ],
+   "expect": {
+    "id": "a",
+    "type": "missing_person_piw",
+    "distanceNm": 1.2,
+    "openedMinutesAgo": 17,
+    "hasPlace": true,
+    "more": 0,
+    "line": "A search for a person in the water was opened 17 min ago, 1.2 nm from here."
+   }
+  },
+  {
+   "id": "after_start_told_ended",
+   "why": "Said once, and the other one was ended since: gone",
+   "mine": {
+    "id": "m",
+    "clientId": null,
+    "type": "missing_person_piw",
+    "status": "active",
+    "exercise": false,
+    "lat": 29.34,
+    "lng": -94.72,
+    "radiusNm": null,
+    "openedAt": "2026-12-31T11:44:00.000Z",
+    "lastSeenAt": null
+   },
+   "others": [
+    {
+     "id": "a",
+     "clientId": null,
+     "type": "missing_person_piw",
+     "status": "closed",
+     "exercise": false,
+     "lat": 29.36,
+     "lng": -94.72,
+     "radiusNm": null,
+     "openedAt": "2026-12-31T11:43:00.000Z",
+     "lastSeenAt": null
+    }
+   ],
+   "notTheSame": [],
+   "told": [
+    "a"
+   ],
+   "expect": null
+  }
+ ]
+}
