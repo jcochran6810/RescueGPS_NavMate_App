@@ -511,8 +511,8 @@
       {
         "key": "piwPossibility",
         "question": "Could someone be in the water?",
-        "changes": "For the description. A person in the water drifts another way than the boat: add them as a person.",
-        "effect": "none",
+        "changes": "Yes starts the survival estimate. A person in the water drifts another way than the boat: add them as a person.",
+        "effect": "time",
         "answers": [
           { "label": "Yes", "value": true },
           { "label": "No", "value": false },
@@ -575,8 +575,8 @@
       {
         "key": "piwPossibility",
         "question": "Was anyone aboard?",
-        "changes": "For the description. Someone in the water drifts another way than the boat: add them as a person.",
-        "effect": "none",
+        "changes": "Yes starts the survival estimate. Someone in the water drifts another way than the boat: add them as a person.",
+        "effect": "time",
         "answers": [
           { "label": "Yes", "value": true },
           { "label": "No", "value": false },
@@ -689,8 +689,8 @@
       {
         "key": "piwPossibility",
         "question": "Could someone be in the water?",
-        "changes": "For the description.",
-        "effect": "none",
+        "changes": "Yes starts the survival estimate.",
+        "effect": "time",
         "answers": [
           { "label": "Yes", "value": true },
           { "label": "No", "value": false },
