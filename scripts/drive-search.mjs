@@ -91,7 +91,7 @@ await page.waitForTimeout(700)
  * from — a banner that only appeared beside its own inputs would pass a
  * sloppier check and be useless.
  */
-const banner = () => page.getByRole('status').filter({ hasText: /Survival: |Past the published table/ })
+const banner = () => page.getByRole('status').filter({ hasText: /Survival: |ife jacket|an drown|Past the published table/ })
 await openTab(/^Home\b/)
 ok('the survival clock is on a page that is not the one it was typed on',
    await banner().count() > 0,
@@ -100,8 +100,8 @@ ok('and it says the water temperature it is working from',
    /55\s*°F/.test(await banner().first().textContent() ?? ''),
    (await banner().first().textContent() ?? '').trim())
 // Nobody has said there is a life jacket, and the estimate must not assume one.
-ok('with the life jacket reported as unknown rather than assumed',
-   /life jacket not known/.test(await banner().first().textContent() ?? ''))
+ok('with the life jacket reported as unknown rather than assumed, and no countdown without one',
+   /^Life jacket not known: (?!.* left)/.test((await banner().first().textContent() ?? '').trim()))
 
 const footerBottom = await page.evaluate(() => {
   const el = document.querySelector('.safe-bottom')

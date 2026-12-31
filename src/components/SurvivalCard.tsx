@@ -4,7 +4,7 @@ import { useFormat } from '@/hooks/useFormat'
 import { useNow } from '@/hooks/useNow'
 import { answerLifeJacket, useSurvival } from '@/hooks/useSurvival'
 import { formatDuration } from '@/lib/geo'
-import { formatSurvivalRange, handsFailSoon, jacketCounts, ONLY_WHILE, pfdOf, SURVIVAL_SOURCE, type PfdStatus } from '@/lib/survival'
+import { formatSurvivalRange, handsFailSoon, ONLY_WHILE, pfdOf, SURVIVAL_SOURCE, toneOf, WARM_WATER_F, type PfdStatus, type SurvivalTone } from '@/lib/survival'
 import { readNumber } from '@/lib/typedNumber'
 import { TEMP_SUFFIX, tempToCelsius } from '@/lib/units'
 import { useSarRecords } from '@/store/useSarRecords'
@@ -22,6 +22,12 @@ const JACKET_CHOICES: { id: PfdStatus; label: string }[] = [
   { id: 'unknown', label: 'Not known' },
 ]
 
+const COLOURS: Record<SurvivalTone, string> = {
+  danger: 'border-red-400/40 bg-red-500/10',
+  caution: 'border-amber-400/40 bg-amber-500/10',
+  good: 'border-emerald-400/40 bg-emerald-500/10',
+}
+
 const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
 /** How long the person can live in this water, and what that rests on. */
@@ -31,48 +37,63 @@ export function SurvivalCard() {
   const s = useSurvival(nowMs)
   const { estimate: est, since, waterTemp } = s
 
-  if (s.ended) {
+  const nothingCounted = !s.applies
+    ? 'No survival time is counted: nobody has said that somebody is in the water. Say it on the Incident step, or choose a person as the search object in Search datum.'
+    : s.ended
+      ? 'Everybody on the list is picked up, so no survival time is counted. If somebody else is missing, add them.'
+      : null
+  if (nothingCounted) {
     return (
       <Card>
         <Label>Survival time</Label>
-        <EmptyState>Everybody on this search is out of the water.</EmptyState>
+        <EmptyState>{nothingCounted}</EmptyState>
       </Card>
     )
   }
 
   const pfd = pfdOf(s.jacket)
-  const urgent = est !== null && (est.primaryThreat === 'drowning' || est.window === 'past' || est.remainingMinutes <= 60)
   return (
     <Card>
       <Label>Survival time{s.who ? ` for ${s.who}` : ''}</Label>
 
-      {est && s.left ? (
+      {s.left && (
+        <div className={'rounded-xl border px-3 py-2.5 ' + COLOURS[est ? toneOf(est) : 'danger']}>
+          <div className={'tnum font-semibold text-slate-50 ' + (s.left.length > 30 ? 'text-lg leading-snug' : 'text-2xl')}>{s.left}</div>
+          {s.others && <div className="tnum mt-0.5 text-sm text-slate-200">{s.others}</div>}
+          {est && (
+            <div className="mt-0.5 text-xs text-slate-300">
+              Risk of drowning: {est.drowning}. {est.phaseLabel}
+            </div>
+          )}
+        </div>
+      )}
+      {est ? (
         <>
-          <div
-            className={
-              'rounded-xl border px-3 py-2.5 ' +
-              (urgent ? 'border-red-400/40 bg-red-500/10' : 'border-white/10 bg-white/5')
-            }
-          >
-            <div className="tnum text-2xl font-semibold text-slate-50">{s.left}</div>
-            <div className="mt-0.5 text-xs text-slate-300">{est.phaseLabel}</div>
-          </div>
           <div className="mt-2 grid grid-cols-2 gap-2">
             <Stat
               label="Exhausted or unconscious"
-              value={formatSurvivalRange(est.functionalMin, est.functionalMax)}
-              hint={handsFailSoon(est.waterTempF) ? 'arms and hands can fail in 10 to 20 minutes' : 'from going in'}
+              value={
+                est.functionalMax === 0
+                  ? 'Now: unconscious'
+                  : Number.isFinite(est.functionalMin)
+                    ? formatSurvivalRange(est.functionalMin, est.functionalMax)
+                    : 'When they tire'
+              }
+              hint={est.functionalMax === 0 ? undefined : handsFailSoon(est.waterTempF) ? 'arms and hands can fail in 10 to 20 minutes' : 'from going in'}
             />
-            <Stat
-              label="Survival window"
-              value={(est.waterTempF <= 32.5 ? 'under ' : '') + formatSurvivalRange(est.survivalMin, est.survivalMax)}
-              hint="from going in"
-            />
+            {est.window === 'airway' ? (
+              <Stat label="Survival window" value="No time given" />
+            ) : (
+              <Stat
+                label={est.primaryThreat === 'drowning' ? 'The cold alone' : 'Survival window'}
+                value={(est.waterTempF <= 32.5 ? 'under ' : '') + formatSurvivalRange(est.survivalMin, est.survivalMax)}
+                hint="from going in"
+              />
+            )}
           </div>
           <p className="mt-2 text-xs text-slate-300">
             These times hold only {ONLY_WHILE}. Without that, drowning takes minutes.
-            {pfd === 'no' ? ' With no life jacket they can drown long before the cold kills.' : ''}
-            {est.waterTempF > 68
+            {est.waterTempF > WARM_WATER_F
               ? ' In water over 20 °C (68 °F) searching for longer than 24 hours should be considered (IMO MSC.1/Circ.1594).'
               : ''}
           </p>
@@ -87,9 +108,10 @@ export function SurvivalCard() {
         </EmptyState>
       )}
 
-      {s.suit && est && (
-        <p className="mt-2 rounded-xl bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
-          An immersion suit is recorded. This clock does not count it, so the real time is likely longer than shown.
+      {s.note && <p className="mt-2 rounded-xl bg-red-500/10 px-3 py-2 text-xs text-red-100">{s.note}</p>}
+      {s.jacket === 'unknown' && (
+        <p className="mt-2 rounded-xl bg-red-500/10 px-3 py-2 text-xs text-red-100">
+          Life jacket not known: for drowning they count as without one, until somebody says.
         </p>
       )}
 
@@ -107,9 +129,9 @@ export function SurvivalCard() {
       {/* Always here: a mistyped one is put right where it is read. */}
       <WaterTempBox incidentId={s.picture.incident?.id ?? null} again={waterTemp !== null && !waterTemp.fromCommand} />
 
-      {s.count > 1 ? (
+      {s.count > 1 || (s.count === 0 && s.who) ? (
         <Button className="mt-2 w-full" onClick={() => goTo('incident')}>
-          Life jackets of {s.count} people
+          {s.count > 1 ? `Life jackets of ${s.count} people` : 'Add the person who is missing'}
         </Button>
       ) : (
         <div className="mt-2">
@@ -142,11 +164,10 @@ export function SurvivalCard() {
       )}
 
       <p className="mt-2 text-xs text-slate-400">
-        {est?.primaryThreat === 'drowning' ? 'Drowning is the danger now, before the cold. ' : ''}
-        {SURVIVAL_SOURCE}
-        {jacketCounts(s.jacket) ? ', changed for the life jacket answer by our own estimate' : ', with nothing added or taken off for a life jacket'}
-        . General guidance for most adults, never a reason to stop. Command also
-        counts clothing, age and build where it knows them, so its figure can differ.
+        {SURVIVAL_SOURCE}. General guidance for most adults, never a reason to stop. The risk of drowning, and what the
+        life jacket, clothing, sea, age, build and condition change, are our own estimates, the same as at command. They
+        bring the short end forward and never move the long end past the table. Only an immersion suit does
+        {est?.suit ? ', and one is counted here: three times the table' : ''}.
       </p>
     </Card>
   )

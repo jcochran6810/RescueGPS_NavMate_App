@@ -352,6 +352,8 @@ describe('a corrected last known position keeps the time in the water', () => {
       ],
       incident({ incident_time: iso(NOW - H) }),
     )
+    // In a life jacket: only then is there a time to count down.
+    useSearchPlan.getState().setJacket('inc', 'yes')
     expect(html(SurvivalBanner as never)).toContain('up to 3 h left')
     expect(patternScreen()).toContain('Up to 3 h left')
   })
@@ -420,7 +422,7 @@ describe('wind and current', () => {
     ])
     // Person in water, 10 kn: leeway 0.96 % of 10 kn = 0.096 kn.
     expect(datumScreen()).toContain('leeway 0.10 kn')
-    expect(patternScreen()).toContain('Survival window')
+    expect(patternScreen()).toMatch(/The cold alone.*2 h to 40 h/)
   })
 
   it('hours adrift with nothing recorded: the drift is said to be missing, not a tight circle', () => {
@@ -560,35 +562,47 @@ describe('one survival clock', () => {
 
   it('the strip and the card say the same, whatever was opened before', () => {
     put(warm({ incident_id: 'inc' }), incident())
+    // Nobody has said: no countdown, and red. 60 minutes to exhaustion, times 0.55, is over after two hours.
+    const unsaid = 'Life jacket not known: without one they may be too tired to stay up by now and can drown at any moment'
+    for (const shown of [strip(), patternScreen()]) {
+      expect(shown).toContain(unsaid)
+      expect(shown).not.toMatch(/\d (h|min) left/)
+    }
+    expect(strip()).toContain('bg-red-950')
+    useSearchPlan.getState().setJacket('inc', 'yes')
     expect(strip()).toContain('up to 4 h left')
+    expect(strip()).toMatch(/>life jacket</)
     expect(patternScreen()).toContain('Up to 4 h left')
-    expect(strip()).toContain('life jacket not known')
     useVictims.setState({ people: { inc: [{ id: 'v', incident_id: 'inc', created_at: iso(NOW), has_life_jacket: false, life_jacket_type: 'none', status: 'missing' }] } } as never)
-    // Confirmed none: the published 6 h stay (it used to say 1 h left, by our
-    // own figure), and drowning is what is said to come first.
-    expect(strip()).toContain('up to 4 h left')
-    expect(strip()).toContain('no life jacket')
-    expect(strip()).toContain('They can drown long before the cold kills')
-    expect(patternScreen()).toContain('30 min to 6 h')
-    expect(patternScreen()).toContain('With no life jacket they can drown long before the cold kills')
+    // Confirmed none: drowning comes first, as at command. It said "up to 4 h
+    // left" here, which reads as time to spare. The published 6 h stay, as what
+    // the cold alone does.
+    const none = 'No life jacket: they may be too tired to stay up by now and can drown at any moment'
+    for (const shown of [strip(), patternScreen()]) {
+      expect(shown).toContain(none)
+      expect(shown).not.toMatch(/\d (h|min) left/)
+    }
+    expect(strip()).toContain('bg-red-950')
+    expect(patternScreen()).toMatch(/The cold alone.*30 min to 6 h/)
   })
 
-  it('says that an immersion suit is not counted, on the strip and on the card', () => {
+  it('counts an immersion suit as command does, and says so on the card', () => {
     put(warm({ incident_id: 'inc' }), incident())
     const ana = (clothing_type: string) =>
-      useVictims.setState({ people: { inc: [{ id: 'v', incident_id: 'inc', created_at: iso(NOW), clothing_type, status: 'missing' }] } } as never)
+      useVictims.setState({ people: { inc: [{ id: 'v', incident_id: 'inc', created_at: iso(NOW), clothing_type, has_life_jacket: true, status: 'missing' }] } } as never)
     ana('light')
-    expect(strip() + patternScreen()).not.toContain('mmersion suit')
-    ana('immersion_suit')
-    expect(strip()).toContain('Immersion suit not counted: likely longer')
-    expect(patternScreen()).toContain('An immersion suit is recorded. This clock does not count it')
     expect(strip()).toContain('up to 4 h left')
+    expect(patternScreen()).not.toContain('one is counted here')
+    ana('immersion_suit')
+    // Three times 6 h, two of them gone.
+    expect(strip()).toContain('up to 16 h left')
+    expect(patternScreen()).toContain('one is counted here: three times the table')
   })
 
   it('an answer given on the card reaches the strip', () => {
     put(warm())
     useSearchPlan.getState().setJacket(null, 'no')
-    expect(strip()).toContain('They can drown long before the cold kills')
+    expect(strip()).toContain('No life jacket: they may be too tired to stay up by now')
     expect(patternScreen()).toContain('30 min to 6 h')
   })
 
@@ -650,6 +664,7 @@ describe('one survival clock', () => {
   it('a position recorded since the clock last ticked counts from now, not half a minute later', () => {
     // The strip's clock ticks every 30 seconds; the record is newer than it.
     put([lkp(L.lat, L.lon, NOW + 25_000, NOW + 25_000), conditions(NOW, { water_temp_c: 12.7778 })])
+    useSearchPlan.getState().setJacket(null, 'yes')
     expect(strip()).toContain('up to 6 h left')
     expect(patternScreen()).toContain('Up to 6 h left')
     // Hours ahead is a wrong time, and still counts nothing.
@@ -659,7 +674,8 @@ describe('one survival clock', () => {
 
   it('75 °F water is "3 h or more", not a countdown from 72 hours', () => {
     put([lkp(L.lat, L.lon, NOW - 4 * H, NOW - 4 * H), conditions(NOW - H, { water_temp_c: 23.8889 })])
-    expect(strip()).toContain('no set limit while they are awake and their face is out of the water')
+    useSearchPlan.getState().setJacket(null, 'yes')
+    expect(strip()).toContain('Survival: the table gives no end. Some die sooner')
     expect(patternScreen()).toContain('3 h or more')
     expect(patternScreen()).toContain('2 h to 12 h')
     expect(patternScreen()).toMatch(/searching for longer than 24 hours should be considered \(IMO MSC.1\/Circ.1594\)/)
@@ -680,6 +696,64 @@ describe('one survival clock', () => {
     put([lkp(L.lat, L.lon, NOW - 9 * H, NOW - 9 * H), conditions(NOW - H, { water_temp_c: 12.7778 })])
     expect(strip()).toContain('Past the published table. People have lived longer: keep searching')
     expect(patternScreen()).toContain('Its end is not the end of a search')
+  })
+})
+
+describe('the survival clock where something is not known, or nobody is in the water', () => {
+  const L = { lkp_lat: 29.5, lkp_lng: -94.8, lkp_time: iso(NOW - 2 * H) }
+  const strip = () => html(SurvivalBanner as never)
+  const card = () => html(SurvivalCard as never)
+  const here = (...rows: object[]) =>
+    useVictims.setState({ people: { inc: rows.map((r, i) => ({ id: `v${i}`, incident_id: 'inc', created_at: iso(NOW + i), status: 'missing', ...r })) } } as never)
+  const none = { has_life_jacket: false, life_jacket_type: 'none' }
+
+  it('no water temperature: no time, and the danger somebody has told us about is still there, in red', () => {
+    put([], incident(L))
+    here(none)
+    for (const shown of [strip(), card()]) {
+      expect(shown).toContain('No life jacket: they can drown as soon as they tire. Unknown: no water temperature')
+      expect(shown).toMatch(/bg-red-/)
+    }
+    expect(card()).toContain('Needs the water temperature')
+    here({ ...none, consciousness: 'unconscious' })
+    expect(strip()).toContain('Can drown in minutes: search and resuscitate at once')
+    expect(card()).toContain('Something else may be holding them up')
+    // Nobody has said: no strip full of dashes, and the card says what that means.
+    here({ has_life_jacket: null })
+    expect(strip()).toBe('')
+    expect(card()).toContain('Life jacket not known: for drowning they count as without one, until somebody says')
+    here({ has_life_jacket: true })
+    expect(strip()).toBe('')
+    expect(card()).not.toContain('Life jacket not known')
+  })
+
+  it('a search for a boat counts nothing until somebody says there may be a person in the water', () => {
+    const water = conditions(NOW - H, { water_temp_c: 12.7778 }, { incident_id: 'inc' })
+    const boat = (details?: object) => put([water], incident({ ...L, incident_type: 'missing_vessel', ...(details ? { more: { details } } : {}) }))
+    for (const details of [undefined, {}, { piwPossibility: false }]) {
+      boat(details)
+      expect(strip()).toBe('')
+      expect(card()).toContain('No survival time is counted: nobody has said that somebody is in the water')
+    }
+    boat({ piwPossibility: true })
+    expect(strip()).toContain('Life jacket not known: without one they may be too tired')
+    // A kayaker or a swimmer is a person.
+    put([water], incident({ ...L, incident_type: 'kayak' }))
+    expect(strip()).toContain('Life jacket not known')
+  })
+
+  it('everybody on the list picked up, and more were reported: the clock runs on for them', () => {
+    const water = conditions(NOW - H, { water_temp_c: 12.7778 }, { incident_id: 'inc' })
+    put([water], incident(L))
+    here({ has_life_jacket: true, status: 'rescued' })
+    expect(strip()).toBe('')
+    expect(card()).toContain('Everybody on the list is picked up, so no survival time is counted. If somebody else is missing, add them')
+    put([water], incident({ ...L, more: { details: { peopleCount: 3 } } }))
+    expect(strip()).toContain('Life jacket not known')
+    expect(strip()).toContain('For somebody not on the list')
+    // An answer about a life jacket would belong to nobody: the person has to be added first.
+    expect(card()).toContain('Add the person who is missing')
+    expect(card()).not.toContain('Life jacket worn?')
   })
 })
 

@@ -69,10 +69,19 @@ The rules every session needs stayed in CLAUDE.md.
   (Huron and Ashtabula, Ohio). Where a box has no berthing depths there is no
   such chart, and nothing else of that band is asked for. `encLive.test.ts`
   holds the layer names to lists saved from the live service on 2026-12-28.
-- **The survival table is the command system's.** `src/lib/survival.shared.json`
-  holds 216 answers from the command system's own code, and the test holds
-  NavMate to them. When command changes its table, regenerate the file from its
-  code; never edit the numbers by hand. "No life jacket" is
+- **Survival is the command system's model, words and colours.** One person must
+  not have two survival times. `src/lib/survival.shared.json` holds 216 answers
+  from command's own code (its `scripts/write-survival-shared.mjs`), and
+  `src/lib/survival.words.json` what command's strip says for 1371 cases, read
+  off its screen (`node scripts/write-survival-words.mjs <command's frontend
+  folder>`). `survivalWords.render.test.ts` renders the strip and the card here
+  from the same rows and compares words, colour, danger and every time. After a
+  change at command make both files again; never edit them by hand. The rules
+  behind it: the printed table is never stretched except by an immersion suit;
+  without a life jacket, or when nobody knows, there is no countdown and the
+  strip is red; what nobody has said is left out. A search for something else
+  than a person counts nothing until somebody says there may be a person in the
+  water (`maySomebodyBeInTheWater`). "No life jacket" is
   `has_life_jacket = false` with `life_jacket_type = 'none'`; `false` alone
   means nobody said.
 - **The compass reads true north, and that is not cosmetic.** `src/lib/geomag.ts`
@@ -276,8 +285,9 @@ The rules every session needs stayed in CLAUDE.md.
   this crew's own (`recordsForSearch`), as before.
 - **Command's weather, drift run and unit row are read beside the crew's own.**
   `commandConditions.ts` takes each value from the newest hour that has it (3 h
-  for weather, 12 h for water temperature) and only the survival clock uses it,
-  while the crew has no water temperature, and says "from command".
+  for weather, 12 h for water temperature). Only the survival clock uses it: the
+  water temperature while the crew has none of its own, and it says "from
+  command", and the wave height, which this app has no box for.
   `driftAreas.ts` holds the shape of the `drift.areas` key command publishes; an
   hour outside the run is never drawn from its neighbour.
 - **A person's size is kept in both sets of columns.** Command reads

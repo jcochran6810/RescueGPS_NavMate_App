@@ -65,9 +65,9 @@ describe('a description that was typed and not saved', () => {
     expect(words(VictimCard, { incidentId: 'inc' })).toMatch(/not saved yet\. Nobody else can see it\. Go on with the description/)
   })
 
-  it('does not promise that clothing or swimming change the clock on this phone', () => {
+  it('says what changes the survival time, and does not promise that swimming does', () => {
     const text = words(VictimCard, { incidentId: 'inc' })
-    expect(text).toContain('counts the life jacket only')
+    expect(text).toContain('counts the life jacket, clothing, age and build, here as at command')
     expect(text).not.toContain('swimming ability')
   })
 })

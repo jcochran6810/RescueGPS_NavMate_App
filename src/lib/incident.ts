@@ -79,6 +79,26 @@ export function incidentTypeLabel(value: string): string {
 }
 
 /**
+ * Kinds of search that are about something else, or about somebody on land,
+ * until somebody says there may be a person in the water. The same as at
+ * command. A kayaker or somebody who jumped is a person.
+ */
+const NOT_SOMEBODY_IN_THE_WATER = [
+  'missing_vessel', 'vessel_in_distress', 'found_watercraft', 'life_raft', 'debris_found', 'debris_field',
+  'missing_person', 'missing_person_land', 'medical', 'medical_emergency', 'other',
+]
+export function maySomebodyBeInTheWater(i: Incident): boolean {
+  const said = (moreOf(i)?.details as Record<string, unknown> | undefined)?.piwPossibility
+  return said === true || !NOT_SOMEBODY_IN_THE_WATER.includes(canonicalIncidentType(i.incident_type))
+}
+
+/** People who were reported ("How many people") and are not on the list: nobody knows anything about them. */
+export function peopleNotListed(i: Incident | null, listed: number): number {
+  const reported = Math.floor(Number((i && (moreOf(i)?.details as Record<string, unknown> | undefined)?.peopleCount) ?? 0))
+  return reported > listed ? reported - listed : 0
+}
+
+/**
  * What the time on the card counts from. Never "running": a search opened an
  * hour after somebody was last seen has not been going since then, and one
  * nobody gave a time for counts only from when it was opened.

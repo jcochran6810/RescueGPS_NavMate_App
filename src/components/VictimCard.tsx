@@ -151,8 +151,8 @@ export function VictimCard({ incidentId }: { incidentId: string }) {
       ) : (
         <p className="mb-2 text-xs text-slate-400">
           Clothing colour and a life jacket are what a searcher looks for.
-          The survival clock on this phone counts the life jacket only.
-          Command's also counts age, build and clothing.
+          The survival time counts the life jacket, clothing, age and build,
+          here as at command.
         </p>
       )}
       {waiting && (
@@ -337,7 +337,7 @@ function VictimSheet({
           value={v.clothing_type}
           options={CLOTHING_TYPES}
           onChange={(x) => set('clothing_type', x)}
-          hint="For command's survival estimate. The clock on this phone does not count clothing."
+          hint="Counts in the survival time, here and at command."
         />
       </div>
 

@@ -27,7 +27,7 @@
 
 import { cmOf, inFeetAndPounds, kgOf } from './bodySize'
 import { isoOrNull } from './localTime'
-import { jacketOf, pfdOf, type JacketCode } from './survival'
+import { faceDownOf, jacketOf, pfdOf, seaFrom, survivalEstimate, timeLeftText, type Facts, type JacketCode, type SurvivalEstimate } from './survival'
 
 export interface VictimOption {
   value: string
@@ -153,7 +153,7 @@ export const EMPTY_VICTIM: VictimDraft = {
  * may be handed round a boat.
  */
 /** Answered about a person, and not on the description form. */
-const IN_THE_WATER = ['victim_state', 'water_activity', 'sea_state', 'fatigue_level', 'fitness_status', 'hypothermia_risk'] as const
+const IN_THE_WATER = ['victim_state', 'consciousness', 'water_activity', 'sea_state', 'fatigue_level', 'fitness_status', 'hypothermia_risk'] as const
 export const VICTIM_COLUMNS = [
   'id', 'incident_id', 'created_at', ...Object.keys(EMPTY_VICTIM), 'height_cm', 'weight_kg', 'located_at', 'located_lat', 'located_lng',
   ...IN_THE_WATER,
@@ -277,9 +277,6 @@ export function readFound(
 export const personName = (row: Record<string, unknown>, index: number): string =>
   String(row.name ?? '').trim() || `Person ${index + 1}`
 
-/** Least time first: confirmed none, not confirmed, then the jackets by what they add. */
-const LEAST_TIME: JacketCode[] = ['none', 'unknown', 'type_iv', 'worn', 'inflatable', 'type_v', 'type_iii', 'type_ii', 'type_i']
-
 /** The people still in the water: not rescued, recovered or out by themselves. */
 export const inTheWater = (people: VictimRow[]): VictimRow[] =>
   people.filter((p) => ['missing', 'located'].includes(String(p.status ?? 'missing')))
@@ -295,41 +292,91 @@ export function driftsAs(people: VictimRow[]): string | undefined {
   return said.size === 1 ? [...said][0] : undefined
 }
 
-/**
- * Who the survival clock runs for: of the people not yet out of the water,
- * those with the least time. A life jacket counts only when somebody has said
- * there is one, and "no life jacket" only when somebody has said that. Null
- * when there is nobody left to run it for.
- */
-export function leastTime(people: VictimRow[]): { jacket: JacketCode; who: string | null } | null {
-  if (people.length === 0) return { jacket: 'unknown', who: null }
-  const those = withLeastTime(people)
-  if (those.length === 0) return null
+const word = (v: unknown) => String(v ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_')
+
+/** What is known about a person that changes how long they live, read as command reads the row. */
+export function factsOf(row: Record<string, unknown>, waveHeightFt: number | null = null): Facts {
+  const { height_ft, height_in, weight_lbs } = inFeetAndPounds(row)
+  const [age, heightIn, weightLb] = [row.age, Number(height_ft ?? 0) * 12 + Number(height_in ?? 0), Number(weight_lbs ?? 0)]
+  const sea = word(row.sea_state)
+  const build = hasNote(row, 'child_size') ? 'child' : ({ thin: 'small', average: 'average', heavy: 'large' } as const)[word(row.body_type) as 'thin']
+  const swimwear = ['swimsuit_top', 'none'].includes(word(row.upper_clothing)) && word(row.lower_clothing) !== 'wetsuit_bottom'
   return {
-    jacket: jacketOf(those[0]),
-    who:
-      people.length === 1
-        ? null
-        : those.length === 1
-          ? personName(those[0], people.indexOf(those[0]))
-          : `${those.length} of ${people.length} people`,
+    conscious: row.consciousness === 'conscious' || row.consciousness === 'unconscious' ? row.consciousness : undefined,
+    state: word(row.victim_state) || undefined,
+    activity: word(row.water_activity) || undefined,
+    sea: sea && sea !== 'unknown' ? sea : waveHeightFt === null ? undefined : seaFrom(waveHeightFt),
+    clothing: word(row.clothing_type) || (swimwear ? 'none' : undefined),
+    age: age === null || age === undefined || age === '' || !Number.isFinite(Number(age)) ? undefined : Math.trunc(Number(age)),
+    ageGroup: hasNote(row, 'age_child') ? 'child' : hasNote(row, 'age_over_65') ? 'over_65' : undefined,
+    build,
+    heightIn: heightIn || undefined,
+    weightLb: weightLb || undefined,
   }
 }
 
-/** Those the clock runs for: still in the water, with the least time by their life jacket. */
-function withLeastTime(people: VictimRow[]): VictimRow[] {
-  const left = inTheWater(people)
-  const jacket = LEAST_TIME.find((j) => left.some((p) => jacketOf(p) === j))
-  return left.filter((p) => jacketOf(p) === jacket)
+/** The water, as far as it is known. Null: not known. */
+export interface InWater {
+  waterTempC: number | null
+  elapsedMinutes: number | null
+  waveHeightFt: number | null
 }
 
+export interface LeastTime {
+  jacket: JacketCode
+  facts: Facts
+  /** Whose time this is, when there are several people. */
+  who: string | null
+  /** Null: the water or the time is not known. */
+  estimate: SurvivalEstimate | null
+  /** The longest time of the others, when this one has none left: his words alone would read as if they were for all. */
+  others: string | null
+}
+
+const noTime = (e: SurvivalEstimate | null) => e?.window === 'past' || e?.window === 'airway'
+
 /**
- * Everybody the clock runs for wears an immersion suit. The clock does not
- * count clothing, so with one the time shown is short, and the screen says so.
+ * Who the survival clock runs for: of the people not yet out of the water,
+ * those with the least time, in command's order. Unconscious people come
+ * first, then no life jacket, then nobody has said, then the shortest window.
+ * Null when there is nobody left to run it for.
  */
-export function inSuits(people: VictimRow[]): boolean {
-  const those = withLeastTime(people)
-  return those.length > 0 && those.every((p) => p.clothing_type === 'immersion_suit')
+export function leastTime(people: VictimRow[], water: InWater = { waterTempC: null, elapsedMinutes: null, waveHeightFt: null }): LeastTime | null {
+  const { waterTempC, elapsedMinutes, waveHeightFt } = water
+  const rows = people.length > 0 ? inTheWater(people) : [{} as VictimRow]
+  const each = rows.map((row) => {
+    const [jacket, facts] = [jacketOf(row), factsOf(row, waveHeightFt)]
+    const estimate = waterTempC !== null && elapsedMinutes !== null ? survivalEstimate({ waterTempC, elapsedMinutes, jacket, facts }) : null
+    return { row, jacket, facts, estimate, order: orderOf(jacket, facts, estimate) }
+  })
+  const sorted = [...each].sort((a, b) => compare(a.order, b.order))
+  const worst = sorted[0]
+  if (!worst) return null
+  const same = (p: typeof worst) => compare(p.order, worst.order) === 0 && JSON.stringify(p.estimate) === JSON.stringify(worst.estimate)
+  const alike = each.filter(same).length
+  const inTime = noTime(worst.estimate) ? sorted.filter((p) => !noTime(p.estimate)) : []
+  const longest = inTime[inTime.length - 1]?.estimate
+  const words = longest && (longest.noJacket && !longest.faceDown ? 'can drown as soon as they tire' : timeLeftText(longest, elapsedMinutes!))
+  return {
+    jacket: worst.jacket,
+    facts: worst.facts,
+    who: people.length <= 1 ? null : alike === 1 ? personName(worst.row, people.indexOf(worst.row)) : `${alike} of ${people.length} people`,
+    estimate: worst.estimate,
+    others: words ? `${inTime.length} other${inTime.length === 1 ? '' : 's'}: ${words[0].toLowerCase()}${words.slice(1)}` : null,
+  }
+}
+
+const RISKS = ['extreme', 'very high', 'high', 'moderate', 'low']
+/** Who comes first, by one number after the other. */
+function orderOf(jacket: JacketCode, facts: Facts, e: SurvivalEstimate | null): number[] {
+  const down = faceDownOf(jacket, facts)
+  const first = down === 'nothing' ? 0 : down === 'maybe' ? 1 : pfdOf(jacket) === 'yes' ? 4 : jacket === 'unknown' ? 3 : 2
+  const timed = e && e.faceDown !== 'nothing' ? [e.survivalMax, e.survivalMin] : [0, 0]
+  return [first, ...timed, e ? RISKS.indexOf(e.drowning) : 0]
+}
+const compare = (a: number[], b: number[]): number => {
+  const i = a.findIndex((n, k) => n !== b[k])
+  return i < 0 ? 0 : a[i] - b[i]
 }
 
 /** What was typed on the form and is not saved: the boxes that differ from what it opened with. */
@@ -351,7 +398,7 @@ export function victimIsEmpty(v: VictimDraft): boolean {
 
 /** Nobody has said anything about this person yet. */
 export const nothingKnown = (row: Record<string, unknown>): boolean =>
-  victimIsEmpty(draftOf(row)) && !IN_THE_WATER.some((c) => row[c]) && !(Object.keys(SIDE_NOTES) as SideNote[]).some((n) => hasNote(row, n))
+  victimIsEmpty(draftOf(row)) && !IN_THE_WATER.some((c) => row[c] && row[c] !== 'unknown') && !(Object.keys(SIDE_NOTES) as SideNote[]).some((n) => hasNote(row, n))
 
 function num(text: string): number | null {
   const t = text.trim()

@@ -1,8 +1,14 @@
 import { useNow } from '@/hooks/useNow'
 import { useFormat } from '@/hooks/useFormat'
 import { useSurvival } from '@/hooks/useSurvival'
-import { formatSurvivalMinutes, pfdOf } from '@/lib/survival'
+import { formatSurvivalMinutes, pfdOf, toneOf, type SurvivalTone } from '@/lib/survival'
 
+/** Command's colours. Red is for drowning before the cold, and for past the table. */
+const COLOURS: Record<SurvivalTone, string> = {
+  danger: 'border-red-400/40 bg-red-950/80 text-red-100',
+  caution: 'border-amber-400/30 bg-amber-950/70 text-amber-100',
+  good: 'border-emerald-400/30 bg-emerald-950/70 text-emerald-100',
+}
 const JACKET = { yes: 'life jacket', no: 'no life jacket', unknown: 'life jacket not known' }
 
 /**
@@ -15,47 +21,48 @@ const JACKET = { yes: 'life jacket', no: 'no life jacket', unknown: 'life jacket
  *
  * **It asks for nothing.** Everything it needs is already recorded on this
  * search: the water temperature from the conditions card (command's while the
- * crew has none, and it says so), the time in the
- * water from the LKP or the incident, and whether there is a life jacket from
- * the description of the person. When the first two are missing there is no
- * strip, rather than one full of dashes; when nobody has said about a life
- * jacket it says that.
+ * crew has none, and it says so), the time in the water from the LKP or the
+ * incident, and what is known about the person from their description. When
+ * the first two are missing there is no strip, rather than one full of
+ * dashes, unless somebody has said that they have no life jacket or are
+ * unconscious: that danger does not wait for a thermometer.
  *
- * **Past the window it turns red and stays up.** The window running out is
- * the moment to press a search harder, not the moment to stop, and the
- * wording says so: the model is a table of averages, and people have survived
- * far past it.
+ * **It says what command's strip says**, in the same words and colours
+ * (survivalWords.render.test.ts). Without a life jacket, or when nobody
+ * knows, it is red and gives no countdown.
+ *
+ * **Past the window it stays up.** The window running out is the moment to
+ * press a search harder, not the moment to stop, and the wording says so: the
+ * model is a table of averages, and people have survived far past it.
  */
 export function SurvivalBanner() {
   const now = useNow(30_000)
   const fmt = useFormat()
-  const s = useSurvival(now.getTime())
-  if (!s.estimate || !s.left || !s.waterTemp) return null
-  const past = s.estimate.window === 'past'
+  const { applies, estimate, left, waterTemp, elapsedMin, jacket, who, others } = useSurvival(now.getTime())
+  if (!applies || !left) return null
+  const past = estimate?.window === 'past'
+  // Where drowning comes first the words are a sentence of their own, and long.
+  const drowning = !estimate || estimate.noJacket !== null || estimate.window === 'airway'
+  const sentence = past || drowning
+  const risk = estimate && ['very high', 'extreme'].includes(estimate.drowning) && !/drown/.test(left)
 
   return (
-    <div
-      role="status"
-      className={
-        'border-t px-3 py-1.5 text-xs ' +
-        (past
-          ? 'border-red-400/40 bg-red-950/80 text-red-100'
-          : 'border-amber-400/30 bg-amber-950/70 text-amber-100')
-      }
-    >
-      <div className="mx-auto flex max-w-3xl items-center justify-between gap-2">
+    <div role="status" className={'border-t px-3 py-1.5 text-xs ' + COLOURS[estimate ? toneOf(estimate) : 'danger']}>
+      <div className={'mx-auto max-w-3xl ' + (drowning ? '' : 'flex items-center justify-between gap-2')}>
         <span className="font-semibold">
-          {past ? s.left : `Survival: ${s.left.toLowerCase()}`}
-          {s.who && <span className="block text-[11px] font-normal">For {s.who}</span>}
-          {s.jacket === 'none' && !past && (
-            <span className="block text-[11px] font-normal">They can drown long before the cold kills</span>
-          )}
-          {s.suit && <span className="block text-[11px] font-normal">Immersion suit not counted: likely longer</span>}
+          {sentence ? left : `Survival: ${left[0].toLowerCase()}${left.slice(1)}`}
+          {who && <span className="block text-[11px] font-normal">For {who}</span>}
+          {others && <span className="block text-[11px] font-normal">{others}</span>}
+          {risk && <span className="block text-[11px] font-normal">Risk of drowning: {estimate.drowning}</span>}
         </span>
-        <span className="tnum shrink-0 text-right text-[11px] opacity-80">
-          Water {fmt.temp(s.waterTemp.c)}
-          {s.waterTemp.fromCommand ? ' (command)' : ''}, {formatSurvivalMinutes(s.elapsedMin ?? 0)} in
-          <span className="block short:ml-2 short:inline">{JACKET[pfdOf(s.jacket)]}</span>
+        <span className={'tnum text-[11px] opacity-90 ' + (drowning ? 'block' : 'shrink-0 text-right')}>
+          {[
+            waterTemp && `Water ${fmt.temp(waterTemp.c)}${waterTemp.fromCommand ? ' (command)' : ''}`,
+            elapsedMin !== null && `${formatSurvivalMinutes(elapsedMin)} in`,
+          ]
+            .filter(Boolean)
+            .join(', ')}
+          {!drowning && <span className="block short:ml-2 short:inline">{JACKET[pfdOf(jacket)]}</span>}
         </span>
       </div>
     </div>

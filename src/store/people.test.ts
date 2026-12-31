@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/supabase', async () => (await import('@/test/fakeServer')).supabaseModule())
 
 import { ME, server, type Asked } from '@/test/fakeServer'
-import { draftOf, EMPTY_VICTIM, foundOf, foundPatch, inSuits, leastTime, typedOn, victimChanges, victimRow, victimSummary, type VictimRow } from '@/lib/victim'
+import { draftOf, EMPTY_VICTIM, foundOf, foundPatch, leastTime, typedOn, victimChanges, victimRow, victimSummary, type VictimRow } from '@/lib/victim'
 import { incidentHandoff } from '@/lib/incident'
 import { useAuth } from './useAuth'
 import { formKey, peopleOf, takeOldWizardQueue, useVictims } from './useVictims'
@@ -357,7 +357,7 @@ describe('a form that was closed by the back button or a stray tap', () => {
   })
 })
 
-describe('an immersion suit, which the clock does not count', () => {
+describe('an immersion suit, which the clock counts as command does', () => {
   const p = (name: string, clothing_type: string, over: object = {}) => row('1', name, { clothing_type, ...over })
   it.each([
     ['worn by the one person', [p('Ana', 'immersion_suit')], true],
@@ -367,7 +367,8 @@ describe('an immersion suit, which the clock does not count', () => {
     ['worn by somebody who is out of the water', [p('Ana', 'immersion_suit', { status: 'rescued' })], false],
     ['nobody described', [], false],
   ])('%s', (_what, list, expected) => {
-    expect(inSuits(list as VictimRow[])).toBe(expected)
+    const water = { waterTempC: 12.7778, elapsedMinutes: 60, waveHeightFt: null }
+    expect(leastTime(list as VictimRow[], water)?.estimate?.suit ?? false).toBe(expected)
   })
 })
 
@@ -390,12 +391,15 @@ describe('the survival clock with several people', () => {
     ['one person', [p('Ana', true)], { jacket: 'worn', who: null }],
     ['the one nobody asked about has less time than one with a jacket', [p('Ana', true), p('Ben', false)], { jacket: 'unknown', who: 'Ben' }],
     ['the one with no jacket has the least time', [p('Ana', false), p('Ben', false, 'missing', 'none')], { jacket: 'none', who: 'Ben' }],
+    ['one only held comes before one nobody asked about', [p('Ana', false), p('Ben', true, 'missing', 'type_iv')], { jacket: 'type_iv', who: 'Ben' }],
+    ['with the water not known every jacket that is worn counts alike', [p('Ana', true, 'missing', 'type_i'), p('Ben', true)], { jacket: 'type_i', who: '2 of 2 people' }],
     ['a rescued one no longer counts', [p('Ana', true), p('Ben', false, 'rescued')], { jacket: 'worn', who: 'Ana' }],
     ['several alike', [p('Ana', false), p('', false), p('Cho', true)], { jacket: 'unknown', who: '2 of 3 people' }],
     ['found but still in the water', [p('Ana', false, 'located')], { jacket: 'unknown', who: null }],
     ['nobody left to run it for', [p('Ana', false, 'rescued'), p('Ben', false, 'recovered')], null],
   ])('%s', (_what, list, expected) => {
-    expect(leastTime(list as VictimRow[])).toEqual(expected)
+    const least = leastTime(list as VictimRow[])
+    expect(least && { jacket: least.jacket, who: least.who }).toEqual(expected)
   })
 })
 
