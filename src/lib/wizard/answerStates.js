@@ -196,7 +196,7 @@ export function answerStates(answers = {}, entries = []) {
       state: known ? 'known' : value === 'unknown' || (last && last.state === 'not_known') || mine ? 'not_known' : 'not_asked',
       value: known ? value : null, ...(known && about ? { about: true } : {}),
       by: mine?.by || null, at: mine?.at || null, saidBy: mine?.saidBy || null, source: mine?.source || null, words: mine?.words || null,
-      previous: before ? { state: before.state, value: before.value, about: before.about, by: before.by, at: before.at } : null,
+      previous: before ? { state: before.state, value: before.value, about: before.about, by: before.by, at: before.at, ...(before.saidBy ? { saidBy: before.saidBy } : {}) } : null,
       two: last && last === mine ? twoAnswers(list) : null,
       differs: last && last !== mine && !fits(last) && last.source !== 'start' ? last : null,
     });
@@ -281,6 +281,9 @@ export function nextQuestions(answers = {}, entries = [], states = answerStates(
     .filter((s) => s.state === 'not_asked');
   return [...first, ...rest, ...extra];
 }
+
+/** Is this log entry about a detail (an answer, a correction, one taken back), not something that happened? */
+export const isDetailEntry = (e) => ['start', 'answer', 'undo', 'keep'].includes(e?.details?.kind);
 
 // ── writing entries ──────────────────────────────────────────────────────
 

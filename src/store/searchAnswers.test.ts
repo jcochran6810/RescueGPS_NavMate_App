@@ -288,3 +288,16 @@ describe('a search command runs', () => {
     for (const secret of ['555 0199', '555 0100', 'takes insulin', 'asthma']) expect(phone).not.toContain(secret)
   })
 })
+
+describe('a search an older version opened', () => {
+  it('"they went in then" keeps the time they were seen: it is not asked again', async () => {
+    const at = '2026-08-01T08:00:00.000Z'
+    await commands({ created_by: ME, incident_time: null, time_last_alive: null, details: {} })
+    expect(state('when')).toMatchObject({ state: 'known', value: at })
+    await saveAnswer(INC, { key: 'incidentTime', value: at })
+    await settle()
+    expect(tables.incidents[0]).toMatchObject({ lkp_time: at, incident_time: at, time_last_alive: at, details: { lastSeenTime: at } })
+    expect(state('when')).toMatchObject({ state: 'known', value: at })
+    expect(state('incidentTime')).toMatchObject({ state: 'known', value: at })
+  })
+})

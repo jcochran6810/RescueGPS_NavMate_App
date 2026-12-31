@@ -76,7 +76,7 @@ export interface AnswerState {
   saidBy: string | null
   source: string | null
   words: string | null
-  previous: { state: State; value: AnswerValue; about?: boolean; by: By | null; at: string | null } | null
+  previous: { state: State; value: AnswerValue; about?: boolean; by: By | null; at: string | null; saidBy?: string } | null
   two: GivenAnswer | null
   differs: GivenAnswer | null
 }
@@ -113,6 +113,8 @@ export function answerValue(field: Field, source?: Answers): { value: AnswerValu
 export function sameAnswer(a: unknown, b: unknown): boolean
 export function answersIn(entries?: Entry[]): GivenAnswer[]
 export function answerStates(answers?: Answers, entries?: Entry[]): AnswerState[]
+/** Is this log entry about a detail, not something that happened? */
+export function isDetailEntry(e: { details?: unknown }): boolean
 export function openProposals(states?: AnswerState[], entries?: Entry[]): OpenProposal[]
 export function countStates(states: AnswerState[]): Record<State, number>
 export function startQuestion(key: string, incidentType: unknown): string

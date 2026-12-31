@@ -158,6 +158,15 @@ export function incidentPatch(before: Answers, after: Answers): Patch {
     delete patch.lkp_time
     delete patch[`${DETAIL}lkpTimeEstimated`]
   }
+  // "They went in then", on a search that has only the time at the place (an
+  // older version): said that they were seen then, or that time would read as
+  // a copy of this one from now on and be asked again.
+  if ('incident_time' in patch && !after.lastSeenTime && SEEN_TYPES.includes(str(after.incidentType)) && minute(patch.incident_time) === minute(after.lkpTime)) {
+    Object.assign(patch, {
+      time_last_alive: b.time_last_alive, time_last_alive_estimated: b.time_last_alive_estimated,
+      [`${DETAIL}lastSeenTime`]: db.lastSeenTime, [`${DETAIL}lastSeenTimeEstimated`]: db.lastSeenTimeEstimated,
+    })
+  }
   return patch
 }
 type Row = Record<string, unknown>
@@ -200,6 +209,8 @@ const str = (v: unknown) => (v === null || v === undefined ? '' : String(v))
 const bool = (v: unknown) => (typeof v === 'boolean' ? v : null)
 const flag = (value: string, on: unknown) => (value === '' ? null : on === true)
 const num = (v: unknown) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? '' : Number(v))
+/** Kinds where the time at the place is when somebody saw them. */
+const SEEN_TYPES = ['missing_person_piw', 'missing_vessel']
 const minute = (v: unknown) => Math.floor(Date.parse(str(v)) / 60_000)
 
 /** The table's words for two of the answers. */
@@ -264,7 +275,7 @@ export function incidentAnswers(row: Row, people: Row[]): Answers {
   let when = str(row.lkp_time)
   // Copies are not answers: the last seen time the start wrote from "when",
   // and a place time that was only the incident time.
-  const seenTypes = ['missing_person_piw', 'missing_vessel'].includes(type)
+  const seenTypes = SEEN_TYPES.includes(type)
   const copy = seenTypes && minute(seen) === minute(when)
   if (seenTypes && !seen && minute(when) === minute(incidentTime)) when = ''
   const name = str(row.incident_name)
