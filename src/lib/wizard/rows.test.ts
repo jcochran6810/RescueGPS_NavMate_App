@@ -185,4 +185,9 @@ describe('wearing a life jacket: yes, no, not known', () => {
     expect(saved(yes)).toEqual([true, 'type_ii'])
     expect(withLifeJacket(yes, null)).toMatchObject({ hasLifeJacket: null, lifeJacketType: '', lifeJacketColor: '' })
   })
+  it('a first "yes" says nothing about reflective tape; a second one keeps what was said', () => {
+    // The column starts at false, also for a person entered on an older version.
+    expect(withLifeJacket({ hasLifeJacket: null, lifeJacketReflective: false }, true).lifeJacketReflective).toBeNull()
+    expect(withLifeJacket({ hasLifeJacket: true, lifeJacketReflective: false }, true).lifeJacketReflective).toBe(false)
+  })
 })

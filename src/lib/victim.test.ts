@@ -42,6 +42,8 @@ describe('victimRow', () => {
     expect(row.status).toBe('missing')
     // Not "no": nobody has said. Written, because the column starts at false.
     expect(row.has_life_jacket).toBeNull()
+    // A box that is not ticked says nothing either.
+    expect(row.life_jacket_has_reflective).toBeNull()
   })
 
   it('never invents a number from an empty or unreadable box', () => {

@@ -71,7 +71,13 @@ export function lifeJacketAnswer(v: Answers): boolean | null {
 
 /** An answer as the fields it is saved in, all together: "No" carries the type 'none' (RescueGPS lifeJacketFields). */
 export function withLifeJacket(v: Answers, answer: boolean | null): Answers {
-  if (answer === true) return { ...v, hasLifeJacket: true, lifeJacketType: v.lifeJacketType === 'none' ? '' : (v.lifeJacketType || '') }
+  if (answer === true) {
+    return {
+      ...v, hasLifeJacket: true, lifeJacketType: v.lifeJacketType === 'none' ? '' : (v.lifeJacketType || ''),
+      // The column starts at false: before the life jacket itself was known, that was nobody's answer.
+      lifeJacketReflective: v.hasLifeJacket === true ? (v.lifeJacketReflective ?? null) : null,
+    }
+  }
   return { ...v, hasLifeJacket: answer, lifeJacketType: answer === false ? 'none' : '', lifeJacketColor: '', lifeJacketReflective: null }
 }
 

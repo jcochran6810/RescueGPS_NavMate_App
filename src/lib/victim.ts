@@ -402,7 +402,8 @@ export function victimRow(
     has_life_jacket: v.has_life_jacket,
     life_jacket_type: text(v.life_jacket_type),
     life_jacket_color: text(v.life_jacket_color),
-    life_jacket_has_reflective: v.life_jacket_has_reflective,
+    // Not ticked is not "no".
+    life_jacket_has_reflective: v.life_jacket_has_reflective || null,
     swimming_ability: text(v.swimming_ability),
     intoxication_level: text(v.intoxication_level),
     injuries: text(v.injuries),
