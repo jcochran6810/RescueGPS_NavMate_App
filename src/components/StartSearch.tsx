@@ -83,7 +83,9 @@ export function StartScreen({ draft }: { draft: StartDraft }) {
   const extra = left.length === 0 && again === null && !odd && !onLand ? nextExtra(draft) : null
 
   // Everything below folds and moves with each answer.
-  const settled = useSettled([type, draft.where, draft.when, again, odd?.kind, onLand, extra?.key, similar?.id].join())
+  const settled = useSettled([type, draft.where, draft.when, again, odd?.kind, onLand, extra?.key].join())
+  // The line about a similar search moves nothing, and holds back only a press on itself: never Start.
+  const lineSettled = useSettled(`${similar?.id}`)
 
   const answer = (next: (d: StartDraft) => StartDraft) => {
     change(next)
@@ -160,7 +162,7 @@ export function StartScreen({ draft }: { draft: StartDraft }) {
           <>
             {/* Above the button, which stays where it is, and under the answers, which stay where they are. */}
             {similar && !starting && (
-              <div className="mb-2 [@media(max-height:760px)]:-mt-1 [@media(max-height:760px)]:mb-1">
+              <div onClickCapture={lineSettled} className="mb-2 [@media(max-height:760px)]:-mt-1 [@media(max-height:760px)]:mb-1">
                 <SimilarLine mine={draft.incidentId} found={similar} />
               </div>
             )}

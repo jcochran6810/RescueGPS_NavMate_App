@@ -105,6 +105,8 @@ describe('the open search', () => {
       expect(text).toMatch(/4 people missing \(You, [^)]*\), 1 on the list\. Sent\. Command adds the people\./)
       expect(text).not.toContain('Add 3 more')
       expect(text).not.toContain('How many people are missing?')
+      // Also on the line of what command has now.
+      expect(shown(on(joined('1'), people(1), [sent]))).toMatch(/How many people : 1 Entered earlier Sent to command: 4, You, [^.]*\. Command adds the people\./)
       // Command used it and has added one so far.
       const used = entry('2', 'peopleCount', '4', { proposalId: '1' }, 1)
       expect(shown(on(joined('4'), people(2), [sent, used]))).toMatch(/4 people missing, 2 on the list\. Command adds the people\./)

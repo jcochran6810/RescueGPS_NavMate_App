@@ -172,6 +172,8 @@ describe('"This is another one"', () => {
     tellOfSimilar(incident(MINE), false, Date.now())
     expect(useAlerts.getState().list).toEqual([])
     expect(JSON.parse(localStorage.getItem('navmate.similar.v1')!).state.notTheSame[MINE]).toEqual([id(1), id(2)])
+    // The other way round it is the same answer.
+    expect(answeredFor(useSimilar.getState(), id(1)).notTheSame).toEqual([MINE])
   })
 })
 
@@ -191,6 +193,13 @@ describe('after Start', () => {
     expect(news).toHaveLength(1)
     expect(news[0]).toMatchObject({ title: 'Could be the same search', section: 'incident' })
     expect(news[0].body).toMatch(/^A search for a person in the water was opened 4 min ago, 1\.2 nm from here\. 1 more/)
+  })
+
+  it('on a search command has stopped nothing is said', async () => {
+    await open()
+    tellOfSimilar({ ...incident(MINE), status: 'suspended' }, false, Date.now())
+    expect(useAlerts.getState().list).toEqual([])
+    expect(useSimilar.getState().told).toEqual({})
   })
 
   it('what was said stays until it is answered, the others as well; what comes later than 5 minutes is not said', async () => {

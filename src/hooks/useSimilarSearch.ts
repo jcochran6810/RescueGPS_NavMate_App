@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { useNow } from '@/hooks/useNow'
-import { asCompared } from '@/lib/wizard/similar'
-import { similarSearch, type ComparedSearch, type SimilarFound } from '@/lib/wizard/similarSearch.js'
+import { asCompared, similarTo } from '@/lib/wizard/similar'
+import type { ComparedSearch, SimilarFound } from '@/lib/wizard/similarSearch.js'
 import { useAuth } from '@/store/useAuth'
 import { useIncidents } from '@/store/useIncidents'
 import { useSection } from '@/store/useSection'
@@ -15,7 +15,7 @@ export function useSimilarTo(mine: ComparedSearch | null): SimilarFound | null {
   const notTheSame = useSimilar((s) => answeredFor(s, mine?.id ?? null).notTheSame)
   const told = useSimilar((s) => answeredFor(s, mine?.id ?? null).told)
   const now = useNow(10_000).getTime()
-  return mine && similarSearch(mine, incidents.map(asCompared), now, { notTheSame, told })
+  return mine && similarTo(mine, incidents.map(asCompared), now, { notTheSame, told })
 }
 
 /** Further down than this the top of the Incident screen is out of sight. */

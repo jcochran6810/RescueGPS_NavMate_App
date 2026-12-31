@@ -57,6 +57,11 @@ describe('what this phone compares', () => {
     // Its box is around where it was before: the circle says nothing about the new position.
     const moved = circled({ areaBounds: { north: 29.6, south: 29.56, east: -94.7, west: -94.74 } })
     expect(similarSearch(draftAsCompared(wide), [asCompared(moved)], NOW)).toBeNull()
+    // An area without a circle, from an older version: from its middle to its corner, 4.4 nm here.
+    const box = { lkp_lat: 29.44, more: { details: { areaBounds: { north: 29.49, south: 29.39, east: -94.66, west: -94.78 } } } }
+    expect(asCompared(incident(box)).radiusNm).toBeCloseTo(4.35, 1)
+    expect(similarSearch(draftAsCompared(draft()), [asCompared(incident(box))], NOW)?.distanceNm).toBe(6)
+    expect(asCompared(incident({ ...box, lkp_lat: 29.45 })).radiusNm).toBeNull()
     // "Exact" is no circle.
     expect(draftAsCompared(setRadius(draft(), 0)).radiusNm).toBeNull()
   })

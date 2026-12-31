@@ -2,8 +2,8 @@ import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import { phoneStorage } from '@/lib/phoneStorage'
 import type { Incident } from '@/lib/types'
-import { asCompared, everySimilar } from '@/lib/wizard/similar'
-import { AFTER_START_MIN, similarLine, similarSearch } from '@/lib/wizard/similarSearch.js'
+import { asCompared, everySimilar, similarTo } from '@/lib/wizard/similar'
+import { AFTER_START_MIN, similarLine } from '@/lib/wizard/similarSearch.js'
 import { useAlerts } from '@/store/useAlerts'
 import { goToTop } from '@/store/useSection'
 import { useIncidents } from '@/store/useIncidents'
@@ -16,7 +16,7 @@ import { toast } from '@/store/useToast'
  * start screen, so what was answered there still holds once it runs.
  */
 interface SimilarState {
-  /** "This is another one": not said again for that search. */
+  /** "This is another one": not said again for those two, whichever of them the crew is on. */
   notTheSame: Record<string, string[]>
   /** Said once on an open search: it stays until it is answered. */
   told: Record<string, string[]>
@@ -38,7 +38,7 @@ export const useSimilar = create<SimilarState>()(
     (set, get) => ({
       notTheSame: {},
       told: {},
-      answerAnother: (mine, other) => set({ notTheSame: add(get().notTheSame, mine, [other]) }),
+      answerAnother: (mine, other) => set({ notTheSame: add(add(get().notTheSame, other, [mine]), mine, [other]) }),
       tell: (mine, others) => {
         const had = get().told[mine] ?? NONE
         if (others.some((id) => !had.includes(id))) set({ told: add(get().told, mine, others) })
@@ -79,7 +79,7 @@ export function tellOfSimilar(incident: Incident, seen: boolean, nowMs: number):
   const mine = asCompared(incident)
   const others = useIncidents.getState().visible().map(asCompared)
   const answered = answeredFor(useSimilar.getState(), incident.id)
-  const found = similarSearch(mine, others, nowMs, answered)
+  const found = similarTo(mine, others, nowMs, answered)
   if (!found) return
   useSimilar.getState().tell(incident.id, everySimilar(mine, others, nowMs, answered))
   if (seen) return

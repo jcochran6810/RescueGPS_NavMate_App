@@ -408,7 +408,7 @@ await part(async () => {
   const { page, context, sent, picture } = await open({ width: 390, height: 664 }, { more: (db) => { db.incidents = []; world = db } })
   await page.getByRole('button', { name: /Start a search/ }).first().click()
   const start = page.getByRole('dialog', { name: 'Start a search' })
-  await start.getByRole('button', { name: 'Person in the water', exact: true }).click()
+  await start.getByRole('button', { name: 'Boat missing or overdue', exact: true }).click()
   await start.getByRole('button', { name: /my GPS position/ }).click()
   await start.getByRole('button', { name: '10 min ago' }).click()
   await page.waitForTimeout(500)
@@ -416,28 +416,49 @@ await part(async () => {
   const before = await button.boundingBox()
   const line = page.getByRole('status', { name: 'Could be the same search' })
   ok('with no other search nothing is said', (await line.count()) === 0)
-  world.incidents.push({
+  const other = {
     id: OTHER, client_id: OTHER, team_id: TEAM, incident_number: 'NM-2', incident_type: 'missing_vessel', incident_name: '', urgency_level: null, status: 'active',
     lkp_lat: 29.52, lkp_lng: -94.8, lkp_time: ago(4), lkp_source: null, incident_time: null, time_last_alive: null, summary: '', outcome: null, outcome_time: null, ended_at: null,
     created_by: OTHER, current_ic_id: OTHER, created_at: ago(4), updated_at: ago(4),
-  })
+  }
+  world.incidents.push(other)
   await line.waitFor({ timeout: 25_000 })
   const words = (await line.innerText()).replace(/\n+/g, ' ')
   ok('a teammate\'s search is said while the screen is open', /^A search for a missing or overdue boat was opened 4 min ago, 1\.2 nm from here\. Open that one This is another one$/.test(words), words)
   const after = await button.boundingBox()
   ok('and Start is where it was, and can be pressed', after.y === before.y && after.height === before.height && (await button.isEnabled()))
+  const over = await start.evaluate((d) => { const box = d.querySelector('[data-scroll]'); return box.scrollHeight - box.clientHeight })
+  ok('and all of it fits on a short phone, with the question about the boat', over <= 0 && (await start.getByText('What kind of boat?').count()) === 1, `${over} px over`)
   await picture('similar')
   await page.waitForTimeout(400)
   await line.getByRole('button', { name: 'Open that one' }).click()
   await page.getByText('NM-2').first().waitFor()
   await page.getByRole('button', { name: 'Continue the search you started' }).click()
   await start.waitFor()
-  ok('the other one opens, and nothing answered is lost', (await start.getByText('Person in the water', { exact: true }).count()) > 0 && (await start.getByText(/10 min ago/).count()) > 0 && (await button.count()) === 1)
+  ok('the other one opens, and nothing answered is lost', (await start.getByText('Boat missing or overdue', { exact: true }).count()) > 0 && (await start.getByText(/10 min ago/).count()) > 0 && (await button.count()) === 1)
   await page.waitForTimeout(500)
   await line.getByRole('button', { name: 'This is another one' }).click()
   await page.waitForTimeout(300)
   ok('"This is another one": not said again', (await line.count()) === 0)
   ok('and nothing was written for any of it', sent.filter((s) => s.table === 'incidents').length === 0)
+  // The next one comes just as two thumbs come down: on the line that was not there a moment ago, and on Start.
+  await page.evaluate(() => {
+    const press = (b) => { const r = b.getBoundingClientRect(); b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 })) }
+    const see = new MutationObserver(() => {
+      const line = document.querySelector('[aria-label="Could be the same search"]')
+      if (!line) return
+      see.disconnect()
+      setTimeout(() => {
+        press([...line.querySelectorAll('button')].at(-1))
+        press([...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent === 'Start search'))
+      }, 80)
+    })
+    see.observe(document.body, { childList: true, subtree: true })
+  })
+  world.incidents.push({ ...other, id: TEAM2, client_id: TEAM2, incident_number: 'NM-3' })
+  await start.waitFor({ state: 'detached', timeout: 25_000 }).catch(() => {})
+  ok('a line that comes at that moment does not hold back Start', sent.filter((s) => s.table === 'incidents' && s.method === 'POST').length === 1)
+  ok('and is not answered by a press that was not meant for it: it is said on the open search', (await line.count()) === 1, (await line.count()) ? (await line.innerText()).replace(/\n+/g, ' ') : '')
   await context.close()
 })
 
