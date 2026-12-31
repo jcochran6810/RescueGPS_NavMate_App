@@ -739,6 +739,14 @@ describe('the survival clock where something is not known, or nobody is in the w
     expect(card()).not.toContain('Life jacket not known')
   })
 
+  it('two people: every piece on the strip stands apart, so a line can break between them', () => {
+    put([conditions(NOW - H, { water_temp_c: 12.7778 }, { incident_id: 'inc' })], incident({ ...L, lkp_time: iso(NOW - 8 * H) }))
+    here({ name: 'Ana', has_life_jacket: true }, { name: 'Ben', has_life_jacket: true, clothing_type: 'immersion_suit' })
+    expect(strip().replace(/<[^>]+>/g, '')).toMatch(
+      /^Past the published table\. People have lived longer: keep searching For Ana 1 other: up to 10 h left Risk of drowning: very high Water 55 °F, 8 h in life jacket$/,
+    )
+  })
+
   it('a search for a boat counts nothing until somebody says there may be a person in the water', () => {
     const water = conditions(NOW - H, { water_temp_c: 12.7778 }, { incident_id: 'inc' })
     const boat = (details?: object) => put([water], incident({ ...L, incident_type: 'missing_vessel', ...(details ? { more: { details } } : {}) }))

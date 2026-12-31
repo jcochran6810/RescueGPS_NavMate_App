@@ -10,7 +10,7 @@ const COLOURS: Record<SurvivalTone, string> = {
   good: 'border-emerald-400/30 bg-emerald-950/70 text-emerald-100',
 }
 /** A line of its own, and the same line on a phone held sideways: there the map needs the room. */
-const MORE = 'block text-[11px] font-normal short:ml-2 short:inline short:whitespace-nowrap'
+const MORE = 'block text-[11px] font-normal short:ml-1 short:inline short:whitespace-nowrap'
 /** Held sideways, two lines in the height of one: all of it is read, and the map keeps six tenths of the screen. */
 const TIGHT = ' short:grid short:min-h-[29px] short:content-center short:py-px short:text-[11px] short:leading-[13px]'
 const JACKET = { yes: 'life jacket', no: 'no life jacket', unknown: 'life jacket not known' }
@@ -55,18 +55,18 @@ export function SurvivalBanner() {
       <div className={'mx-auto w-full max-w-3xl ' + (drowning ? '' : 'flex items-center justify-between gap-2' + (past ? ' short:block' : ''))}>
         <span className="font-semibold">
           {sentence ? left : `Survival: ${left[0].toLowerCase()}${left.slice(1)}`}
-          {who && <span className={MORE}>For {who}</span>}
-          {others && <span className={MORE}>{others}</span>}
-          {risk && <span className={MORE}>Risk of drowning: {estimate.drowning}</span>}
-        </span>
-        <span className={'tnum text-[11px] opacity-90 ' + (drowning ? 'block short:ml-2 short:inline short:whitespace-nowrap' : 'shrink-0 text-right' + (past ? ' short:ml-2' : ''))}>
+          {who && <> <span className={MORE}>For {who}</span></>}
+          {others && <> <span className={MORE}>{others}</span></>}
+          {risk && <> <span className={MORE}>Risk of drowning: {estimate.drowning}</span></>}
+        </span>{' '}
+        <span className={'tnum text-[11px] opacity-90 ' + (drowning ? 'block short:ml-1 short:inline short:whitespace-nowrap' : 'shrink-0 text-right' + (past ? ' short:ml-1' : ''))}>
           {[
             waterTemp && `Water ${fmt.temp(waterTemp.c)}${waterTemp.fromCommand ? ' (command)' : ''}`,
             elapsedMin !== null && `${formatSurvivalMinutes(elapsedMin)} in`,
           ]
             .filter(Boolean)
             .join(', ')}
-          {!drowning && <span className="block short:ml-2 short:inline">{JACKET[pfdOf(jacket)]}</span>}
+          {!drowning && <> <span className="block short:ml-1 short:inline">{JACKET[pfdOf(jacket)]}</span></>}
         </span>
       </div>
     </div>
