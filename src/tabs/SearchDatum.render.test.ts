@@ -54,6 +54,7 @@ import { useSearchPlan, type PatternChoices } from '@/store/useSearchPlan'
 import { useSection } from '@/store/useSection'
 import { useTracker } from '@/store/useTracker'
 import { useVictims } from '@/store/useVictims'
+import { useSearchPicture } from '@/hooks/useSearchDatum'
 import { PatternSteerBanner } from '@/components/PatternSteer'
 import { SearchSteps } from '@/components/SearchSteps'
 import { SurvivalBanner } from '@/components/SurvivalBanner'
@@ -389,6 +390,22 @@ describe('the incident\'s own last known position', () => {
     put([], incident({ created_by: 'command', lkp_lat: W.lat, lkp_lng: W.lon, lkp_time: iso(NOW - H) }))
     expect(patternScreen()).toContain(at(W))
     expect(datumScreen()).toContain('Command LKP')
+  })
+
+  it('drifts what the life jacket answers say, and says it when nobody has', () => {
+    const Drifting = () => {
+      const { lkp: l } = useSearchPicture()
+      return createElement('p', null, `${l?.objectKey} ${l?.objectAssumed}`)
+    }
+    const drifting = (has_life_jacket: boolean | null, life_jacket_type: string | null) => {
+      put([], incident({ lkp_lat: W.lat, lkp_lng: W.lon, lkp_time: iso(NOW - H) }))
+      useVictims.setState({ people: { inc: [{ id: 'v', incident_id: 'inc', created_at: iso(NOW), has_life_jacket, life_jacket_type, status: 'missing' }] } } as never)
+      return html(Drifting as never)
+    }
+    expect(drifting(false, 'none')).toContain('person_in_water false')
+    expect(drifting(true, 'type_i')).toContain('person_sitting false')
+    expect(drifting(true, 'type_iii')).toContain('person_with_pfd false')
+    expect(drifting(null, null)).toContain('person_in_water true')
   })
 })
 
