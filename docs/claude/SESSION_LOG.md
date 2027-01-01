@@ -6,17 +6,21 @@ This repository is public: never write passwords, keys, email addresses or names
 ## Session log
 
 ### 2026-12-31 (later) — claude/confident-ride-684ez2 (a new start of a search)
-A search starts with three answers on one screen; everything else is asked afterwards, one question at a time. Command got the same start with the same shared rules. Checked by two people who had built none of it. 34 commits; the notes behind them are in `ENGINEERING_NOTES.md`.
+A search starts with three answers on one screen; everything else is asked afterwards, one question at a time. Command got the same start with the same shared rules. Checked by people who had built none of it. 44 commits; the notes behind them are in `ENGINEERING_NOTES.md`.
 - **Start.** What happened, where, how sure. Works without a signal. A half typed start is kept as a draft. The first line on the record gives the date and time they were last seen.
 - **More detail.** The incident card asks the next most useful question. Every answer keeps who gave it and when, goes to command, and can be corrected. "Not known" is an answer; nothing is filled in.
 - **A similar search was just opened.** Said on the start screen and on the open search, with "Open that one" and "This is another one". Start never waits for it.
 - **Place.** The middle of an area says so and how far the area reaches, and the phone's own drift starts that wide. Words about an old place go when a new position is given.
 - **Drift on the phone.** A person in the water drifts by the published leeway rows, as at command, and the life jacket answers count.
-- 2,857 tests, type check, lint, build. Browser walks on two devices at four screen sizes against local stand-ins, with and without signal.
+- **Survival says what command says.** Same words, colours and times (1,371 cases of the rendered strip compared). Without a life jacket, or when nobody has said: red, no countdown. The Coast Guard table is never stretched past its printed end.
+- **What command changes** comes through: an answer command takes back or corrects replaces the old one on the phone. "Search first" and the wide area are drawn apart, each with its name.
+- **Positions.** "29.2, 94.6 W" is asked about, not read as east.
+- **Old iPhones** (before iOS 16.4) can open the app again; tested in code only.
+- 2,906 tests, type check, lint, build. Browser walks on two devices at four screen sizes against local stand-ins, with and without signal.
 - **Changed for crews:** the old start form is gone. "How was it found?" has an answer for a capsized boat.
 - **Released right after command, not before:** the older command app shows the middle of a circle as an exact point.
 - **Not checked:** a real phone; the live system before the release.
-- **Carry-over:** two crews without a common team who both start "Private" do not hear of each other on the phone (command's screen says it); on two phones of one team it can take about 16 s; Search datum asks "what to look for" where only the kind of life jacket is missing; the routing tests run close to their 5 s limit on a busy machine.
+- **Carry-over:** two crews without a common team who both start "Private" do not hear of each other on the phone (command's screen says it); on two phones of one team it can take about 16 s; the phone does not say when its own clock is wrong; "Found, Send to command" can wait up to 30 s for a fresh position, as before; the routing tests run close to their 5 s limit on a busy machine.
 
 ### 2026-12-31 — claude/confident-ride-684ez2 (accuracy)
 Accuracy findings of the audit, built on one branch and then checked by somebody who had built none of it. 13 commits; the notes behind them are in `ENGINEERING_NOTES.md`.
