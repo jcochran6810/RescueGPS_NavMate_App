@@ -590,6 +590,17 @@ export function liveSearchAreas(areas: SearchArea[]): SearchArea[] {
   return areas.filter((a) => !a.deleted_at)
 }
 
+/** The two areas of a drift run that command sent: what to search first, and the wide one around it. Null for anything else. */
+export const runAreaOf = (a: SearchArea): 'first' | 'wide' | null =>
+  a.source !== 'search_first' ? null : a.area_type === 'primary' ? 'first' : 'wide'
+
+/** "31 Dec 21:32 UTC": the time those areas are for, from the name command gave them. Null when none were sent. */
+export function runAreasFor(areas: SearchArea[]): string | null {
+  const sent = liveSearchAreas(areas).filter((a) => runAreaOf(a) !== null)
+  if (sent.length === 0) return null
+  return /\d{1,2} \w+ \d{1,2}:\d{2} UTC/.exec(sent[0].name ?? '')?.[0] ?? 'a time that is not given'
+}
+
 /* -------------------------------------------------------------------------
  * Catch points (command's Narrow Water Search, NW5; table catch_points)
  * ---------------------------------------------------------------------- */
@@ -813,6 +824,8 @@ export interface MapIncidentLayer {
     id: string
     ring: LatLon[]
     kind: 'assignment' | 'search_area' | 'drift'
+    /** Of a drift run: what to search first, or the wide area around it. */
+    run?: 'first' | 'wide'
     /** Tasked to this crew — drawn bright; everyone else's dimmed. */
     mine: boolean
     label: string
@@ -894,7 +907,11 @@ export function buildIncidentLayer(input: {
         done.set(outline(ring), status)
         continue
       }
-      areas.push({ id: `area:${a.id}`, ring, kind: 'search_area', mine: false, label: (a.name?.trim() || 'Search area') + status })
+      const run = runAreaOf(a)
+      // An area in parts is named once, on its largest part; they look the same.
+      const part = run ? /, part (\d+) of \d+$/.exec(a.name ?? '') : null
+      const name = part && part[1] !== '1' ? '' : (a.name ?? '').replace(run ? /, part 1 of \d+$/ : /$^/, '').trim() || 'Search area'
+      areas.push({ id: `area:${a.id}`, ring, kind: 'search_area', mine: false, label: name && name + status, ...(run ? { run } : {}) })
     }
   }
   const tracks: NonNullable<MapIncidentLayer['tracks']> = []

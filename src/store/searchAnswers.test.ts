@@ -109,6 +109,25 @@ beforeEach(async () => {
   useAnswers.setState({ syncing: false, ownerId: ME })
 })
 
+describe('command changes an answer, and the list is read again before the search itself', () => {
+  it('the new answer comes through', async () => {
+    await commands()
+    expect(incident().more?.details).toMatchObject({ activityDescription: 'fishing' })
+    Object.assign(tables.incidents[0], { details: { activityDescription: 'diving', reporterContact: '555 0100' }, updated_at: '2026-08-01T09:00:00.000Z' })
+    // The list carries no answers. The old ones stay on screen until the new ones are here.
+    await useIncidents.getState().load()
+    expect(incident().more?.details).toMatchObject({ activityDescription: 'fishing' })
+    await useIncidents.getState().refresh(INC)
+    expect(incident().more?.details).toMatchObject({ activityDescription: 'diving' })
+  })
+  it('one read by an older version of the app is read once more', async () => {
+    await commands()
+    useIncidents.setState({ cache: useIncidents.getState().cache.map((r) => ({ ...r, more: { details: { activityDescription: 'old' } }, more_at: undefined })) })
+    await useIncidents.getState().refresh(INC)
+    expect(incident().more?.details).toMatchObject({ activityDescription: 'fishing' })
+  })
+})
+
 describe('start', () => {
   it('a second press, at once or later, does not make a second search', async () => {
     await Promise.all([startSearch(draft()), startSearch(draft())])

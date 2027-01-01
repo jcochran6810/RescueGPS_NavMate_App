@@ -1,4 +1,6 @@
 import { useCommandDrift } from '@/store/useCommandDrift'
+import { useIncidentSearchPicture } from '@/hooks/useIncidentFeeds'
+import { runAreasFor } from '@/lib/command'
 import { useDriftRun } from '@/hooks/useDriftRun'
 import { Card, Label } from '@/components/ui'
 
@@ -8,14 +10,27 @@ const day = (ms: number) => new Date(ms).toLocaleDateString([], { day: 'numeric'
 /** What the drift areas on the map are, and whether they still hold. */
 export function DriftRunCard({ incidentId }: { incidentId: string | null }) {
   const drift = useDriftRun(incidentId)
+  const { areas } = useIncidentSearchPicture(incidentId)
+  const sentFor = runAreasFor(areas)
   const asked = useCommandDrift((s) => incidentId !== null && incidentId in s.byIncident)
   if (!incidentId) return null
+  if (!drift && sentFor) {
+    return (
+      <Card>
+        <Label>Areas from command</Label>
+        <p className="text-sm text-slate-100">Command has sent you where to search first, worked out for {sentFor}.</p>
+        <p className="mt-1 text-xs text-slate-300">
+          On the Chart: "Search first" in full yellow, the wide area around it with a broken line. What you work out below is your own worksheet.
+        </p>
+      </Card>
+    )
+  }
   if (!drift) {
     return (
       <Card>
         <Label>Drift areas from command</Label>
         <p className="text-xs text-slate-400">
-          {asked ? 'Command has sent none for this search.' : 'Not read from command yet. That needs a signal.'} Yours below are your own
+          {asked ? 'Command has sent none for this search yet.' : 'Not read from command yet. That needs a signal.'} Yours below are your own
           worksheet.
         </p>
       </Card>

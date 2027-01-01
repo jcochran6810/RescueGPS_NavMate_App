@@ -5,6 +5,7 @@ import { WaypointPhoto } from '@/components/WaypointPhoto'
 import { KIND_LABEL, otherCrewsRecords, readsAs } from '@/lib/otherCrews'
 import type { CluePayload, SarKind, SarRecord } from '@/lib/types'
 import { unitName, useIncidentShare } from '@/store/useIncidentShare'
+import { useAuth } from '@/store/useAuth'
 import { useIncidents } from '@/store/useIncidents'
 import { useSarRecords } from '@/store/useSarRecords'
 import { useTeams } from '@/store/useTeams'
@@ -26,7 +27,10 @@ export function OtherCrews({ kinds }: { kinds: SarKind[] }) {
     () => otherCrewsRecords(all, teamId, incidentId).filter((r) => kinds.includes(r.kind)),
     [all, teamId, incidentId, kinds],
   )
+  const me = useAuth((s) => s.user?.id)
   const nameOf = (id: string) => {
+    // Kept private, or for another of this crew's teams.
+    if (id === me) return 'You, outside this team'
     const u = units.find((x) => x.user_id === id)
     return u ? unitName(u) : 'Another crew'
   }

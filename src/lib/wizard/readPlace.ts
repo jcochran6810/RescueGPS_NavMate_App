@@ -33,7 +33,7 @@ const WHOLE = String.raw`${DIGITS}(?:${GAP}\d{1,2}){1,2}(?:\.\d+)?\s?["']{0,2}|$
 const BETWEEN = String.raw`[\s,;/]*`
 const STYLES = [
   // N29 20.472 W094 42.630
-  new RegExp(String.raw`(?<![A-Z])([NS])\s?(${WHOLE})${BETWEEN}([EW])\s?(${WHOLE})`, 'g'),
+  new RegExp(String.raw`([NS])\s?(${WHOLE})${BETWEEN}([EW])\s?(${WHOLE})`, 'g'),
   // 29 20.5 N 94 42.6 W
   new RegExp(String.raw`(${WHOLE})\s?([NS])(?![A-Z])${BETWEEN}(${WHOLE})\s?([EW])(?![A-Z])`, 'g'),
 ]
@@ -72,14 +72,19 @@ function find(text: string): { found: Found[]; loose: boolean } {
     else found.push({ from, to, lat, lon })
   }
   const [front, behind] = STYLES
-  for (const m of text.matchAll(front)) take(m.index, m[0], `${m[1]} ${m[2]}`, `${m[3]} ${m[4]}`)
+  // N or S as the end of a word is no letter of a position. (No lookbehind: a phone with iOS 16.3 or older can not load a file with one.)
+  for (const m of text.matchAll(front)) if (!/[A-Z]$/.test(text.slice(0, m.index))) take(m.index, m[0], `${m[1]} ${m[2]}`, `${m[3]} ${m[4]}`)
   for (const m of text.matchAll(behind)) take(m.index, m[0], `${m[1]} ${m[2]}`, `${m[3]} ${m[4]}`)
-  for (const m of text.matchAll(DECIMAL)) take(m.index, m[0], m[1], m[2])
+  for (const m of text.matchAll(DECIMAL)) {
+    // "27.55, 82.60 W": the letter says which side, and the numbers alone would say the other.
+    if (/(?:^|[^A-Z])(?:N(?:ORTH)?|S(?:OUTH)?|E(?:AST)?|W(?:EST)?)[\s:]*$/.test(text.slice(0, m.index)) || /^[\s,°]*(?:N(?:ORTH)?|S(?:OUTH)?|E(?:AST)?|W(?:EST)?)(?![A-Z])/.test(text.slice(m.index + m[0].trimEnd().length))) loose = true
+    else take(m.index, m[0], m[1], m[2])
+  }
   return { found, loose }
 }
 
 /** Numbers with a degree sign, or beside N, S, E or W: somebody meant a position. */
-const MEANT = /\d\s?°|\d['"]?\s?[NSEW](?![A-Z])|(?<![A-Z])[NSEW]\s?\d{1,3}[\s°.:-]?\d|[+-]?\d{1,3}\.\d{3,}/
+const MEANT = /\d\s?°|\d['"]?\s?[NSEW](?![A-Z])|(?:^|[^A-Z])[NSEW]\s?\d{1,3}[\s°.:-]?\d|[+-]?\d{1,3}\.\d{3,}|(?:^|[^\d.])-\d{2,3}\.\d/
 
 export function readPlace(raw: string): PlaceRead {
   const words = raw.trim()

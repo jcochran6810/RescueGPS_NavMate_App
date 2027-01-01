@@ -587,8 +587,13 @@ export const useIncidents = create<IncidentState>()(
               }
             }
             // The list does not carry the answers: those read before stay.
-            const before = new Map(get().cache.map((r) => [r.id, r.more]))
-            set({ cache: rows.map((r) => (r.more || !before.get(r.id) ? r : { ...r, more: before.get(r.id) })) })
+            const before = new Map(get().cache.map((r) => [r.id, r]))
+            set({
+              cache: rows.map((r) => {
+                const { more, more_at } = before.get(r.id) ?? {}
+                return r.more || !more ? r : { ...r, more, more_at }
+              }),
+            })
             if (flushSeq === seqBefore) break
           }
         } catch (e) {
@@ -843,6 +848,8 @@ export const useIncidents = create<IncidentState>()(
         const prev = cache[i]
         if (
           prev.more &&
+          // Read from this row: the list may have brought the new time with the old answers.
+          prev.more_at === row.updated_at &&
           prev.updated_at === row.updated_at &&
           prev.status === row.status &&
           prev.current_ic_id === row.current_ic_id

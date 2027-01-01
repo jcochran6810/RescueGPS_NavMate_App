@@ -207,6 +207,8 @@ function JoinIncidentSheet({ onDismiss }: { onDismiss: () => void }) {
           >
             {busy
               ? 'Joining…'
+              : chosen.joined
+                ? `Open ${chosen.incident_number}`
               : chosen.join_policy === 'approval'
                 ? `Ask to join ${chosen.incident_number}`
                 : `Join ${chosen.incident_number}`}

@@ -1386,7 +1386,7 @@ function WorksheetCard({
           ? `, carried ${formatDuration(result.hoursAdrift)} at ${result.driftKts.toFixed(2)} kn toward ${formatBearing(result.driftBearingDeg)}`
           : ''}
         {stats && result.leewayKts > 0 ? ` (wind push, called leeway ${result.leewayKts.toFixed(2)} kn)` : ''}.
-        {' '}A first estimate. RescueGPS runs the full drift model from the same data.
+        {' '}A first estimate for this crew. Command runs the full drift model with its own weather and water data: tell them what you measure.
       </p>
 
       {result.driftUnknown && (

@@ -5,6 +5,20 @@ import { onlyOldWords, readPlace } from './readPlace'
 const NEAR = { lat: 29.3416667, lon: -94.71 }
 const CHART = { lat: 29.3412, lon: -94.7105 }
 
+describe('a phone with an older browser', () => {
+  it('no file of the app uses a lookbehind: one is enough for a blank page on iOS 16.3 and older', async () => {
+    const { readdirSync, readFileSync } = await import('node:fs')
+    const files = (readdirSync('src', { recursive: true }) as string[]).filter((f) => /\.(ts|tsx|js|json)$/.test(f) && !/\.test\./.test(f))
+    expect(files.length).toBeGreaterThan(100)
+    const sign = new RegExp(String.raw`\(\?<[=!]`)
+    expect(files.filter((f) => sign.test(readFileSync(`src/${f}`, 'utf8')))).toEqual([])
+  })
+  it('a word that ends in N or S is not part of a position', () => {
+    expect(readPlace('sans 29 20.5 W094 42.6').place).toBeNull()
+    expect(readPlace('wind SW 20').problem).toBeNull()
+  })
+})
+
 describe('a position in pasted text', () => {
   it('is read in every way crews write one', () => {
     for (const [text, at] of [
@@ -52,6 +66,16 @@ describe('a position in pasted text', () => {
       '29 20.5 N 94 42.6 W or 29 25.0 N 94 40.0 W',
       '29 20.5 W 94 42.6 N',
       '292030N 0944236W',
+      // The letter says west (or south), the numbers alone say east (or north).
+      '27.5512, 82.6012 W',
+      '27.5512 82.6012W',
+      '27.5512, 82.6012 West',
+      '27.5512, 82.6012, W',
+      'N27.5512, 82.6012',
+      'S 33.8512, 151.2012',
+      'lat 27.5512, 82.6012 W of the bridge',
+      // One decimal is 6 miles, and these are two places.
+      '29.2, -94.6 or 29.3, -94.7',
       // Whole degrees are 60 miles.
       '29 N 94 W',
     ]) {

@@ -649,6 +649,16 @@ describe('one survival clock', () => {
     useCommandDrift.setState({ byIncident: {} })
   })
 
+  it('the areas command sent from its drift run are named, never "none"', () => {
+    put([], incident({ lkp_lat: 29, lkp_lng: -94, lkp_time: iso(NOW - 2 * H) }))
+    useCommandDrift.setState({ byIncident: { inc: null } })
+    useSearchAreas.setState({ byIncident: { inc: [{ id: 'a', incident_id: 'inc', source: 'search_first', area_type: 'primary', status: 'pending', name: 'Search first (50 % of the run), 31 Dec 21:32 UTC', deleted_at: null }] } } as never)
+    expect(datumScreen()).toContain('Command has sent you where to search first, worked out for 31 Dec 21:32 UTC.')
+    expect(datumScreen()).not.toContain('sent none')
+    useSearchAreas.setState({ byIncident: {} })
+    useCommandDrift.setState({ byIncident: {} })
+  })
+
   it('without a water temperature the box to type it stays, with its own Save', () => {
     put([lkp(L.lat, L.lon, NOW - 2 * H, NOW - 2 * H)])
     expect(strip()).toBe('')
@@ -718,6 +728,19 @@ describe('the survival clock where something is not known, or nobody is in the w
   const here = (...rows: object[]) =>
     useVictims.setState({ people: { inc: rows.map((r, i) => ({ id: `v${i}`, incident_id: 'inc', created_at: iso(NOW + i), status: 'missing', ...r })) } } as never)
   const none = { has_life_jacket: false, life_jacket_type: 'none' }
+
+  it('something found floating: when it was found is not when somebody went in', () => {
+    const temp = conditions(NOW - H, { water_temp_c: 15 }, { incident_id: 'inc' })
+    const found = { ...L, incident_type: 'found_watercraft', more: { details: { piwPossibility: true } } }
+    put([temp], incident(found as never))
+    here(none)
+    expect(strip()).toContain('Unknown: the time they went in is not entered')
+    expect(card()).toContain('The time it was found does not say.')
+    expect(card()).not.toMatch(/Counted from when they were last seen|up to \d/)
+    // Somebody who says when they went in starts the clock.
+    put([temp], incident({ ...found, incident_time: iso(NOW - 3 * H) } as never))
+    expect(card()).toMatch(/In the water 3 h/)
+  })
 
   it('no water temperature: no time, and the danger somebody has told us about is still there, in red', () => {
     put([], incident(L))

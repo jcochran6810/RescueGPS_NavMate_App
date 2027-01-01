@@ -92,6 +92,10 @@ export function maySomebodyBeInTheWater(i: Incident): boolean {
   return said === true || !NOT_SOMEBODY_IN_THE_WATER.includes(canonicalIncidentType(i.incident_type))
 }
 
+const FOUND_THINGS = ['found_watercraft', 'debris_found', 'debris_field', 'life_raft']
+/** The search began with something found floating. When it was found is not when somebody went in: that was before. */
+export const isFoundThing = (i: Pick<Incident, 'incident_type'>): boolean => FOUND_THINGS.includes(canonicalIncidentType(i.incident_type))
+
 /** People who were reported ("How many people") and are not on the list: nobody knows anything about them. */
 export function peopleNotListed(i: Incident | null, listed: number): number {
   const reported = Math.floor(Number((i && (moreOf(i)?.details as Record<string, unknown> | undefined)?.peopleCount) ?? 0))
@@ -107,9 +111,8 @@ export function countsFrom(i: Pick<Incident, 'incident_type' | 'incident_time' |
   const type = canonicalIncidentType(i.incident_type)
   const ms = (iso: string | null) => (iso ? Date.parse(iso) : NaN)
   const [there, happened] = [ms(i.lkp_time), ms(i.incident_time)]
-  const found = ['found_watercraft', 'debris_found', 'debris_field', 'life_raft'].includes(type)
   if (Number.isFinite(there) && !(happened < there - 60_000)) {
-    return { atMs: there, since: found ? 'since found' : type === 'missing_vessel' ? 'since last contact' : type === 'other' ? 'since then' : 'since last seen' }
+    return { atMs: there, since: isFoundThing(i) ? 'since found' : type === 'missing_vessel' ? 'since last contact' : type === 'other' ? 'since then' : 'since last seen' }
   }
   if (Number.isFinite(happened)) return { atMs: happened, since: type === 'missing_person_piw' ? 'since they went in' : 'since it happened' }
   return { atMs: Date.parse(i.created_at), since: 'since it was opened' }

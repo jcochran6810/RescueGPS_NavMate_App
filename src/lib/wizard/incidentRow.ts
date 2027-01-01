@@ -40,7 +40,7 @@ const pick = (row: Row, keys: string[]): Row =>
 /** A row as the server answered `ANSWER_COLUMNS`, with the answers under `more`. */
 export function withMore(row: Row): Incident {
   const own = Object.fromEntries(Object.entries(row).filter(([k]) => !COLUMNS.includes(k) && !DETAILS.includes(k)))
-  return { ...own, more: { ...pick(row, COLUMNS), details: pick(row, DETAILS) } } as unknown as Incident
+  return { ...own, more: { ...pick(row, COLUMNS), details: pick(row, DETAILS) }, more_at: row.updated_at } as unknown as Incident
 }
 
 /** The two answers the list of searches carries: how far from its position the thing can be. */

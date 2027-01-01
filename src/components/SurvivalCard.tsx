@@ -13,6 +13,7 @@ import { useTeams } from '@/store/useTeams'
 import { toast } from '@/store/useToast'
 import { useTracker } from '@/store/useTracker'
 import { useUnits } from '@/store/useUnits'
+import { isFoundThing } from '@/lib/incident'
 import { observationPosition } from '@/lib/sar'
 import { NOT_WATER, notWater } from '@/lib/searchDatum'
 
@@ -102,7 +103,9 @@ export function SurvivalCard() {
       ) : (
         <EmptyState>
           {since === null
-            ? 'Needs the time the person was last seen. Record the last known position with its time.'
+            ? s.picture.incident && isFoundThing(s.picture.incident)
+              ? 'When somebody went into the water is not known. The time it was found does not say.'
+              : 'Needs the time the person was last seen. Record the last known position with its time.'
             : s.elapsedMin === null
               ? `The time they went in (${clock(since.ms)}) is later than now. Check it in Search datum.`
               : 'Needs the water temperature.'}

@@ -1223,33 +1223,47 @@ export function SatelliteMap({
                   })
                   .join(' ') + ' Z'
               // A drift area's name goes at its northern end, clear of the names of the tasks inside it.
-              const corner = a.kind === 'drift' ? a.ring.reduce((n, p) => (p.lat > n.lat ? p : n)) : a.ring[0]
+              // So does "Search first"; the wide area's goes at its southern end, clear of that one.
+              const corner =
+                a.kind === 'drift' || a.run === 'first'
+                  ? a.ring.reduce((n, p) => (p.lat > n.lat ? p : n))
+                  : a.run === 'wide'
+                    ? a.ring.reduce((n, p) => (p.lat < n.lat ? p : n))
+                    : a.ring[0]
               const first = project(corner.lat, corner.lon)
               const tone =
                 a.kind === 'drift'
                   ? 'stroke-orange-300 fill-orange-400/10'
+                  : a.run
+                  ? a.run === 'first'
+                    ? 'stroke-amber-300 fill-amber-300/30'
+                    : 'stroke-amber-200 fill-amber-200/10'
                   : a.kind === 'search_area'
-                  ? 'stroke-violet-300 fill-violet-400/5'
+                  ? 'stroke-violet-300 fill-violet-400/10'
                   : a.mine
                     ? 'stroke-sky-300 fill-sky-400/15'
                     : 'stroke-slate-400 fill-slate-400/5'
               return (
                 <g key={a.id} opacity={a.kind === 'assignment' && !a.mine ? 0.55 : 1}>
+                  {/* A dark edge under the line: it has to be seen on a white chart and on green water. */}
+                  <path d={d} fill="none" stroke="#06131f" strokeOpacity={0.6} strokeWidth={a.run === 'first' ? 6 : 4} strokeLinejoin="round" />
                   <path
                     d={d}
                     className={tone}
-                    strokeWidth={a.mine ? 2 : 1.25}
-                    strokeDasharray={a.kind === 'drift' ? '1 4' : a.kind === 'search_area' ? '3 3' : a.mine ? undefined : '5 4'}
+                    strokeWidth={a.run === 'first' ? 3 : a.mine || a.kind !== 'assignment' ? 2 : 1.25}
+                    strokeDasharray={a.run ? (a.run === 'first' ? undefined : '8 5') : a.kind === 'drift' ? '1 4' : a.kind === 'search_area' ? '3 3' : a.mine ? undefined : '5 4'}
                     strokeLinejoin="round"
                   />
                   <text
                     x={first.x + 4}
-                    y={first.y - 4}
-                    transform={rot === 0 ? undefined : `rotate(${rot} ${first.x + 4} ${first.y - 4})`}
+                    y={first.y + (a.run === 'wide' ? 14 : -4)}
+                    transform={rot === 0 ? undefined : `rotate(${rot} ${first.x + 4} ${first.y + (a.run === 'wide' ? 14 : -4)})`}
                     className={
                       'text-[10px] font-semibold ' +
                       (a.kind === 'drift'
                         ? 'fill-orange-200'
+                        : a.run
+                        ? 'fill-amber-100'
                         : a.kind === 'search_area'
                         ? 'fill-violet-200'
                         : a.mine

@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { usePeople } from '@/hooks/usePeople'
 import { useSearchPicture, type SearchPicture } from '@/hooks/useSearchDatum'
-import { maySomebodyBeInTheWater, peopleNotListed } from '@/lib/incident'
+import { isFoundThing, maySomebodyBeInTheWater, peopleNotListed } from '@/lib/incident'
 import {
   dangerWithoutTime,
   isCold,
@@ -77,7 +77,7 @@ export function useSurvival(nowMs: number): SurvivalPicture {
     const object = lkp && !lkp.objectAssumed ? lkp.objectKey : ''
 
     const wentIn = wentInMs(lkp, incident?.incident_time)
-    const seen = lkp?.timeMs ?? ms(incident?.lkp_time)
+    const seen = incident && isFoundThing(incident) ? null : (lkp?.timeMs ?? ms(incident?.lkp_time))
     const since: SurvivalPicture['since'] =
       wentIn !== null ? { ms: wentIn, from: 'went_in' } : seen !== null ? { ms: seen, from: 'last_seen' } : null
     // `nowMs` ticks every half minute, so what was just recorded is newer than
