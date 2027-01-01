@@ -61,8 +61,19 @@ describe('search object types', () => {
     expect(leewayKts(10, piw)).toBeCloseTo(0.096, 5)
     expect(leewayKts(0, piw)).toBe(0)
     expect(leewayKts(Number.NaN, piw)).toBe(0)
-    // An offset against the wind never pushes an object upwind: 3.52 % of 1 kn less 2.5 cm/s.
-    expect(leewayKts(1, searchObjectType('life_raft_deep'))).toBe(0)
+    // An offset against the wind never pushes an object upwind: 3.52 % of 1 kn less a sixth of 2.5 cm/s.
+    expect(leewayKts(1, searchObjectType('life_raft_deep'))).toBeCloseTo(0.027, 3)
+  })
+
+  it('in a light wind the fixed part of the push counts in proportion, as at command', () => {
+    // RescueGPS frontend/api-lib/leewayObjects.js (leewayOffsetShare): under 6 kn. At 1, 2 and 4 kn:
+    const at = (key: string) => [1, 2, 4].map((w) => Number(leewayKts(w, searchObjectType(key)).toFixed(3)))
+    expect(at('kayak_sea')).toEqual([0.048, 0.095, 0.191])
+    expect(at('cooler_small')).toEqual([0.056, 0.113, 0.226])
+    expect(at('skiff_v_hull')).toEqual([0.042, 0.083, 0.166])
+    expect(at('person_sitting')).toEqual([0.003, 0.006, 0.012])
+    // From 6 kn on the table counts in full.
+    expect(leewayKts(6, searchObjectType('kayak_sea'))).toBeCloseTo(0.0696 + 11.12 / 51.444, 3)
   })
 
   it('has the rows RescueGPS drifts the same objects by', () => {

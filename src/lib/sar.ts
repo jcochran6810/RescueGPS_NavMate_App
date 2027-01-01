@@ -115,10 +115,13 @@ export function canonicalObjectKey(key: string): string {
   return searchObjectType(key).key
 }
 
+/** Under this wind the fixed part of the push counts in proportion, as at command: in a near calm a kayak is not pushed at a quarter knot. */
+const LOW_WIND_KTS = 6
+
 /** Downwind leeway speed in knots: slope × wind + offset, zero in a calm. */
 export function leewayKts(windKts: number, type: SearchObjectType): number {
   if (!Number.isFinite(windKts) || windKts <= 0) return 0
-  return Math.max(0, windKts * type.downwindSlope + type.downwindOffsetKts)
+  return Math.max(0, windKts * type.downwindSlope + type.downwindOffsetKts * Math.min(1, windKts / LOW_WIND_KTS))
 }
 
 /** Crosswind leeway component in knots, either side of downwind. */
