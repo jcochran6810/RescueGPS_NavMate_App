@@ -92,12 +92,12 @@ describe('the time left, in words', () => {
   })
   it('gives nobody a countdown who has nothing known to hold them up, in cold water or warm', () => {
     // 55 °F: exhausted from 60 minutes, times 0.55 without a jacket: 33.
-    expect(words(fToC(55), 20, 'none')).toBe('No life jacket: they can drown as soon as they tire, from about 33 min in the water')
+    expect(words(fToC(55), 20, 'none')).toBe('No life jacket: in water this cold they can drown at any moment')
     expect(words(fToC(55), 33, 'none')).toBe('No life jacket: they may be too tired to stay up by now and can drown at any moment')
     // A throwable is held, not worn. 60 minutes, times 0.55, as without one.
     expect(words(fToC(55), 33, 'type_iv')).toBe(words(fToC(55), 33, 'none'))
     // 65 °F: 120 minutes, times 0.55: 66.
-    expect(words(fToC(65), 20, 'unknown')).toBe('Life jacket not known: without one they can drown as soon as they tire, from about 1 h 6 min in the water')
+    expect(words(fToC(65), 20, 'unknown')).toBe('Life jacket not known: without one, in water this cold they can drown at any moment')
     expect(words(fToC(65), 66, 'unknown')).toBe('Life jacket not known: without one they may be too tired to stay up by now and can drown at any moment')
     // The cold sets no limit there, and the table no time to tire.
     expect(words(fToC(85), 600, 'none')).toBe('No life jacket: they can drown as soon as they tire')
@@ -113,7 +113,7 @@ describe('the time left, in words', () => {
   it('somebody unconscious has only the time their face stays out of the water', () => {
     const out: Facts = { conscious: 'unconscious' }
     expect(words(fToC(55), 20, 'none', out)).toBe('Can drown in minutes: search and resuscitate at once')
-    expect(words(fToC(55), 120, 'worn', out)).toBe('Up to 4 h left, only if something keeps their face out of the water')
+    expect(words(fToC(55), 120, 'worn', out)).toBe('Can drown now unless something keeps their face out of the water. If it does: up to 4 h left')
     expect(words(fToC(85), 120, 'unknown', out)).toBe('Can drown now unless something keeps their face out of the water')
     // Somebody saw them awake since: that counts before the other answer.
     expect(words(fToC(55), 120, 'worn', { ...out, state: 'calm' })).toBe('Up to 4 h left')
@@ -131,6 +131,7 @@ describe('the time left, in words', () => {
   it('without the water or the time a danger somebody has told us about is still said, and nothing is made up', () => {
     const no = 'Unknown: no water temperature'
     expect(dangerWithoutTime('none', {}, no)).toBe('No life jacket: they can drown as soon as they tire. Unknown: no water temperature')
+    expect(dangerWithoutTime('none', {}, 'Unknown: the time they went in is not entered', true)).toBe('No life jacket: in water this cold they can drown at any moment. Unknown: the time they went in is not entered')
     expect(dangerWithoutTime('none', { conscious: 'unconscious' }, no)).toBe('Can drown in minutes: search and resuscitate at once')
     expect(dangerWithoutTime('worn', { state: 'unconscious' }, no)).toBe('Can drown now unless something keeps their face out of the water. Unknown: no water temperature')
     for (const j of ['worn', 'unknown', 'type_i'] as const) expect(dangerWithoutTime(j, {}, no)).toBeNull()

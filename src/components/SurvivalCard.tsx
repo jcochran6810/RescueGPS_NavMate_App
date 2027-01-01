@@ -35,6 +35,7 @@ export function SurvivalCard() {
   const nowMs = useNow(30_000).getTime()
   const fmt = useFormat()
   const s = useSurvival(nowMs)
+  const notOnTheList = !!s.who?.endsWith('not on the list')
   const { estimate: est, since, waterTemp } = s
 
   const nothingCounted = !s.applies
@@ -129,9 +130,9 @@ export function SurvivalCard() {
       {/* Always here: a mistyped one is put right where it is read. */}
       <WaterTempBox incidentId={s.picture.incident?.id ?? null} again={waterTemp !== null && !waterTemp.fromCommand} />
 
-      {s.count > 1 || (s.count === 0 && s.who) ? (
+      {s.count > 1 || notOnTheList ? (
         <Button className="mt-2 w-full" onClick={() => goTo('incident')}>
-          {s.count > 1 ? `Life jackets of ${s.count} people` : 'Add the person who is missing'}
+          {s.count > 1 ? `Life jackets of ${s.count} people` : s.who === 'somebody not on the list' ? 'Add the person who is missing' : 'Add the people who are missing'}
         </Button>
       ) : (
         <div className="mt-2">

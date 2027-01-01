@@ -27,7 +27,7 @@
 
 import { cmOf, inFeetAndPounds, kgOf } from './bodySize'
 import { isoOrNull } from './localTime'
-import { faceDownOf, jacketOf, pfdOf, seaFrom, survivalEstimate, timeLeftText, type Facts, type JacketCode, type SurvivalEstimate } from './survival'
+import { faceDownOf, isCold, jacketOf, pfdOf, seaFrom, survivalEstimate, timeLeftText, type Facts, type JacketCode, type SurvivalEstimate } from './survival'
 
 export interface VictimOption {
   value: string
@@ -347,17 +347,24 @@ export interface LeastTime {
   others: string | null
 }
 
+/** Everybody who was reported and is not on the list: nobody has said anything about them. */
+const NOT_LISTED: VictimRow = { id: '', incident_id: '', created_at: '' }
+
 const noTime = (e: SurvivalEstimate | null) => e?.window === 'past' || e?.window === 'airway'
 
 /**
  * Who the survival clock runs for: of the people not yet out of the water,
  * those with the least time, in command's order. Unconscious people come
  * first, then no life jacket, then nobody has said, then the shortest window.
- * Null when there is nobody left to run it for.
+ * Null when there is nobody left to run it for. `notListed`: people who were
+ * reported and are not on the list. Nothing is known about them, so they often
+ * have the least time of all.
  */
-export function leastTime(people: VictimRow[], water: InWater = { waterTempC: null, elapsedMinutes: null, waveHeightFt: null }): LeastTime | null {
+export function leastTime(people: VictimRow[], water: InWater = { waterTempC: null, elapsedMinutes: null, waveHeightFt: null }, notListed = 0): LeastTime | null {
   const { waterTempC, elapsedMinutes, waveHeightFt } = water
-  const rows = people.length > 0 ? inTheWater(people) : [{} as VictimRow]
+  const inWater = people.length > 0 ? inTheWater(people) : [{} as VictimRow]
+  const rows = notListed > 0 ? [...inWater, NOT_LISTED] : inWater
+  const number = (list: { row: VictimRow }[]) => list.reduce((n, p) => n + (p.row === NOT_LISTED ? notListed : 1), 0)
   const each = rows.map((row) => {
     const [jacket, facts] = [jacketOf(row), factsOf(row, waveHeightFt)]
     const estimate = waterTempC !== null && elapsedMinutes !== null ? survivalEstimate({ waterTempC, elapsedMinutes, jacket, facts }) : null
@@ -367,16 +374,19 @@ export function leastTime(people: VictimRow[], water: InWater = { waterTempC: nu
   const worst = sorted[0]
   if (!worst) return null
   const same = (p: typeof worst) => compare(p.order, worst.order) === 0 && JSON.stringify(p.estimate) === JSON.stringify(worst.estimate)
-  const alike = each.filter(same).length
+  const alike = each.filter(same)
   const inTime = noTime(worst.estimate) ? sorted.filter((p) => !noTime(p.estimate)) : []
   const longest = inTime[inTime.length - 1]?.estimate
-  const words = longest && (longest.noJacket && !longest.faceDown ? 'can drown as soon as they tire' : timeLeftText(longest, elapsedMinutes!))
+  const words = longest && (longest.noJacket && !longest.faceDown ? `can drown ${isCold(longest.waterTempF) ? 'at any moment' : 'as soon as they tire'}` : timeLeftText(longest, elapsedMinutes!))
   return {
     jacket: worst.jacket,
     facts: worst.facts,
-    who: people.length <= 1 ? null : alike === 1 ? personName(worst.row, people.indexOf(worst.row)) : `${alike} of ${people.length} people`,
+    who: people.length + notListed <= 1 ? null
+      : alike.length > 1 ? `${number(alike)} of ${people.length + notListed} people`
+      : worst.row !== NOT_LISTED ? personName(worst.row, people.indexOf(worst.row))
+      : notListed === 1 || inWater.length === 0 ? 'somebody not on the list' : `${notListed} people not on the list`,
     estimate: worst.estimate,
-    others: words ? `${inTime.length} other${inTime.length === 1 ? '' : 's'}: ${words[0].toLowerCase()}${words.slice(1)}` : null,
+    others: words ? `${number(inTime)} other${number(inTime) === 1 ? '' : 's'}: ${words[0].toLowerCase()}${words.slice(1)}` : null,
   }
 }
 

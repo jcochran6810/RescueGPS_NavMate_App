@@ -775,6 +775,15 @@ describe('the survival clock where something is not known, or nobody is in the w
     expect(card()).toContain('Add the person who is missing')
     expect(card()).not.toContain('Life jacket worn?')
   })
+
+  it('more were reported than the list has: theirs is the shortest time, and no jacket answer is asked that belongs to nobody', () => {
+    put([conditions(NOW - H, { water_temp_c: 12.7778 }, { incident_id: 'inc' })], incident({ ...L, more: { details: { peopleCount: 3 } } }))
+    here({ has_life_jacket: true })
+    expect(strip()).toContain('Life jacket not known')
+    expect(strip()).toContain('For 2 people not on the list')
+    expect(card()).toContain('Add the people who are missing')
+    expect(card()).not.toContain('Life jacket worn?')
+  })
 })
 
 describe('what the drift needs and the incident does not say', () => {

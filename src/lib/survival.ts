@@ -389,18 +389,26 @@ export function survivalEstimate(input: {
 
 const FACE_UP = 'something keeps their face out of the water'
 
-/** Without a life jacket there is no time to spare, and no countdown is given. */
-function noJacketText(who: 'none' | 'not_known', fromMin = NO_LIMIT, elapsedMinutes = 0): string {
+/** In cold water the first breath and the first minutes drown them already. */
+export const isCold = (waterTempF: number): boolean => waterTempF <= WARM_WATER_F
+
+/**
+ * Without a life jacket there is no time to spare, and no countdown is given.
+ * In cold water they can drown at any moment, in warm water when they tire.
+ * Never a time from which: before it is not safe.
+ */
+function noJacketText(who: 'none' | 'not_known', cold = false, fromMin = NO_LIMIT, elapsedMinutes = 0): string {
   const [head, they] = who === 'none' ? ['No life jacket', 'they'] : ['Life jacket not known', 'without one they']
   if (elapsedMinutes >= fromMin) return `${head}: ${they} may be too tired to stay up by now and can drown at any moment`
-  return `${head}: ${they} can drown as soon as they tire${Number.isFinite(fromMin) ? `, from about ${formatSurvivalMinutes(fromMin)} in the water` : ''}`
+  if (cold) return `${head}: ${who === 'none' ? 'in' : 'without one, in'} water this cold they can drown at any moment`
+  return `${head}: ${they} can drown as soon as they tire`
 }
 
 /** The time left, in the words the command system uses. */
 export function timeLeftText(est: SurvivalEstimate, elapsedMinutes: number): string {
   if (est.window === 'airway') return est.faceDown === 'nothing' ? 'Can drown in minutes: search and resuscitate at once' : `Can drown now unless ${FACE_UP}`
   if (est.window === 'past') return PAST_TABLE
-  if (est.noJacket && !est.faceDown) return noJacketText(est.noJacket, est.tiredFromMin, elapsedMinutes)
+  if (est.noJacket && !est.faceDown) return noJacketText(est.noJacket, isCold(est.waterTempF), est.tiredFromMin, elapsedMinutes)
   if (est.window === 'no_limit') return 'The cold sets no limit. Drowning is the danger'
   const text =
     est.window === 'open_ended'
@@ -409,18 +417,19 @@ export function timeLeftText(est: SurvivalEstimate, elapsedMinutes: number): str
         Number.isFinite(est.remainingMinutes)
         ? `Up to ${formatSurvivalMinutes(est.remainingMinutes)} left`
         : `The table gives ${formatSurvivalMinutes(est.survivalMin)} or more. Some die sooner`
-  return est.faceDown ? `${text}, only if ${FACE_UP}` : text
+  // The danger of minutes first, then the hours that count only without it.
+  return est.faceDown ? `Can drown now unless ${FACE_UP}. If it does: ${text[0].toLowerCase()}${text.slice(1)}` : text
 }
 
 /**
  * The danger where no time can be worked out. Not knowing the water or the
  * time does not take it away. Null: nobody has said anything that shows one.
  */
-export function dangerWithoutTime(jacket: JacketCode, facts: Facts, missing: string): string | null {
+export function dangerWithoutTime(jacket: JacketCode, facts: Facts, missing: string, cold = false): string | null {
   const faceDown = faceDownOf(jacket, facts)
   if (faceDown === 'nothing') return 'Can drown in minutes: search and resuscitate at once'
   if (faceDown === 'maybe') return `Can drown now unless ${FACE_UP}. ${missing}`
-  return noJacketOf(jacket) === 'none' ? `${noJacketText('none')}. ${missing}` : null
+  return noJacketOf(jacket) === 'none' ? `${noJacketText('none', cold)}. ${missing}` : null
 }
 
 /** What command says to do about somebody unconscious, or null. */

@@ -401,6 +401,23 @@ describe('the survival clock with several people', () => {
     const least = leastTime(list as VictimRow[])
     expect(least && { jacket: least.jacket, who: least.who }).toEqual(expected)
   })
+  // Nobody knows anything about them, so one of them may have the least time of
+  // all. The clock said only the time of two people in jackets, of five.
+  it.each([
+    ['three of five, with the two on the list in jackets', [p('Cal', true), p('Dee', true)], 3, { jacket: 'unknown', who: '3 people not on the list' }],
+    ['one of them', [p('Cal', true)], 1, { jacket: 'unknown', who: 'somebody not on the list' }],
+    ['somebody on the list with less time still comes first', [p('Cal', false, 'missing', 'none')], 3, { jacket: 'none', who: 'Cal' }],
+    ['alike with one on the list: counted together', [p('Cal', false), p('Dee', true)], 3, { jacket: 'unknown', who: '4 of 5 people' }],
+    ['those on the list are out', [p('Cal', true, 'rescued')], 2, { jacket: 'unknown', who: 'somebody not on the list' }],
+  ])('reported and not on the list: %s', (_what, list, notListed, expected) => {
+    const least = leastTime(list as VictimRow[], undefined, notListed)
+    expect(least && { jacket: least.jacket, who: least.who }).toEqual(expected)
+  })
+  it('the others are all counted, those who are not on the list too', () => {
+    const out = { ...p('Cal', false, 'missing', 'none'), victim_state: 'unconscious' }
+    const least = leastTime([out, p('Dee', true)] as VictimRow[], { waterTempC: 12.8, elapsedMinutes: 20, waveHeightFt: null }, 3)
+    expect(least).toMatchObject({ who: 'Cal', others: expect.stringMatching(/^4 others: /) })
+  })
 })
 
 it('the handoff file carries every person', () => {

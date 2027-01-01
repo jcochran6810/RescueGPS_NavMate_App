@@ -4,6 +4,7 @@ import { useSearchPicture, type SearchPicture } from '@/hooks/useSearchDatum'
 import { maySomebodyBeInTheWater, peopleNotListed } from '@/lib/incident'
 import {
   dangerWithoutTime,
+  isCold,
   faceDownOf,
   jacketColumns,
   jacketOf,
@@ -95,14 +96,14 @@ export function useSurvival(nowMs: number): SurvivalPicture {
     const asSaid = !worn
       ? listed
       : (listed.length > 0 ? listed : [NOBODY_YET]).map((p) => (jacketOf(p) === 'unknown' ? { ...p, ...jacketColumns('yes') } : p))
-    // All those on the list are out, and more were reported: the clock runs on for them.
-    const missing = people.length > 0 && inWater.length === 0 && peopleNotListed(incident, people.length) > 0
+    // Reported and not on the list: the clock runs for them too, with nothing known about them.
+    const notListed = people.length > 0 ? peopleNotListed(incident, people.length) : 0
     const applies = object.startsWith('person_') || (incident ? maySomebodyBeInTheWater(incident) : object === '')
-    const least = leastTime(missing ? [...asSaid, { ...NOBODY_YET, name: 'somebody not on the list' }] : asSaid, {
+    const least = leastTime(asSaid, {
       waterTempC: waterTemp?.c ?? null,
       elapsedMinutes: elapsedMin,
       waveHeightFt: command?.waves?.heightFt ?? null,
-    })
+    }, notListed)
     const estimate = applies && least ? least.estimate : null
     const notKnown = since === null ? NO_ENTRY : elapsedMin === null ? NOT_YET : NO_TEMP
     return {
@@ -115,7 +116,7 @@ export function useSurvival(nowMs: number): SurvivalPicture {
       jacket: least?.jacket ?? 'unknown',
       who: least?.who ?? null,
       estimate,
-      left: !applies || !least ? null : estimate ? timeLeftText(estimate, elapsedMin!) : dangerWithoutTime(least.jacket, least.facts, notKnown),
+      left: !applies || !least ? null : estimate ? timeLeftText(estimate, elapsedMin!) : dangerWithoutTime(least.jacket, least.facts, notKnown, waterTemp ? isCold((waterTemp.c * 9) / 5 + 32) : false),
       note: applies && least ? unconsciousNote(faceDownOf(least.jacket, least.facts)) : null,
       others: least?.others ?? null,
       person,
